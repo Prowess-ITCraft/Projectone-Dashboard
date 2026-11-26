@@ -5,8 +5,11 @@ import { useApi, useApiQuery } from '@/data/api';
 import { ROLES, can } from '@/domain/permissions';
 import { formatTimestamp } from '@/features/projects/labels';
 import { useAction } from '@/lib/useAction';
+import { useMediaQuery } from '@/lib/useMediaQuery';
 
 const COLUMNS = ['Name', 'Email', 'Role', 'Status', 'Last sign-in', ''];
+/* The sidebar stays up to 860px, so six columns plus the buttons need the card layout well before the phone one */
+const CARDS_QUERY = '(max-width: 1279px)';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /*
@@ -25,6 +28,7 @@ export default function UsersPage() {
   const [copied, setCopied] = useState('');
   const [deactivating, setDeactivating] = useState(null);
   const [run, action] = useAction();
+  const narrow = useMediaQuery(CARDS_QUERY);
 
   if (!can(actor, 'manage_users')) return <Notice tone="warning">Only an Admin can manage users.</Notice>;
   if (loading) return <LoadingState label="Loading the users" />;
@@ -68,6 +72,66 @@ export default function UsersPage() {
     const done = await run(() => api.setUserActive(deactivating.id, false));
     if (done) setDeactivating(null);
   };
+
+  const statusBadges = (u) => (
+    <>
+      <StatusBadge tone={u.active ? 'positive' : 'muted'}>{u.active ? 'Active' : 'Deactivated'}</StatusBadge>
+      {u.active && u.mustChangePassword && (
+        <StatusBadge tone="warning" className="inline">
+          New password pending
+        </StatusBadge>
+      )}
+    </>
+  );
+
+  const rowActions = (u) =>
+    u.id !== actor.id && (
+      <div className="action-row user-actions">
+        {u.active && u.passwordIsDefault && u.mustChangePassword && (
+          <button
+            type="button"
+            className="btn ghost sm"
+            disabled={action.busy}
+            aria-label={`Copy login details for ${u.name}`}
+            onClick={() => copyDetails(u)}
+          >
+            Copy login details
+          </button>
+        )}
+        <button
+          type="button"
+          className="btn ghost sm"
+          disabled={action.busy}
+          aria-label={`Reset ${u.name} to the default password`}
+          onClick={() => reset(u)}
+        >
+          Reset to default password
+        </button>
+        {u.active ? (
+          <button
+            type="button"
+            className="btn ghost sm"
+            aria-label={`Deactivate ${u.name}`}
+            onClick={() => {
+              action.clear();
+              setDeactivating(u);
+            }}
+          >
+            Deactivate
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn ghost sm"
+            disabled={action.busy}
+            aria-label={`Reactivate ${u.name}`}
+            onClick={() => run(() => api.setUserActive(u.id, true))}
+          >
+            Reactivate
+          </button>
+        )}
+      </div>
+    );
 
   return (
     <>
@@ -132,73 +196,40 @@ export default function UsersPage() {
         </Card>
 
         <Card flush title="Accounts" hint={<span className="num">{data.length}</span>}>
-          <DataTable columns={COLUMNS} isEmpty={!data.length} empty="No accounts yet." className="users" caption="Accounts">
-            {data.map((u) => (
-              <tr key={u.id} className={u.active ? '' : 'muted-row'}>
-                <td className="strong">{u.name}</td>
-                <td className="file-name">{u.email}</td>
-                <td>{ROLES[u.role] ?? u.role}</td>
-                <td>
-                  <StatusBadge tone={u.active ? 'positive' : 'muted'}>{u.active ? 'Active' : 'Deactivated'}</StatusBadge>
-                  {u.active && u.mustChangePassword && (
-                    <StatusBadge tone="warning" className="inline">
-                      New password pending
-                    </StatusBadge>
-                  )}
-                </td>
-                <td>{u.lastLoginAt ? formatTimestamp(u.lastLoginAt) : <span className="muted">Never</span>}</td>
-                <td className="row-actions">
-                  {u.id !== actor.id && (
-                    <>
-                      {u.active && u.passwordIsDefault && u.mustChangePassword && (
-                        <button
-                          type="button"
-                          className="btn ghost sm"
-                          disabled={action.busy}
-                          aria-label={`Copy login details for ${u.name}`}
-                          onClick={() => copyDetails(u)}
-                        >
-                          Copy login details
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn ghost sm"
-                        disabled={action.busy}
-                        aria-label={`Reset ${u.name} to the default password`}
-                        onClick={() => reset(u)}
-                      >
-                        Reset to default password
-                      </button>
-                      {u.active ? (
-                        <button
-                          type="button"
-                          className="btn ghost sm"
-                          aria-label={`Deactivate ${u.name}`}
-                          onClick={() => {
-                            action.clear();
-                            setDeactivating(u);
-                          }}
-                        >
-                          Deactivate
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn ghost sm"
-                          disabled={action.busy}
-                          aria-label={`Reactivate ${u.name}`}
-                          onClick={() => run(() => api.setUserActive(u.id, true))}
-                        >
-                          Reactivate
-                        </button>
-                      )}
-                    </>
-                  )}
-                </td>
-              </tr>
-            ))}
-          </DataTable>
+          {narrow ? (
+            <ul className="row-cards" aria-label="Accounts">
+              {data.map((u) => (
+                <li key={u.id} className={`row-card${u.active ? '' : ' muted-row'}`}>
+                  <div className="row-card-head">
+                    <span className="strong">{u.name}</span>
+                    {statusBadges(u)}
+                  </div>
+                  <p className="row-card-sub">{u.email}</p>
+                  <dl className="row-card-facts">
+                    <dt>Role</dt>
+                    <dd>{ROLES[u.role] ?? u.role}</dd>
+                    <dt>Last sign-in</dt>
+                    <dd>{u.lastLoginAt ? formatTimestamp(u.lastLoginAt) : <span className="muted">Never</span>}</dd>
+                  </dl>
+                  {rowActions(u)}
+                </li>
+              ))}
+              {!data.length && <li className="row-card empty">No accounts yet.</li>}
+            </ul>
+          ) : (
+            <DataTable columns={COLUMNS} isEmpty={!data.length} empty="No accounts yet." className="users" caption="Accounts">
+              {data.map((u) => (
+                <tr key={u.id} className={u.active ? '' : 'muted-row'}>
+                  <td className="strong">{u.name}</td>
+                  <td className="user-email">{u.email}</td>
+                  <td>{ROLES[u.role] ?? u.role}</td>
+                  <td>{statusBadges(u)}</td>
+                  <td>{u.lastLoginAt ? formatTimestamp(u.lastLoginAt) : <span className="muted">Never</span>}</td>
+                  <td className="actions-cell">{rowActions(u)}</td>
+                </tr>
+              ))}
+            </DataTable>
+          )}
         </Card>
       </div>
 
