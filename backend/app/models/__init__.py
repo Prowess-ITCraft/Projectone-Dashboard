@@ -1,5 +1,6 @@
 from app.models.base import Base
 from app.models.identity import AuditLog, Counter, LoginAttempt, Role, RoleAction, Setting, User, UserSession
+from app.models.sop import SopSet, SopStep, SopVersion
 from app.models.work import (
     AppRecord,
     ChecklistComment,
@@ -32,6 +33,9 @@ __all__ = [
     "RoleAction",
     "Setting",
     "Site",
+    "SopSet",
+    "SopStep",
+    "SopVersion",
     "StoredFile",
     "User",
     "UserSession",
