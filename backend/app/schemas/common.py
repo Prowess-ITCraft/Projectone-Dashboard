@@ -124,6 +124,10 @@ class ChecklistStepOut(BaseModel):
     phase: str
     position: int
     title: str
+    evidence_required: bool
+    evidence_hint: str
+    sop_version_id: uuid.UUID | None
+    sop_step_id: uuid.UUID | None
     state: str
     done: bool
     locked: bool
@@ -161,6 +165,15 @@ class StepPatch(BaseModel):
     start_date: date | None = None
     end_date: date | None = None
     progress: int | None = Field(default=None, ge=0, le=100)
+
+
+class GenerateChecklistIn(BaseModel):
+    module_type: str | None = Field(default=None, max_length=80)
+    work_type: str = Field(pattern="^(new|existing)$")
+
+
+class GenerateChecklistOut(BaseModel):
+    steps: int
 
 
 class StepOrderIn(BaseModel):
