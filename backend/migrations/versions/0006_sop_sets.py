@@ -59,12 +59,18 @@ def upgrade() -> None:
     op.add_column(
         "checklist_steps",
         sa.Column(
-            "sop_version_id", sa.Uuid(), sa.ForeignKey("sop_versions.id", name="fk_checklist_steps_sop_version_id")
+            "sop_version_id",
+            sa.Uuid(),
+            sa.ForeignKey("sop_versions.id", name="fk_checklist_steps_sop_version_id", ondelete="SET NULL"),
         ),
     )
     op.add_column(
         "checklist_steps",
-        sa.Column("sop_step_id", sa.Uuid(), sa.ForeignKey("sop_steps.id", name="fk_checklist_steps_sop_step_id")),
+        sa.Column(
+            "sop_step_id",
+            sa.Uuid(),
+            sa.ForeignKey("sop_steps.id", name="fk_checklist_steps_sop_step_id", ondelete="SET NULL"),
+        ),
     )
     op.add_column(
         "checklist_steps", sa.Column("evidence_required", sa.Boolean(), nullable=False, server_default="true")
