@@ -7,12 +7,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.db import Database
 from app.errors import AppError
-from app.models import AuditLog, ChecklistStep, SopSet, SopStep, SopVersion, User
+from app.models import AuditLog, ChecklistStep, Project, SopSet, SopStep, SopVersion, User
 from app.services import sop
 from tests.conftest import BACKEND, Clients
 from tests.test_accounts_and_access import create_project, make_user, signed_in
@@ -306,6 +306,22 @@ async def test_later_sop_edits_and_new_versions_never_change_a_generated_checkli
     assert (await admin.post(f"/projects/{other}/checklist/generate", json=GENERAL)).status_code == 201
     fresh = (await admin.get(f"/projects/{other}/checklist")).json()["steps"]
     assert [(s["title"], s["evidence_required"]) for s in fresh] == [("Renamed", False)]
+
+
+@pytest.mark.parametrize("status", ["on_hold", "cancelled", "closed"])
+async def test_a_checklist_cannot_be_generated_for_a_project_that_is_not_in_progress(
+    make_client: Clients, database: Database, status: str
+) -> None:
+    await make_user(database, "admin@test.com", "admin")
+    admin = await signed_in(make_client, "admin@test.com")
+    await published_set(database, await user_of(database, "admin@test.com"), "general")
+    project = await create_project(admin, "PRJ-2026-0001", "Acme Ltd")
+    async with database.sessions() as session, session.begin():
+        await session.execute(update(Project).where(Project.id == uuid.UUID(project)).values(status=status))
+    refused = await admin.post(f"/projects/{project}/checklist/generate", json=GENERAL)
+    assert refused.status_code == 409 and refused.json()["code"] == "project_locked"
+    assert refused.json()["message"] == "This project is not in progress, so it cannot be changed."
+    assert (await admin.get(f"/projects/{project}/checklist")).json()["steps"] == []  # reading still works
 
 
 # evidence_required
