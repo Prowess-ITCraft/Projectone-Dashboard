@@ -124,6 +124,21 @@
     max-width: 240px;
     overflow-wrap: anywhere;
   }
+  /* Users table: the email stays on one line (it breaks only when it is longer than the column), and the row buttons
+     wrap inside their own cell, so the table fits its card */
+  .users .user-email {
+    min-width: 24ch;
+    overflow-wrap: anywhere;
+  }
+  .users .actions-cell {
+    min-width: 11rem;
+  }
+  .user-actions {
+    gap: var(--space-6);
+  }
+  .users .user-actions {
+    justify-content: flex-end;
+  }
   .row-actions {
     white-space: nowrap;
     display: flex;
