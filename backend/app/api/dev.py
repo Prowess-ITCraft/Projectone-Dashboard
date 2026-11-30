@@ -33,7 +33,8 @@ async def sample_steps(body: SampleStepsIn, user: CurrentUser, session: SessionD
     """Adds invented steps to a project so the checklist screen can be tried by hand. Development only: this router
     does not exist in any other environment, and nothing in the app creates sample steps by itself."""
     project = await visible_project(session, user, body.project_id)
+    owner = await checklist.whole_project_checklist(session, user, project)
     for i in range(body.count):
         phase = "installation" if i < (body.count + 1) // 2 else "configuration"
-        await checklist.create_step(session, user, project, StepIn(phase=phase, title=f"Sample step {i + 1}"))
+        await checklist.create_step(session, user, project, owner.id, StepIn(phase=phase, title=f"Sample step {i + 1}"))
     return {"created": body.count}

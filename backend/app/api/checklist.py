@@ -38,6 +38,31 @@ async def generate(
     return GenerateChecklistOut(id=made.id, status=made.status, steps=count)
 
 
+@checklists.post("/{checklist_id}/steps", status_code=201)
+async def create_step(
+    project_id: uuid.UUID, checklist_id: uuid.UUID, body: StepIn, user: CurrentUser, session: SessionDep
+) -> dict[str, str]:
+    project = await visible_project(session, user, project_id)
+    step = await checklist.create_step(session, user, project, checklist_id, body)
+    return {"id": str(step.id)}
+
+
+@checklists.put("/{checklist_id}/order", status_code=204)
+async def reorder(
+    project_id: uuid.UUID, checklist_id: uuid.UUID, body: StepOrderIn, user: CurrentUser, session: SessionDep
+) -> Response:
+    project = await visible_project(session, user, project_id)
+    await checklist.reorder(session, user, project, checklist_id, body.step_ids)
+    return Response(status_code=204)
+
+
+@checklists.delete("/{checklist_id}", status_code=204)
+async def discard(project_id: uuid.UUID, checklist_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> Response:
+    """Discards a draft checklist. A published one is refused."""
+    await checklist.discard_checklist(session, user, await visible_project(session, user, project_id), checklist_id)
+    return Response(status_code=204)
+
+
 EXTENSION_OF = {"image/jpeg": "jpg", "image/png": "png", "image/heic": "heic", "application/pdf": "pdf"}
 
 
@@ -128,18 +153,6 @@ async def add_comment(
 
 
 # Admin only
-
-
-@router.post("/steps", status_code=201)
-async def create_step(project_id: uuid.UUID, body: StepIn, user: CurrentUser, session: SessionDep) -> dict[str, str]:
-    step = await checklist.create_step(session, user, await visible_project(session, user, project_id), body)
-    return {"id": str(step.id)}
-
-
-@router.put("/order", status_code=204)
-async def reorder(project_id: uuid.UUID, body: StepOrderIn, user: CurrentUser, session: SessionDep) -> Response:
-    await checklist.reorder(session, user, await visible_project(session, user, project_id), body.step_ids)
-    return Response(status_code=204)
 
 
 @router.patch("/steps/{step_id}", status_code=204)

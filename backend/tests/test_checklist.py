@@ -4,12 +4,14 @@ Steps here are temporary test data made through the Admin route; the app itself 
 
 import base64
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 import pytest
 
 from app.db import Database
+from app.models import ProjectChecklist
 from tests.conftest import Clients
 from tests.test_accounts_and_access import create_project, make_user, signed_in
 
@@ -23,13 +25,33 @@ def b64(content: bytes) -> str:
     return base64.b64encode(content).decode()
 
 
+async def published_checklist(database: Database, project: str, module_ref: str | None = None) -> str:
+    """A published checklist with no steps, made directly, for tests that add their own steps."""
+    async with database.sessions() as session, session.begin():
+        made = ProjectChecklist(
+            id=uuid.uuid4(),
+            project_id=uuid.UUID(project),
+            module_ref=module_ref,
+            work_type="new",
+            status="published",
+            published_at=datetime.now(UTC),
+        )
+        session.add(made)
+        return str(made.id)
+
+
 class World:
     def __init__(self, admin: httpx.AsyncClient, eng: httpx.AsyncClient, other: httpx.AsyncClient, project: str):
         self.admin, self.eng, self.other, self.project = admin, eng, other, project
         self.steps: list[str] = []
+        self.checklist_id = ""
 
     def url(self, tail: str = "") -> str:
         return f"/projects/{self.project}/checklist{tail}"
+
+    def one(self, tail: str = "") -> str:
+        """A route of the project's one checklist (the whole-project checklist these tests work on)."""
+        return f"/projects/{self.project}/checklists/{self.checklist_id}{tail}"
 
     async def checklist(self, client: httpx.AsyncClient | None = None) -> list[dict[str, Any]]:
         response = await (client or self.eng).get(self.url())
@@ -65,12 +87,13 @@ async def world(make_client: Clients, database: Database) -> World:
     eng_id = next(u["id"] for u in engineers if u["email"] == "eng@test.com")
     assert (await admin.put(f"/projects/{project}/assignments", json={"engineer_ids": [eng_id]})).status_code == 200
     w = World(admin, eng, other, project)
+    w.checklist_id = await published_checklist(database, project)
     for phase, title in (
         ("installation", "Rack the server"),
         ("installation", "Cable the server"),
         ("configuration", "Install the operating system"),
     ):
-        created = await admin.post(w.url("/steps"), json={"phase": phase, "title": title})
+        created = await admin.post(w.one("/steps"), json={"phase": phase, "title": title})
         assert created.status_code == 201, created.text
         w.steps.append(created.json()["id"])
     return w
@@ -159,11 +182,11 @@ async def test_the_engineer_response_carries_only_the_order_lines_and_the_checkl
 async def test_an_engineer_is_refused_every_admin_and_editing_route(world: World) -> None:
     step = world.steps[0]
     calls = [
-        ("POST", world.url("/steps"), {"phase": "installation", "title": "x"}),
+        ("POST", world.one("/steps"), {"phase": "installation", "title": "x"}),
         ("PATCH", world.url(f"/steps/{step}"), {"title": "x"}),
         ("PATCH", world.url(f"/steps/{step}"), {"progress": 100}),
         ("DELETE", world.url(f"/steps/{step}"), None),
-        ("PUT", world.url("/order"), {"step_ids": world.steps}),
+        ("PUT", world.one("/order"), {"step_ids": world.steps}),
         ("POST", world.url(f"/steps/{step}/reset"), None),
         ("POST", world.url(f"/steps/{step}/force-complete"), None),
         ("GET", world.url("/export.csv"), None),
@@ -199,7 +222,7 @@ async def test_admin_keeps_the_admin_controls(world: World) -> None:
         await world.admin.patch(world.url(f"/steps/{step}"), json={"title": "Rack it", "progress": 20})
     ).status_code == 204
     assert (
-        await world.admin.put(world.url("/order"), json={"step_ids": list(reversed(world.steps[:2])) + world.steps[2:]})
+        await world.admin.put(world.one("/order"), json={"step_ids": list(reversed(world.steps[:2])) + world.steps[2:]})
     ).status_code == 204
     steps = await world.checklist(world.admin)
     assert [s["title"] for s in steps][:2] == ["Cable the server", "Rack it"]

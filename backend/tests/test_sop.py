@@ -12,11 +12,11 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db import Database
 from app.errors import AppError
-from app.models import AuditLog, ChecklistStep, Project, SopSet, SopStep, SopVersion, User
+from app.models import AuditLog, ChecklistStep, Project, ProjectChecklist, SopSet, SopStep, SopVersion, User
 from app.services import sop
 from tests.conftest import BACKEND, Clients
 from tests.test_accounts_and_access import create_project, make_user, signed_in
-from tests.test_checklist import PNG, b64
+from tests.test_checklist import PNG, b64, published_checklist
 
 GENERAL = {"module_type": None, "work_type": "new"}
 
@@ -263,7 +263,10 @@ async def test_a_project_that_already_has_steps_is_refused_and_nothing_changes(
     assert len((await admin.get(f"/projects/{project}/checklist")).json()["steps"]) == 2
 
     manual = await create_project(admin, "PRJ-2026-0002", "Beta Ltd")
-    created = await admin.post(f"/projects/{manual}/checklist/steps", json={"phase": "installation", "title": "Manual"})
+    own = await published_checklist(database, manual)
+    created = await admin.post(
+        f"/projects/{manual}/checklists/{own}/steps", json={"phase": "installation", "title": "Manual"}
+    )
     assert created.status_code == 201
     assert (await admin.post(f"/projects/{manual}/checklists", json=GENERAL)).status_code == 409
     only = (await admin.get(f"/projects/{manual}/checklist")).json()["steps"]
@@ -346,6 +349,8 @@ async def test_a_step_that_needs_no_evidence_completes_without_a_file(make_clien
         )
         await sop.publish(session, admin_user, draft.id)
     assert (await admin.post(f"/projects/{project}/checklists", json=GENERAL)).status_code == 201
+    async with database.sessions() as session, session.begin():  # engineers act on published checklists only
+        await session.execute(update(ProjectChecklist).values(status="published"))
     steps = (await eng.get(f"/projects/{project}/checklist")).json()["steps"]
     first, second = steps[0]["id"], steps[1]["id"]
 
