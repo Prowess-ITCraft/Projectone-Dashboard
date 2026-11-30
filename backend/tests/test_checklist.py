@@ -448,3 +448,30 @@ async def test_there_is_no_way_to_complete_a_step_without_evidence(world: World)
     paths = (await world.admin.get("/openapi.json")).json()["paths"]
     assert not [p for p in paths if "force" in p]
     assert [s["state"] for s in await world.checklist(world.admin)] == ["pending"] * 3
+
+
+async def test_evidence_opens_in_the_page_and_the_download_is_kept(world: World) -> None:
+    await world.tick(0)
+    for name, content in (("rack.png", PNG), ("scan.pdf", PDF), ("photo.jpg", JPEG), ("phone.heic", HEIC)):
+        assert (await world.evidence(0, name, content)).status_code == 204
+    items = {e["name"]: e for e in (await world.checklist())[0]["evidence"]}
+    for name, media_type, content in (
+        ("rack.png", "image/png", PNG),
+        ("scan.pdf", "application/pdf", PDF),
+        ("photo.jpg", "image/jpeg", JPEG),
+    ):
+        shown = await world.eng.get(world.url(f"/evidence/{items[name]['id']}/view"))
+        assert shown.status_code == 200 and shown.content == content
+        assert shown.headers["content-type"] == media_type
+        assert shown.headers["content-disposition"].startswith("inline;")
+        assert shown.headers["x-content-type-options"] == "nosniff"
+        same = await world.eng.get(world.url(f"/evidence/{items[name]['id']}/content"))  # the existing option stays
+        assert same.status_code == 200 and same.content == content and same.headers["content-type"] == media_type
+    heic = items["phone.heic"]["id"]
+    refused = await world.eng.get(world.url(f"/evidence/{heic}/view"))
+    assert refused.status_code == 415 and refused.json()["code"] == "not_viewable"
+    saved = await world.eng.get(world.url(f"/evidence/{heic}/content"))  # a browser cannot show HEIC: it downloads
+    assert saved.status_code == 200 and saved.headers["content-disposition"].startswith("attachment;")
+    assert (await world.admin.get(world.url(f"/evidence/{items['rack.png']['id']}/view"))).status_code == 200
+    assert (await world.other.get(world.url(f"/evidence/{items['rack.png']['id']}/view"))).status_code == 404
+    assert (await world.eng.get(world.url(f"/evidence/{uuid.uuid4()}/view"))).status_code == 404

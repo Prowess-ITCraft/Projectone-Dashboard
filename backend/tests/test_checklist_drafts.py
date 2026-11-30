@@ -11,7 +11,17 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.db import Database
 from app.errors import AppError
-from app.models import AuditLog, ChecklistStep, Notification, Project, ProjectChecklist, ProjectRecord, User
+from app.models import (
+    AuditLog,
+    ChecklistEvidence,
+    ChecklistStep,
+    Notification,
+    Project,
+    ProjectChecklist,
+    ProjectRecord,
+    StoredFile,
+    User,
+)
 from app.schemas.common import StepIn, StepPatch
 from app.services import checklist
 from tests.conftest import Clients, migrate, scratch_database
@@ -546,3 +556,40 @@ async def test_publish_alerts_only_active_engineers_assigned_to_this_project(des
             .all()
         )
     assert recipients == ["eng@test.com"]  # not the deactivated one, not the other project's, not the Admin
+
+
+async def test_an_engineer_can_open_evidence_of_a_published_checklist_only(desk: Desk) -> None:
+    """Evidence cannot be added to a draft through the API, so this one is put there directly."""
+    draft = await desk.draft(await desk.module("server"))
+    step = uuid.UUID((await desk.steps(desk.admin, draft))[0]["id"])
+    admin = await user_of(desk.database, "admin@test.com")
+    file_id, evidence_id = uuid.uuid4(), uuid.uuid4()
+    async with desk.database.sessions() as session, session.begin():
+        session.add(
+            StoredFile(
+                id=file_id,
+                project_id=uuid.UUID(desk.project),
+                name="x.png",
+                media_type="image/png",
+                size=len(PNG),
+                sha256="0" * 64,
+                content=PNG,
+            )
+        )
+        await session.flush()
+        session.add(
+            ChecklistEvidence(
+                id=evidence_id, step_id=step, project_id=uuid.UUID(desk.project), file_id=file_id, uploaded_by=admin.id
+            )
+        )
+    for tail in ("content", "view"):
+        url = f"/projects/{desk.project}/checklist/evidence/{evidence_id}/{tail}"
+        assert (await desk.eng.get(url)).status_code == 404  # a draft's evidence
+        assert (await desk.other.get(url)).status_code == 404
+        opened = await desk.admin.get(url)
+        assert opened.status_code == 200 and opened.content == PNG
+    assert (await desk.admin.post(desk.cl(f"/{draft}/publish"))).status_code == 204
+    for tail in ("content", "view"):
+        assert (
+            await desk.eng.get(f"/projects/{desk.project}/checklist/evidence/{evidence_id}/{tail}")
+        ).status_code == 200

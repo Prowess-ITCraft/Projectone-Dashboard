@@ -236,13 +236,19 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
     return ChecklistOut(limits=limits(settings), steps=out)
 
 
-async def evidence_file(session: AsyncSession, project: Project, evidence_id: uuid.UUID) -> StoredFile:
-    row = await session.execute(
+async def evidence_file(session: AsyncSession, user: User, project: Project, evidence_id: uuid.UUID) -> StoredFile:
+    """An evidence file of this project. Whoever cannot manage checklists (an engineer) may open only the evidence of a
+    step in a published checklist; anything else is answered as not found."""
+    query = (
         select(StoredFile)
         .join(ChecklistEvidence, ChecklistEvidence.file_id == StoredFile.id)
+        .join(ChecklistStep, ChecklistStep.id == ChecklistEvidence.step_id)
+        .join(ProjectChecklist, ProjectChecklist.id == ChecklistStep.checklist_id)
         .where(ChecklistEvidence.id == evidence_id, ChecklistEvidence.project_id == project.id)
     )
-    file = row.scalar_one_or_none()
+    if not await _may_see_drafts(session, user):
+        query = query.where(ProjectChecklist.status == "published")
+    file = (await session.execute(query)).scalar_one_or_none()
     if file is None:
         raise not_found("That file does not exist.")
     return file

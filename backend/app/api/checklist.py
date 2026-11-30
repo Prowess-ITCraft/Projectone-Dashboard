@@ -8,6 +8,8 @@ import uuid
 from fastapi import APIRouter, Response
 
 from app.api.deps import CurrentUser, SessionDep, SettingsDep
+from app.errors import AppError
+from app.models import StoredFile
 from app.schemas.common import (
     ChecklistOut,
     ChecklistSummaryOut,
@@ -77,6 +79,7 @@ async def discard(project_id: uuid.UUID, checklist_id: uuid.UUID, user: CurrentU
     return Response(status_code=204)
 
 
+VIEWABLE = ("image/jpeg", "image/png", "application/pdf")
 EXTENSION_OF = {"image/jpeg": "jpg", "image/png": "png", "image/heic": "heic", "application/pdf": "pdf"}
 
 
@@ -100,13 +103,7 @@ async def export(project_id: uuid.UUID, user: CurrentUser, session: SessionDep, 
     )
 
 
-@router.get("/evidence/{evidence_id}/content")
-async def evidence_content(
-    project_id: uuid.UUID, evidence_id: uuid.UUID, user: CurrentUser, session: SessionDep
-) -> Response:
-    project = await visible_project(session, user, project_id)
-    file = await checklist.evidence_file(session, project, evidence_id)
-    inline = file.media_type != "image/heic"  # browsers cannot show HEIC, so it downloads
+def _evidence_response(file: StoredFile, disposition: str) -> Response:
     extension = EXTENSION_OF.get(file.media_type, "bin")
     return Response(
         content=file.content,
@@ -115,9 +112,38 @@ async def evidence_content(
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'none'; sandbox",
-            "Content-Disposition": f'{"inline" if inline else "attachment"}; filename="evidence.{extension}"',
+            "Content-Disposition": f'{disposition}; filename="evidence.{extension}"',
         },
     )
+
+
+@router.get("/evidence/{evidence_id}/content")
+async def evidence_content(
+    project_id: uuid.UUID, evidence_id: uuid.UUID, user: CurrentUser, session: SessionDep
+) -> Response:
+    """The existing way to open or save a file: shown in the page where a browser can, downloaded otherwise (HEIC)."""
+    project = await visible_project(session, user, project_id)
+    file = await checklist.evidence_file(session, user, project, evidence_id)
+    # browsers cannot show HEIC, so it downloads
+    return _evidence_response(file, "attachment" if file.media_type == "image/heic" else "inline")
+
+
+@router.get("/evidence/{evidence_id}/view")
+async def evidence_view(
+    project_id: uuid.UUID, evidence_id: uuid.UUID, user: CurrentUser, session: SessionDep
+) -> Response:
+    """Opens an image or a PDF in the page without saving it: always `inline`, with the file's own content type. A HEIC
+    file cannot be shown by a browser, so it is refused here and stays available from `/content`."""
+    project = await visible_project(session, user, project_id)
+    file = await checklist.evidence_file(session, user, project, evidence_id)
+    if file.media_type not in VIEWABLE:
+        raise AppError(
+            "not_viewable",
+            "This file cannot be shown in the page.",
+            status=415,
+            reason="Browsers cannot display HEIC files. Download it instead.",
+        )
+    return _evidence_response(file, "inline")
 
 
 # the engineer's actions
