@@ -36,6 +36,7 @@ from app.models import (
     ChecklistEvidence,
     ChecklistStep,
     Project,
+    ProjectChecklist,
     StoredFile,
     User,
 )
@@ -403,6 +404,34 @@ async def add_comment(session: AsyncSession, user: User, project: Project, step_
 # the Admin's controls
 
 
+async def whole_project_checklist(
+    session: AsyncSession, user: User, project: Project, work_type: str = "new"
+) -> ProjectChecklist:
+    """The project's whole-project checklist (no module), created published when there is none yet."""
+    found = (
+        await session.execute(
+            select(ProjectChecklist).where(
+                ProjectChecklist.project_id == project.id, ProjectChecklist.module_ref.is_(None)
+            )
+        )
+    ).scalar_one_or_none()
+    if found is not None:
+        return found
+    now = datetime.now(UTC)
+    made = ProjectChecklist(
+        id=uuid.uuid4(),
+        project_id=project.id,
+        work_type=work_type,
+        status="published",
+        created_by=user.id,
+        published_at=now,
+        published_by=user.id,
+    )
+    session.add(made)
+    await session.flush()
+    return made
+
+
 async def _need_admin(session: AsyncSession, user: User, project: Project) -> None:
     """Every Admin write starts here: the user must be an Admin (403), and the project must be in progress (409)."""
     await require(session, user, "manage_checklist", "Only an Admin can change the checklist.")
@@ -418,9 +447,11 @@ async def create_step(session: AsyncSession, user: User, project: Project, body:
             )
         )
     ).scalar_one()
+    owner = await whole_project_checklist(session, user, project)
     step = ChecklistStep(
         id=uuid.uuid4(),
         project_id=project.id,
+        checklist_id=owner.id,
         phase=body.phase,
         position=(last or 0) + 1,
         title=body.title.strip(),
@@ -525,11 +556,14 @@ async def generate_checklist(
     sop = await resolve(session, module_type, work_type)
     if sop is None or not sop.steps:
         raise AppError("sop_not_found", "No published SOP matches this module and work type.", status=404)
+    owner = await whole_project_checklist(session, user, project, work_type)
+    owner.sop_version_id = sop.version.id
     for step in sop.steps:
         session.add(
             ChecklistStep(
                 id=uuid.uuid4(),
                 project_id=project.id,
+                checklist_id=owner.id,
                 phase=step.phase,
                 position=step.position,
                 title=step.title,
