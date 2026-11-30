@@ -179,6 +179,15 @@ class ChecklistStep(Base):
     start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     progress: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
+    # copied from the SOP at generation time; manual steps leave both ids empty (ADR 0007)
+    sop_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sop_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    sop_step_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sop_steps.id", ondelete="SET NULL"), nullable=True
+    )
+    evidence_required: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    evidence_hint: Mapped[str] = mapped_column(Text, default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

@@ -1,0 +1,23 @@
+{
+  "key": "general-installation",
+  "name": "General installation",
+  "module_type": null,
+  "work_type": "new",
+  "version": 1,
+  "phase": "installation",
+  "evidence_required": true,
+  "steps": [
+    "Site readiness check (power, rack, cooling, network)",
+    "Unboxing and component verification",
+    "Physical installation and cabling",
+    "Firmware/BIOS update",
+    "Raid Creation",
+    "OS installation and license activation",
+    "Network configuration",
+    "Application Installation",
+    "Role installation",
+    "Domain Creation",
+    "User and group creation",
+    "Rights assign"
+  ]
+}

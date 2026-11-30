@@ -168,4 +168,5 @@ def test_the_frozen_matrix_in_the_migration_equals_the_application_matrix() -> N
     module5 = importlib.util.module_from_spec(spec5)
     spec5.loader.exec_module(module5)
     assert tuple(module5.NEW_ENGINEER) == role_matrix.ENGINEER_ACTIONS
-    assert set(module.ADMIN) | {"manage_checklist"} == set(role_matrix.ADMIN_ACTIONS)
+    # 0006 (27 Nov 2026) added manage_sop for Admin only; engineers got nothing new
+    assert set(module.ADMIN) | {"manage_checklist", "manage_sop"} == set(role_matrix.ADMIN_ACTIONS)

@@ -8,7 +8,16 @@ import uuid
 from fastapi import APIRouter, Response
 
 from app.api.deps import CurrentUser, SessionDep, SettingsDep
-from app.schemas.common import ChecklistOut, CommentIn, EvidenceIn, StepIn, StepOrderIn, StepPatch
+from app.schemas.common import (
+    ChecklistOut,
+    CommentIn,
+    EvidenceIn,
+    GenerateChecklistIn,
+    GenerateChecklistOut,
+    StepIn,
+    StepOrderIn,
+    StepPatch,
+)
 from app.services import checklist
 from app.services.access import visible_project
 
@@ -104,6 +113,15 @@ async def add_comment(
 
 
 # Admin only
+
+
+@router.post("/generate", status_code=201, response_model=GenerateChecklistOut)
+async def generate(
+    project_id: uuid.UUID, body: GenerateChecklistIn, user: CurrentUser, session: SessionDep
+) -> GenerateChecklistOut:
+    project = await visible_project(session, user, project_id)
+    count = await checklist.generate_checklist(session, user, project, body.module_type, body.work_type)
+    return GenerateChecklistOut(steps=count)
 
 
 @router.post("/steps", status_code=201)

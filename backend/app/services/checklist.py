@@ -8,6 +8,10 @@ Rules, all enforced here and not on the screen:
 - Evidence can be added and removed (by whoever uploaded it) only while the step awaits evidence. A complete step's
   evidence is locked, and an engineer cannot un-complete it.
 - Comments can be added on any unlocked step, even a complete one, and are never edited or deleted.
+- A step whose `evidence_required` is false can be finished without a file; every other rule is the same.
+- A checklist is generated once from the published SOP (`generate_checklist`), as a copy (ADR 0007).
+- Every write, the engineer's and the Admin's, is refused with 409 project_locked unless the project is in progress.
+  Reads stay allowed.
 - Structure changes (add, edit, reorder, delete, reset, force-complete) belong to `manage_checklist`, which only an
   Admin has.
 """
@@ -46,6 +50,7 @@ from app.schemas.common import (
 )
 from app.services import audit
 from app.services.permissions import require
+from app.services.sop import resolve
 
 PHASES = ("installation", "configuration")
 PHASE_LABELS = {"installation": "Installation", "configuration": "Configuration"}
@@ -148,6 +153,10 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                 phase=s.phase,
                 position=s.position,
                 title=s.title,
+                evidence_required=s.evidence_required,
+                evidence_hint=s.evidence_hint,
+                sop_version_id=s.sop_version_id,
+                sop_step_id=s.sop_step_id,
                 state=s.state,
                 done=s.state == COMPLETE,
                 locked=locked,
@@ -265,7 +274,7 @@ async def complete(session: AsyncSession, user: User, project: Project, step_id:
         step.state = AWAITING
         await _note(session, user, project, step, "checklist_step_marked_done")
     else:
-        if await _count_evidence(session, step.id) < 1:
+        if step.evidence_required and await _count_evidence(session, step.id) < 1:
             raise AppError("evidence_required", "Upload at least one evidence file to complete this step.", status=409)
         step.state, step.done, step.progress = COMPLETE, True, 100
         step.completed_at, step.completed_by = datetime.now(UTC), user.id
@@ -394,12 +403,14 @@ async def add_comment(session: AsyncSession, user: User, project: Project, step_
 # the Admin's controls
 
 
-async def _need_admin(session: AsyncSession, user: User) -> None:
+async def _need_admin(session: AsyncSession, user: User, project: Project) -> None:
+    """Every Admin write starts here: the user must be an Admin (403), and the project must be in progress (409)."""
     await require(session, user, "manage_checklist", "Only an Admin can change the checklist.")
+    project_open(project)
 
 
 async def create_step(session: AsyncSession, user: User, project: Project, body: StepIn) -> ChecklistStep:
-    await _need_admin(session, user)
+    await _need_admin(session, user, project)
     last = (
         await session.execute(
             select(func.max(ChecklistStep.position)).where(
@@ -424,7 +435,7 @@ async def create_step(session: AsyncSession, user: User, project: Project, body:
 
 
 async def update_step(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID, body: StepPatch) -> None:
-    await _need_admin(session, user)
+    await _need_admin(session, user, project)
     steps, index = await _step(session, project, step_id)
     step = steps[index]
     changes = body.model_dump(exclude_unset=True)
@@ -445,7 +456,7 @@ async def update_step(session: AsyncSession, user: User, project: Project, step_
 
 
 async def delete_step(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
-    await _need_admin(session, user)
+    await _need_admin(session, user, project)
     steps, index = await _step(session, project, step_id)
     step = steps[index]
     await _drop_evidence(session, step.id)
@@ -456,7 +467,7 @@ async def delete_step(session: AsyncSession, user: User, project: Project, step_
 
 async def reorder(session: AsyncSession, user: User, project: Project, step_ids: list[uuid.UUID]) -> None:
     """Sets the order of the steps within each phase to the order given; every step must be listed once."""
-    await _need_admin(session, user)
+    await _need_admin(session, user, project)
     steps = await ordered_steps(session, project.id, lock=True)
     if sorted(step_ids) != sorted(s.id for s in steps):
         raise AppError("invalid_order", "List every step of the project exactly once.", status=400)
@@ -470,7 +481,7 @@ async def reorder(session: AsyncSession, user: User, project: Project, step_ids:
 
 
 async def reset_step(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
-    await _need_admin(session, user)
+    await _need_admin(session, user, project)
     steps, index = await _step(session, project, step_id)
     step = steps[index]
     await _drop_evidence(session, step.id)
@@ -480,10 +491,71 @@ async def reset_step(session: AsyncSession, user: User, project: Project, step_i
 
 
 async def force_complete(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
-    await _need_admin(session, user)
+    await _need_admin(session, user, project)
     steps, index = await _step(session, project, step_id)
     step = steps[index]
     step.state, step.done, step.progress = COMPLETE, True, 100
     step.completed_at, step.completed_by = datetime.now(UTC), user.id
     await _note(session, user, project, step, "checklist_step_force_completed")
     await session.flush()
+
+
+async def generate_checklist(
+    session: AsyncSession, user: User, project: Project, module_type: str | None, work_type: str
+) -> int:
+    """Fills an empty checklist with a copy of the published SOP for this module type and work type. The copy has new
+    ids and every step pending; it keeps the SOP version and step ids for reference only, so later SOP edits never
+    reach this project. Returns the number of steps."""
+    await require(session, user, "manage_checklist", "Only an Admin can change the checklist.")
+    # lock the project and re-read it, so its status is current and two requests cannot both find the checklist empty
+    await session.refresh(project, with_for_update=True)
+    project_open(project)
+    existing = (
+        await session.execute(
+            select(func.count()).select_from(ChecklistStep).where(ChecklistStep.project_id == project.id)
+        )
+    ).scalar_one()
+    if existing:
+        raise AppError(
+            "checklist_exists",
+            "This project already has a checklist.",
+            status=409,
+            reason="A checklist is generated once, onto a project that has no steps.",
+        )
+    sop = await resolve(session, module_type, work_type)
+    if sop is None or not sop.steps:
+        raise AppError("sop_not_found", "No published SOP matches this module and work type.", status=404)
+    for step in sop.steps:
+        session.add(
+            ChecklistStep(
+                id=uuid.uuid4(),
+                project_id=project.id,
+                phase=step.phase,
+                position=step.position,
+                title=step.title,
+                state=PENDING,
+                sop_version_id=sop.version.id,
+                sop_step_id=step.id,
+                evidence_required=step.evidence_required,
+                evidence_hint=step.evidence_hint,
+            )
+        )
+    await session.flush()
+    await audit.record(
+        session,
+        actor=user,
+        action="checklist_generated",
+        subject_type="project",
+        subject_id=str(project.id),
+        subject_label=project.number,
+        details={
+            "sopSet": sop.sop_set.key,
+            "sopVersion": sop.version.version,
+            "sopVersionId": str(sop.version.id),
+            "moduleType": module_type,
+            "workType": work_type,
+            "steps": len(sop.steps),
+            "actor": audit.actor_details(user),
+        },
+    )
+    return len(sop.steps)
