@@ -36,6 +36,7 @@ from app.models import (
     ChecklistEvidence,
     ChecklistStep,
     Project,
+    ProjectAssignment,
     ProjectChecklist,
     ProjectRecord,
     StoredFile,
@@ -51,6 +52,7 @@ from app.schemas.common import (
     StepPatch,
 )
 from app.services import audit
+from app.services.notifications import notify
 from app.services.permissions import require
 from app.services.sop import resolve
 
@@ -742,3 +744,68 @@ async def discard_checklist(session: AsyncSession, user: User, project: Project,
     )
     await session.delete(owner)  # its steps go with it (ON DELETE CASCADE)
     await session.flush()
+
+
+def _label_of(owner: ProjectChecklist, project: Project) -> str:
+    """What an alert calls the checklist: the module's type, or the project number for a whole-project checklist."""
+    return owner.module_type.replace("_", " ").capitalize() if owner.module_type else project.number
+
+
+async def publish_checklist(session: AsyncSession, user: User, project: Project, checklist_id: uuid.UUID) -> int:
+    """Makes a draft visible to the engineers and alerts the ones assigned to the project. Refused when it has no
+    steps or is already published. Returns the number of engineers alerted."""
+    await _need_admin(session, user, project)
+    owner = await _own_checklist(session, project, checklist_id)
+    if owner.status == "published":
+        raise AppError("checklist_published", "This checklist is already published.", status=409)
+    count = (
+        await session.execute(
+            select(func.count()).select_from(ChecklistStep).where(ChecklistStep.checklist_id == owner.id)
+        )
+    ).scalar_one()
+    if not count:
+        raise AppError(
+            "checklist_empty",
+            "This checklist has no steps, so it cannot be published.",
+            status=409,
+            reason="Add at least one step first.",
+        )
+    owner.status, owner.published_at, owner.published_by = "published", datetime.now(UTC), user.id
+    engineers = (
+        (
+            await session.execute(
+                select(ProjectAssignment.engineer_id)
+                .where(ProjectAssignment.project_id == project.id, ProjectAssignment.removed_at.is_(None))
+                .order_by(ProjectAssignment.assigned_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    label = _label_of(owner, project)
+    for engineer_id in engineers:
+        notify(
+            session,
+            user_id=engineer_id,
+            type="checklist_published",
+            title="Checklist ready",
+            message=f"Checklist for {label} is ready",
+            project_id=project.id,
+        )
+    await audit.record(
+        session,
+        actor=user,
+        action="checklist_published",
+        subject_type="project",
+        subject_id=str(project.id),
+        subject_label=project.number,
+        details={
+            "checklistId": str(owner.id),
+            "moduleRef": owner.module_ref,
+            "steps": count,
+            "alerted": len(engineers),
+            "actor": audit.actor_details(user),
+        },
+    )
+    await session.flush()
+    return len(engineers)

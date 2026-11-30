@@ -56,6 +56,13 @@ async def reorder(
     return Response(status_code=204)
 
 
+@checklists.post("/{checklist_id}/publish", status_code=204)
+async def publish(project_id: uuid.UUID, checklist_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> Response:
+    """Makes a draft visible to engineers and alerts the ones assigned to the project."""
+    await checklist.publish_checklist(session, user, await visible_project(session, user, project_id), checklist_id)
+    return Response(status_code=204)
+
+
 @checklists.delete("/{checklist_id}", status_code=204)
 async def discard(project_id: uuid.UUID, checklist_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> Response:
     """Discards a draft checklist. A published one is refused."""

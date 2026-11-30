@@ -12,7 +12,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db import Database
 from app.errors import AppError
-from app.models import AuditLog, ChecklistStep, Project, ProjectChecklist, SopSet, SopStep, SopVersion, User
+from app.models import AuditLog, ChecklistStep, Project, SopSet, SopStep, SopVersion, User
 from app.services import sop
 from tests.conftest import BACKEND, Clients
 from tests.test_accounts_and_access import create_project, make_user, signed_in
@@ -348,9 +348,10 @@ async def test_a_step_that_needs_no_evidence_completes_without_a_file(make_clien
             session, admin_user, draft.id, phase="installation", title="No file needed", evidence_required=False
         )
         await sop.publish(session, admin_user, draft.id)
-    assert (await admin.post(f"/projects/{project}/checklists", json=GENERAL)).status_code == 201
-    async with database.sessions() as session, session.begin():  # engineers act on published checklists only
-        await session.execute(update(ProjectChecklist).values(status="published"))
+    generated = await admin.post(f"/projects/{project}/checklists", json=GENERAL)
+    assert generated.status_code == 201
+    published = await admin.post(f"/projects/{project}/checklists/{generated.json()['id']}/publish")
+    assert published.status_code == 204  # engineers act on published checklists only
     steps = (await eng.get(f"/projects/{project}/checklist")).json()["steps"]
     first, second = steps[0]["id"], steps[1]["id"]
 
