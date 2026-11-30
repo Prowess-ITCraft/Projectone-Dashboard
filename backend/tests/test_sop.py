@@ -199,9 +199,9 @@ async def test_the_sop_routes_and_generation_are_for_an_admin_only(make_client: 
     assert (await eng.get("/sop-sets")).status_code == 403
     assert (await eng.get(f"/sop-sets/{set_id}/versions")).status_code == 403
     assert (await eng.get(f"/sop-sets/{set_id}/versions/{version_id}/steps")).status_code == 403
-    assert (await eng.post(f"/projects/{project}/checklist/generate", json=GENERAL)).status_code == 403
+    assert (await eng.post(f"/projects/{project}/checklists", json=GENERAL)).status_code == 403
     assert (await eng.get(f"/projects/{project}/checklist")).json()["steps"] == []
-    assert (await admin.post(f"/projects/{project}/checklist/generate", json=GENERAL)).status_code == 201
+    assert (await admin.post(f"/projects/{project}/checklists", json=GENERAL)).status_code == 201
     assert (await make_client().get("/sop-sets")).status_code == 401
 
 
@@ -228,8 +228,9 @@ async def test_generating_a_checklist_copies_the_published_steps_and_links_the_s
         version_id = draft.id
 
     body = {"module_type": "backup", "work_type": "new"}  # no backup set, so the general one is used
-    generated = await admin.post(f"/projects/{project}/checklist/generate", json=body)
-    assert generated.status_code == 201 and generated.json() == {"steps": 3}
+    generated = await admin.post(f"/projects/{project}/checklists", json=body)
+    assert generated.status_code == 201
+    assert generated.json()["steps"] == 3 and generated.json()["status"] == "draft"
     steps = (await admin.get(f"/projects/{project}/checklist")).json()["steps"]
     assert [(s["phase"], s["title"], s["position"], s["state"]) for s in steps] == [
         ("installation", "One", 1, "pending"),
@@ -256,15 +257,15 @@ async def test_a_project_that_already_has_steps_is_refused_and_nothing_changes(
     admin = await signed_in(make_client, "admin@test.com")
     await published_set(database, await user_of(database, "admin@test.com"), "general", titles=("One", "Two"))
     project = await create_project(admin, "PRJ-2026-0001", "Acme Ltd")
-    assert (await admin.post(f"/projects/{project}/checklist/generate", json=GENERAL)).status_code == 201
-    again = await admin.post(f"/projects/{project}/checklist/generate", json=GENERAL)
+    assert (await admin.post(f"/projects/{project}/checklists", json=GENERAL)).status_code == 201
+    again = await admin.post(f"/projects/{project}/checklists", json=GENERAL)
     assert again.status_code == 409 and again.json()["code"] == "checklist_exists"
     assert len((await admin.get(f"/projects/{project}/checklist")).json()["steps"]) == 2
 
     manual = await create_project(admin, "PRJ-2026-0002", "Beta Ltd")
     created = await admin.post(f"/projects/{manual}/checklist/steps", json={"phase": "installation", "title": "Manual"})
     assert created.status_code == 201
-    assert (await admin.post(f"/projects/{manual}/checklist/generate", json=GENERAL)).status_code == 409
+    assert (await admin.post(f"/projects/{manual}/checklists", json=GENERAL)).status_code == 409
     only = (await admin.get(f"/projects/{manual}/checklist")).json()["steps"]
     assert [s["title"] for s in only] == ["Manual"]
     assert only[0]["sop_step_id"] is None and only[0]["sop_version_id"] is None  # manual steps stay unlinked
@@ -275,9 +276,9 @@ async def test_no_matching_published_set_is_a_clear_error(make_client: Clients, 
     await make_user(database, "admin@test.com", "admin")
     admin = await signed_in(make_client, "admin@test.com")
     project = await create_project(admin, "PRJ-2026-0001", "Acme Ltd")
-    missing = await admin.post(f"/projects/{project}/checklist/generate", json=GENERAL)
+    missing = await admin.post(f"/projects/{project}/checklists", json=GENERAL)
     assert missing.status_code == 404 and missing.json()["code"] == "sop_not_found"
-    bad = await admin.post(f"/projects/{project}/checklist/generate", json={"module_type": None, "work_type": "later"})
+    bad = await admin.post(f"/projects/{project}/checklists", json={"module_type": None, "work_type": "later"})
     assert bad.status_code == 422
     assert (await admin.get(f"/projects/{project}/checklist")).json()["steps"] == []
 
@@ -290,7 +291,7 @@ async def test_later_sop_edits_and_new_versions_never_change_a_generated_checkli
     admin_user = await user_of(database, "admin@test.com")
     project = await create_project(admin, "PRJ-2026-0001", "Acme Ltd")
     set_id, _ = await published_set(database, admin_user, "general", titles=("One", "Two"))
-    assert (await admin.post(f"/projects/{project}/checklist/generate", json=GENERAL)).status_code == 201
+    assert (await admin.post(f"/projects/{project}/checklists", json=GENERAL)).status_code == 201
     before = (await admin.get(f"/projects/{project}/checklist")).json()["steps"]
 
     async with database.sessions() as session, session.begin():  # a new draft with other steps, edited, published
@@ -303,7 +304,7 @@ async def test_later_sop_edits_and_new_versions_never_change_a_generated_checkli
     async with database.sessions() as session:
         assert (await session.execute(select(func.count()).select_from(ChecklistStep))).scalar_one() == 2
     other = await create_project(admin, "PRJ-2026-0002", "Beta Ltd")  # a new project gets the new version
-    assert (await admin.post(f"/projects/{other}/checklist/generate", json=GENERAL)).status_code == 201
+    assert (await admin.post(f"/projects/{other}/checklists", json=GENERAL)).status_code == 201
     fresh = (await admin.get(f"/projects/{other}/checklist")).json()["steps"]
     assert [(s["title"], s["evidence_required"]) for s in fresh] == [("Renamed", False)]
 
@@ -318,7 +319,7 @@ async def test_a_checklist_cannot_be_generated_for_a_project_that_is_not_in_prog
     project = await create_project(admin, "PRJ-2026-0001", "Acme Ltd")
     async with database.sessions() as session, session.begin():
         await session.execute(update(Project).where(Project.id == uuid.UUID(project)).values(status=status))
-    refused = await admin.post(f"/projects/{project}/checklist/generate", json=GENERAL)
+    refused = await admin.post(f"/projects/{project}/checklists", json=GENERAL)
     assert refused.status_code == 409 and refused.json()["code"] == "project_locked"
     assert refused.json()["message"] == "This project is not in progress, so it cannot be changed."
     assert (await admin.get(f"/projects/{project}/checklist")).json()["steps"] == []  # reading still works
@@ -344,7 +345,7 @@ async def test_a_step_that_needs_no_evidence_completes_without_a_file(make_clien
             session, admin_user, draft.id, phase="installation", title="No file needed", evidence_required=False
         )
         await sop.publish(session, admin_user, draft.id)
-    assert (await admin.post(f"/projects/{project}/checklist/generate", json=GENERAL)).status_code == 201
+    assert (await admin.post(f"/projects/{project}/checklists", json=GENERAL)).status_code == 201
     steps = (await eng.get(f"/projects/{project}/checklist")).json()["steps"]
     first, second = steps[0]["id"], steps[1]["id"]
 

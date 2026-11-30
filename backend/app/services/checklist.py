@@ -37,6 +37,7 @@ from app.models import (
     ChecklistStep,
     Project,
     ProjectChecklist,
+    ProjectRecord,
     StoredFile,
     User,
 )
@@ -531,33 +532,71 @@ async def force_complete(session: AsyncSession, user: User, project: Project, st
     await session.flush()
 
 
+async def _module_of(
+    session: AsyncSession, project: Project, module_ref: str | None, module_type: str | None
+) -> str | None:
+    """Checks that the module exists on this project in the record store, and returns its type. The record store holds
+    modules as records and not as rows, so this is the only link between a checklist and its module."""
+    if module_ref is None:
+        return module_type
+    record = await session.get(ProjectRecord, ("modules", module_ref[:64]))
+    if record is None or record.project_id != project.id or len(module_ref) > 64:
+        raise not_found("That module does not exist on this project.")
+    recorded = record.data.get("moduleType")
+    recorded = recorded if isinstance(recorded, str) and recorded else None
+    if module_type is not None and recorded is not None and module_type != recorded:
+        raise AppError(
+            "module_type_mismatch", "That module is of a different type.", status=400, reason=f"It is a {recorded}."
+        )
+    return module_type or recorded
+
+
 async def generate_checklist(
-    session: AsyncSession, user: User, project: Project, module_type: str | None, work_type: str
-) -> int:
-    """Fills an empty checklist with a copy of the published SOP for this module type and work type. The copy has new
-    ids and every step pending; it keeps the SOP version and step ids for reference only, so later SOP edits never
-    reach this project. Returns the number of steps."""
+    session: AsyncSession,
+    user: User,
+    project: Project,
+    module_ref: str | None,
+    module_type: str | None,
+    work_type: str,
+) -> tuple[ProjectChecklist, int]:
+    """Creates a DRAFT checklist for one module (or the whole project when `module_ref` is empty), as a copy of the
+    published SOP: the module's own set if there is one, else the general set for the work type. The copy has new ids
+    and every step pending; it keeps the SOP version and step ids for reference only, so later SOP edits never reach
+    it (ADR 0007). A module has one checklist. Returns the checklist and its number of steps."""
     await require(session, user, "manage_checklist", "Only an Admin can change the checklist.")
-    # lock the project and re-read it, so its status is current and two requests cannot both find the checklist empty
+    # lock the project and re-read it, so its status is current and two requests cannot both find no checklist
     await session.refresh(project, with_for_update=True)
     project_open(project)
-    existing = (
-        await session.execute(
-            select(func.count()).select_from(ChecklistStep).where(ChecklistStep.project_id == project.id)
-        )
-    ).scalar_one()
-    if existing:
+    module_ref = module_ref.strip() if module_ref else None
+    module_type = await _module_of(session, project, module_ref or None, module_type)
+    same = ProjectChecklist.module_ref == module_ref if module_ref else ProjectChecklist.module_ref.is_(None)
+    taken = (
+        await session.execute(select(ProjectChecklist.id).where(ProjectChecklist.project_id == project.id, same))
+    ).first()
+    if taken is not None:
         raise AppError(
             "checklist_exists",
-            "This project already has a checklist.",
+            "This module already has a checklist."
+            if module_ref
+            else "This project already has a whole-project checklist.",
             status=409,
-            reason="A checklist is generated once, onto a project that has no steps.",
+            reason="A module has one checklist. Discard its draft to start again.",
         )
     sop = await resolve(session, module_type, work_type)
     if sop is None or not sop.steps:
         raise AppError("sop_not_found", "No published SOP matches this module and work type.", status=404)
-    owner = await whole_project_checklist(session, user, project, work_type)
-    owner.sop_version_id = sop.version.id
+    owner = ProjectChecklist(
+        id=uuid.uuid4(),
+        project_id=project.id,
+        module_ref=module_ref or None,
+        module_type=module_type,
+        work_type=work_type,
+        status="draft",
+        sop_version_id=sop.version.id,
+        created_by=user.id,
+    )
+    session.add(owner)
+    await session.flush()
     for step in sop.steps:
         session.add(
             ChecklistStep(
@@ -583,6 +622,8 @@ async def generate_checklist(
         subject_id=str(project.id),
         subject_label=project.number,
         details={
+            "checklistId": str(owner.id),
+            "moduleRef": module_ref,
             "sopSet": sop.sop_set.key,
             "sopVersion": sop.version.version,
             "sopVersionId": str(sop.version.id),
@@ -592,4 +633,4 @@ async def generate_checklist(
             "actor": audit.actor_details(user),
         },
     )
-    return len(sop.steps)
+    return owner, len(sop.steps)

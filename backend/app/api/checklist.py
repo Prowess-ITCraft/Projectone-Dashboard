@@ -23,6 +23,21 @@ from app.services.access import visible_project
 
 router = APIRouter(prefix="/projects/{project_id}/checklist", tags=["checklist"])
 
+# a project's checklists (one per module)
+checklists = APIRouter(prefix="/projects/{project_id}/checklists", tags=["checklist"])
+
+
+@checklists.post("", status_code=201, response_model=GenerateChecklistOut)
+async def generate(
+    project_id: uuid.UUID, body: GenerateChecklistIn, user: CurrentUser, session: SessionDep
+) -> GenerateChecklistOut:
+    project = await visible_project(session, user, project_id)
+    made, count = await checklist.generate_checklist(
+        session, user, project, body.module_ref, body.module_type, body.work_type
+    )
+    return GenerateChecklistOut(id=made.id, status=made.status, steps=count)
+
+
 EXTENSION_OF = {"image/jpeg": "jpg", "image/png": "png", "image/heic": "heic", "application/pdf": "pdf"}
 
 
@@ -113,15 +128,6 @@ async def add_comment(
 
 
 # Admin only
-
-
-@router.post("/generate", status_code=201, response_model=GenerateChecklistOut)
-async def generate(
-    project_id: uuid.UUID, body: GenerateChecklistIn, user: CurrentUser, session: SessionDep
-) -> GenerateChecklistOut:
-    project = await visible_project(session, user, project_id)
-    count = await checklist.generate_checklist(session, user, project, body.module_type, body.work_type)
-    return GenerateChecklistOut(steps=count)
 
 
 @router.post("/steps", status_code=201)

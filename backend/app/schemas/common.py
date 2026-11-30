@@ -168,11 +168,16 @@ class StepPatch(BaseModel):
 
 
 class GenerateChecklistIn(BaseModel):
+    """Which module to draft a checklist for. No `module_ref` means a checklist for the whole project."""
+
+    module_ref: str | None = Field(default=None, max_length=80)
     module_type: str | None = Field(default=None, max_length=80)
     work_type: str = Field(pattern="^(new|existing)$")
 
 
 class GenerateChecklistOut(BaseModel):
+    id: uuid.UUID
+    status: str
     steps: int
 
 
