@@ -109,6 +109,14 @@ def project_open(project: Project) -> None:
         raise AppError("project_locked", "This project is not in progress, so it cannot be changed.", status=409)
 
 
+async def lock_open_project(session: AsyncSession, project: Project) -> None:
+    """The guard for every Admin write on a checklist: lock the project row and read it again, so its status is the
+    current one and not what was read earlier in the request, then refuse unless it is in progress. A status change
+    made at the same moment either finishes first (and is seen here) or waits for this write."""
+    await session.refresh(project, with_for_update=True)
+    project_open(project)
+
+
 # reads
 
 
@@ -547,9 +555,10 @@ async def whole_project_checklist(
 
 
 async def _need_admin(session: AsyncSession, user: User, project: Project) -> None:
-    """Every Admin write starts here: the user must be an Admin (403), and the project must be in progress (409)."""
+    """Every Admin write starts here: the user must be an Admin (403), and the project, read again under a row lock,
+    must be in progress (409)."""
     await require(session, user, "manage_checklist", "Only an Admin can change the checklist.")
-    project_open(project)
+    await lock_open_project(session, project)
 
 
 async def create_step(
@@ -692,9 +701,8 @@ async def generate_checklist(
     and every step pending; it keeps the SOP version and step ids for reference only, so later SOP edits never reach
     it (ADR 0007). A module has one checklist. Returns the checklist and its number of steps."""
     await require(session, user, "manage_checklist", "Only an Admin can change the checklist.")
-    # lock the project and re-read it, so its status is current and two requests cannot both find no checklist
-    await session.refresh(project, with_for_update=True)
-    project_open(project)
+    # the lock also keeps two requests from both finding no checklist for the module
+    await lock_open_project(session, project)
     module_ref = module_ref.strip() if module_ref else None
     module_type = await _module_of(session, project, module_ref or None, module_type)
     same = ProjectChecklist.module_ref == module_ref if module_ref else ProjectChecklist.module_ref.is_(None)

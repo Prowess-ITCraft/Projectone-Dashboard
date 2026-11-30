@@ -10,7 +10,10 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.db import Database
+from app.errors import AppError
 from app.models import AuditLog, ChecklistStep, Project, ProjectChecklist, ProjectRecord
+from app.schemas.common import StepIn, StepPatch
+from app.services import checklist
 from tests.conftest import Clients, migrate, scratch_database
 from tests.test_accounts_and_access import create_project, make_user, signed_in
 from tests.test_checklist import PNG, b64
@@ -476,3 +479,38 @@ async def test_reset_is_refused_on_a_draft_and_still_works_on_a_published_checkl
     reopened = (await desk.steps(desk.eng, draft))[0]
     assert reopened["state"] == "pending" and reopened["evidence"] == []
     assert (await desk.eng.post(f"{base}/complete")).status_code == 204  # the engineer starts it again
+
+
+async def test_every_admin_write_rereads_the_project_under_a_lock(desk: Desk) -> None:
+    """The project object the route loaded can be out of date. Each write must look at the current status, so a project
+    put on hold a moment earlier is refused even though the stale object still says in progress."""
+    draft = await desk.draft(await desk.module("server"))
+    spare = await desk.module("nas")
+    step_ids = [uuid.UUID(s["id"]) for s in await desk.steps(desk.admin, draft)]
+    admin = await user_of(desk.database, "admin@test.com")
+    project_id = uuid.UUID(desk.project)
+    calls: dict[str, Any] = {
+        "publish": lambda s, p: checklist.publish_checklist(s, admin, p, uuid.UUID(draft)),
+        "discard": lambda s, p: checklist.discard_checklist(s, admin, p, uuid.UUID(draft)),
+        "add": lambda s, p: checklist.create_step(
+            s, admin, p, uuid.UUID(draft), StepIn(phase="installation", title="Late")
+        ),
+        "edit": lambda s, p: checklist.update_step(s, admin, p, step_ids[0], StepPatch(title="Renamed")),
+        "delete": lambda s, p: checklist.delete_step(s, admin, p, step_ids[0]),
+        "reorder": lambda s, p: checklist.reorder(s, admin, p, uuid.UUID(draft), list(reversed(step_ids))),
+        "reset": lambda s, p: checklist.reset_step(s, admin, p, step_ids[0]),
+        "generate": lambda s, p: checklist.generate_checklist(s, admin, p, spare, None, "new"),
+    }
+    for name, call in calls.items():
+        await set_status(desk.database, desk.project, "in_progress")
+        with pytest.raises(AppError) as refused:
+            async with desk.database.sessions() as session, session.begin():
+                stale = await session.get(Project, project_id)
+                assert stale is not None and stale.status == "in_progress"
+                await set_status(desk.database, desk.project, "on_hold")  # changed after the project was read
+                await call(session, stale)
+        assert refused.value.code == "project_locked", name
+        assert refused.value.status == 409, name
+    async with desk.database.sessions() as session:
+        assert (await session.execute(select(func.count()).select_from(ChecklistStep))).scalar_one() == 3
+        assert (await session.execute(select(ProjectChecklist.status))).scalars().all() == ["draft"]
