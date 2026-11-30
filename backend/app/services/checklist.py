@@ -16,7 +16,7 @@ Rules, all enforced here and not on the screen:
   pending with no evidence or comments.
 - Every write, the engineer's and the Admin's, is refused with 409 project_locked unless the project is in progress.
   Reads stay allowed.
-- Structure changes (add, edit, reorder, delete, reset, force-complete) belong to `manage_checklist`, which only an
+- Structure changes (add, edit, reorder, delete, reset) belong to `manage_checklist`, which only an
   Admin has.
 """
 
@@ -648,16 +648,6 @@ async def reset_step(session: AsyncSession, user: User, project: Project, step_i
     await _drop_evidence(session, step.id)
     step.state, step.done, step.completed_at, step.completed_by = PENDING, False, None, None
     await _note(session, user, project, step, "checklist_step_reset")
-    await session.flush()
-
-
-async def force_complete(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
-    await _need_admin(session, user, project)
-    steps, index = await _step(session, project, step_id)
-    step = steps[index]
-    step.state, step.done, step.progress = COMPLETE, True, 100
-    step.completed_at, step.completed_by = datetime.now(UTC), user.id
-    await _note(session, user, project, step, "checklist_step_force_completed")
     await session.flush()
 
 

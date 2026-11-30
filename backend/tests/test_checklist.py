@@ -188,7 +188,6 @@ async def test_an_engineer_is_refused_every_admin_and_editing_route(world: World
         ("DELETE", world.url(f"/steps/{step}"), None),
         ("PUT", world.one("/order"), {"step_ids": world.steps}),
         ("POST", world.url(f"/steps/{step}/reset"), None),
-        ("POST", world.url(f"/steps/{step}/force-complete"), None),
         ("GET", world.url("/export.csv"), None),
         ("PUT", f"/projects/{world.project}/assignments", {"engineer_ids": []}),
         ("DELETE", f"/projects/{world.project}/assignments/{uuid.uuid4()}", None),
@@ -228,7 +227,6 @@ async def test_admin_keeps_the_admin_controls(world: World) -> None:
     assert [s["title"] for s in steps][:2] == ["Cable the server", "Rack it"]
     csv = await world.admin.get(world.url("/export.csv"))
     assert csv.status_code == 200 and "Cable the server" in csv.text
-    assert (await world.admin.post(world.url(f"/steps/{step}/force-complete"))).status_code == 204
     assert (await world.admin.post(world.url(f"/steps/{step}/reset"))).status_code == 204
     assert (await world.admin.delete(world.url(f"/steps/{step}"))).status_code == 204
     assert len(await world.checklist(world.admin)) == 2
@@ -440,3 +438,13 @@ async def test_sample_steps_exist_only_in_development(make_client: Clients, data
     created = await admin.post("/dev/checklist-steps", json={"project_id": project, "count": 4})
     assert created.status_code == 201
     assert len((await admin.get(f"/projects/{project}/checklist")).json()["steps"]) == 4
+
+
+async def test_there_is_no_way_to_complete_a_step_without_evidence(world: World) -> None:
+    """Force-complete was removed: the route is gone, and an Admin has no route that completes a step."""
+    step = world.steps[0]
+    for client in (world.admin, world.eng):
+        assert (await client.post(world.url(f"/steps/{step}/force-complete"))).status_code in (404, 405)
+    paths = (await world.admin.get("/openapi.json")).json()["paths"]
+    assert not [p for p in paths if "force" in p]
+    assert [s["state"] for s in await world.checklist(world.admin)] == ["pending"] * 3

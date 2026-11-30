@@ -187,9 +187,3 @@ async def delete_step(project_id: uuid.UUID, step_id: uuid.UUID, user: CurrentUs
 async def reset_step(project_id: uuid.UUID, step_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> Response:
     await checklist.reset_step(session, user, await visible_project(session, user, project_id), step_id)
     return Response(status_code=204)
-
-
-@router.post("/steps/{step_id}/force-complete", status_code=204)
-async def force_complete(project_id: uuid.UUID, step_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> Response:
-    await checklist.force_complete(session, user, await visible_project(session, user, project_id), step_id)
-    return Response(status_code=204)

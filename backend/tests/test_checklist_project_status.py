@@ -36,7 +36,6 @@ async def test_an_admin_structure_change_is_refused(world: World, database: Data
         await world.admin.patch(world.url(f"/steps/{first}"), json={"title": "Renamed"}),
         await world.admin.put(world.one("/order"), json={"step_ids": list(reversed(world.steps))}),
         await world.admin.post(world.url(f"/steps/{first}/reset")),
-        await world.admin.post(world.url(f"/steps/{first}/force-complete")),
         await world.admin.delete(world.url(f"/steps/{first}")),
     ):
         assert_locked(response)
