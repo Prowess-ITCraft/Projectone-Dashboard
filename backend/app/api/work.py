@@ -9,7 +9,7 @@ from fastapi import APIRouter
 from sqlalchemy import func, select
 
 from app.api.deps import CurrentUser, SessionDep, SettingsDep
-from app.models import ChecklistStep, Customer, Project, ProjectAssignment, ProjectRecord
+from app.models import ChecklistStep, Customer, Project, ProjectAssignment, ProjectChecklist, ProjectRecord
 from app.schemas.common import MyProjectOut, WorkLineOut, WorkOut, WorkProjectOut
 from app.services import checklist
 from app.services.access import visible_project
@@ -37,7 +37,11 @@ async def my_projects(user: CurrentUser, session: SessionDep) -> list[MyProjectO
                 func.count(),
                 func.count().filter(ChecklistStep.state == checklist.COMPLETE),
             )
-            .where(ChecklistStep.project_id.in_([p.id for p, _, _ in found]))
+            .join(ProjectChecklist, ProjectChecklist.id == ChecklistStep.checklist_id)
+            .where(
+                ChecklistStep.project_id.in_([p.id for p, _, _ in found]),
+                ProjectChecklist.status == "published",  # an engineer's counts leave out drafts
+            )
             .group_by(ChecklistStep.project_id)
         )
         counts = {pid: (total, done) for pid, total, done in grouped.all()}

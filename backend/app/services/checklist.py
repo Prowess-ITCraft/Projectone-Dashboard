@@ -49,6 +49,7 @@ from app.models import (
 from app.schemas.common import (
     ChecklistOut,
     ChecklistStepOut,
+    ChecklistSummaryOut,
     CommentOut,
     EvidenceLimitsOut,
     EvidenceOut,
@@ -57,7 +58,7 @@ from app.schemas.common import (
 )
 from app.services import audit
 from app.services.notifications import notify
-from app.services.permissions import require
+from app.services.permissions import can, require
 from app.services.sop import resolve
 
 PHASES = ("installation", "configuration")
@@ -111,27 +112,51 @@ def project_open(project: Project) -> None:
 # reads
 
 
-async def _in_checklist_order(session: AsyncSession, project_id: uuid.UUID) -> list[list[ChecklistStep]]:
-    """The project's steps, one list per checklist (oldest checklist first), each in the order its steps are done in.
-    The lock chain runs inside one list, so one module's steps never wait for another's."""
-    rows = list((await session.execute(select(ChecklistStep).where(ChecklistStep.project_id == project_id))).scalars())
-    order = (
+async def _may_see_drafts(session: AsyncSession, user: User) -> bool:
+    return await can(session, user, "manage_checklist")
+
+
+async def _visible(
+    session: AsyncSession, user: User, project: Project
+) -> list[tuple[ProjectChecklist, list[ChecklistStep]]]:
+    """The checklists the user may see, oldest first, each with its steps in the order they are done in. An Admin sees
+    drafts and published checklists; an engineer only published ones. The lock chain runs inside one checklist, so one
+    module's steps never wait for another's."""
+    query = select(ProjectChecklist).where(ProjectChecklist.project_id == project.id)
+    if not await _may_see_drafts(session, user):
+        query = query.where(ProjectChecklist.status == "published")
+    owners = list((await session.execute(query.order_by(ProjectChecklist.created_at, ProjectChecklist.id))).scalars())
+    rows = list(
         (
-            await session.execute(
-                select(ProjectChecklist.id)
-                .where(ProjectChecklist.project_id == project_id)
-                .order_by(ProjectChecklist.created_at, ProjectChecklist.id)
+            await session.execute(select(ChecklistStep).where(ChecklistStep.checklist_id.in_([o.id for o in owners])))
+        ).scalars()
+    )
+    return [(o, sorted((r for r in rows if r.checklist_id == o.id), key=_order)) for o in owners]
+
+
+async def list_checklists(session: AsyncSession, user: User, project: Project) -> list[ChecklistSummaryOut]:
+    out: list[ChecklistSummaryOut] = []
+    for owner, steps in await _visible(session, user, project):
+        out.append(
+            ChecklistSummaryOut(
+                id=owner.id,
+                module_ref=owner.module_ref,
+                module_type=owner.module_type,
+                work_type=owner.work_type,
+                status=owner.status,
+                sop_version_id=owner.sop_version_id,
+                created_at=owner.created_at,
+                published_at=owner.published_at,
+                step_count=len(steps),
+                steps_done=sum(1 for st in steps if st.state == COMPLETE),
             )
         )
-        .scalars()
-        .all()
-    )
-    return [sorted((r for r in rows if r.checklist_id == cid), key=_order) for cid in order]
+    return out
 
 
 async def load(session: AsyncSession, user: User, project: Project, settings: Settings) -> ChecklistOut:
-    groups = await _in_checklist_order(session, project.id)
-    steps = [step for group in groups for step in group]
+    groups = await _visible(session, user, project)
+    steps = [step for _, group in groups for step in group]
     ids = [s.id for s in steps]
     names = dict((await session.execute(select(User.id, User.full_name))).all())
     evidence: dict[uuid.UUID, list[EvidenceOut]] = {}
@@ -172,31 +197,34 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                 )
             )
     out: list[ChecklistStepOut] = []
-    placed = [(group, i) for group in groups for i in range(len(group))]
-    for group, i in placed:
-        s = group[i]
-        locked, reason = _lock_of(group, i)
-        out.append(
-            ChecklistStepOut(
-                id=s.id,
-                phase=s.phase,
-                position=s.position,
-                title=s.title,
-                evidence_required=s.evidence_required,
-                evidence_hint=s.evidence_hint,
-                sop_version_id=s.sop_version_id,
-                sop_step_id=s.sop_step_id,
-                state=s.state,
-                done=s.state == COMPLETE,
-                locked=locked,
-                locked_reason=reason,
-                start_date=s.start_date,
-                end_date=s.end_date,
-                progress=100 if s.state == COMPLETE else s.progress,
-                evidence=evidence.get(s.id, []),
-                comments=comments.get(s.id, []),
+    for owner, group in groups:
+        for i, s in enumerate(group):
+            locked, reason = _lock_of(group, i)
+            out.append(
+                ChecklistStepOut(
+                    id=s.id,
+                    checklist_id=owner.id,
+                    module_ref=owner.module_ref,
+                    module_type=owner.module_type,
+                    checklist_status=owner.status,
+                    phase=s.phase,
+                    position=s.position,
+                    title=s.title,
+                    evidence_required=s.evidence_required,
+                    evidence_hint=s.evidence_hint,
+                    sop_version_id=s.sop_version_id,
+                    sop_step_id=s.sop_step_id,
+                    state=s.state,
+                    done=s.state == COMPLETE,
+                    locked=locked,
+                    locked_reason=reason,
+                    start_date=s.start_date,
+                    end_date=s.end_date,
+                    progress=100 if s.state == COMPLETE else s.progress,
+                    evidence=evidence.get(s.id, []),
+                    comments=comments.get(s.id, []),
+                )
             )
-        )
     return ChecklistOut(limits=limits(settings), steps=out)
 
 

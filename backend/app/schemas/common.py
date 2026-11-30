@@ -121,6 +121,10 @@ class CommentOut(BaseModel):
 
 class ChecklistStepOut(BaseModel):
     id: uuid.UUID
+    checklist_id: uuid.UUID
+    module_ref: str | None
+    module_type: str | None
+    checklist_status: str
     phase: str
     position: int
     title: str
@@ -144,6 +148,19 @@ class EvidenceLimitsOut(BaseModel):
     max_files: int
     accepted: list[str]
     accepted_text: str
+
+
+class ChecklistSummaryOut(BaseModel):
+    id: uuid.UUID
+    module_ref: str | None
+    module_type: str | None
+    work_type: str
+    status: str
+    sop_version_id: uuid.UUID | None
+    created_at: datetime
+    published_at: datetime | None
+    step_count: int
+    steps_done: int
 
 
 class ChecklistOut(BaseModel):

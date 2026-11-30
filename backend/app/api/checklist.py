@@ -10,6 +10,7 @@ from fastapi import APIRouter, Response
 from app.api.deps import CurrentUser, SessionDep, SettingsDep
 from app.schemas.common import (
     ChecklistOut,
+    ChecklistSummaryOut,
     CommentIn,
     EvidenceIn,
     GenerateChecklistIn,
@@ -25,6 +26,12 @@ router = APIRouter(prefix="/projects/{project_id}/checklist", tags=["checklist"]
 
 # a project's checklists (one per module)
 checklists = APIRouter(prefix="/projects/{project_id}/checklists", tags=["checklist"])
+
+
+@checklists.get("", response_model=list[ChecklistSummaryOut])
+async def list_checklists(project_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> list[ChecklistSummaryOut]:
+    """The project's checklists: an Admin sees drafts and published ones, an engineer only published ones."""
+    return await checklist.list_checklists(session, user, await visible_project(session, user, project_id))
 
 
 @checklists.post("", status_code=201, response_model=GenerateChecklistOut)
