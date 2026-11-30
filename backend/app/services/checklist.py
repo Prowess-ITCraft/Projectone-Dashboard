@@ -825,7 +825,12 @@ async def publish_checklist(session: AsyncSession, user: User, project: Project,
         (
             await session.execute(
                 select(ProjectAssignment.engineer_id)
-                .where(ProjectAssignment.project_id == project.id, ProjectAssignment.removed_at.is_(None))
+                .join(User, User.id == ProjectAssignment.engineer_id)
+                .where(
+                    ProjectAssignment.project_id == project.id,
+                    ProjectAssignment.removed_at.is_(None),  # still assigned to this project
+                    User.is_active.is_(True),  # and not deactivated
+                )
                 .order_by(ProjectAssignment.assigned_at)
             )
         )

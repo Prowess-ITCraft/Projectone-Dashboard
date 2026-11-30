@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.db import Database
 from app.errors import AppError
-from app.models import AuditLog, ChecklistStep, Project, ProjectChecklist, ProjectRecord
+from app.models import AuditLog, ChecklistStep, Notification, Project, ProjectChecklist, ProjectRecord, User
 from app.schemas.common import StepIn, StepPatch
 from app.services import checklist
 from tests.conftest import Clients, migrate, scratch_database
@@ -514,3 +514,35 @@ async def test_every_admin_write_rereads_the_project_under_a_lock(desk: Desk) ->
     async with desk.database.sessions() as session:
         assert (await session.execute(select(func.count()).select_from(ChecklistStep))).scalar_one() == 3
         assert (await session.execute(select(ProjectChecklist.status))).scalars().all() == ["draft"]
+
+
+async def test_publish_alerts_only_active_engineers_assigned_to_this_project(desk: Desk, make_client: Clients) -> None:
+    inactive = await make_user(desk.database, "inactive@test.com", "engineer")
+    elsewhere = await make_user(desk.database, "elsewhere@test.com", "engineer")
+    assert (
+        await desk.admin.put(
+            f"/projects/{desk.project}/assignments", json={"engineer_ids": [desk.eng_id, str(inactive)]}
+        )
+    ).status_code == 200
+    second = await create_project(desk.admin, "PRJ-2026-0002", "Beta Ltd")
+    assert (
+        await desk.admin.put(f"/projects/{second}/assignments", json={"engineer_ids": [str(elsewhere)]})
+    ).status_code == 200
+    async with desk.database.sessions() as session, session.begin():  # deactivated after being assigned
+        await session.execute(update(User).where(User.id == inactive).values(is_active=False))
+
+    await desk.published(await desk.module("server"))
+    assert len(await desk.alerts("eng@test.com", make_client)) == 1
+    async with desk.database.sessions() as session:
+        recipients = (
+            (
+                await session.execute(
+                    select(User.email)
+                    .join(Notification, Notification.user_id == User.id)
+                    .where(Notification.type == "checklist_published")
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert recipients == ["eng@test.com"]  # not the deactivated one, not the other project's, not the Admin
