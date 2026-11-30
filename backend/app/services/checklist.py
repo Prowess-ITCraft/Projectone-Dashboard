@@ -642,9 +642,18 @@ async def reorder(
 
 
 async def reset_step(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
+    """Reopens a step: pending again, its evidence removed, so the engineer uploads again. Only on a published
+    checklist; a draft has no work to reopen."""
     await _need_admin(session, user, project)
     steps, index = await _step(session, project, step_id)
     step = steps[index]
+    if (await _checklist_of(session, step)).status != "published":
+        raise AppError(
+            "checklist_draft",
+            "A draft checklist has nothing to reset.",
+            status=409,
+            reason="Reset reopens a step an engineer has worked on. Publish the checklist first.",
+        )
     await _drop_evidence(session, step.id)
     step.state, step.done, step.completed_at, step.completed_by = PENDING, False, None, None
     await _note(session, user, project, step, "checklist_step_reset")

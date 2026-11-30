@@ -458,3 +458,21 @@ async def test_after_publishing_only_untouched_steps_can_be_deleted_or_moved(des
     assert (await desk.admin.delete(f"{base}/{three}")).status_code == 204
     remaining = [s["title"] for s in await desk.steps(desk.eng)]
     assert remaining == ["One", "Two"]
+
+
+async def test_reset_is_refused_on_a_draft_and_still_works_on_a_published_checklist(desk: Desk) -> None:
+    draft = await desk.draft(await desk.module("server"))
+    step = (await desk.steps(desk.admin, draft))[0]["id"]
+    refused = await desk.admin.post(f"/projects/{desk.project}/checklist/steps/{step}/reset")
+    assert refused.status_code == 409 and refused.json()["code"] == "checklist_draft"
+    assert refused.json()["message"] == "A draft checklist has nothing to reset."
+    assert (await desk.admin.post(desk.cl(f"/{draft}/publish"))).status_code == 204
+
+    base = f"/projects/{desk.project}/checklist/steps/{step}"
+    assert (await desk.eng.post(f"{base}/complete")).status_code == 204
+    assert (await desk.eng.post(f"{base}/evidence", json={"name": "p.png", "content": b64(PNG)})).status_code == 204
+    assert (await desk.eng.post(f"{base}/complete")).status_code == 204
+    assert (await desk.admin.post(f"{base}/reset")).status_code == 204  # reopened, evidence cleared
+    reopened = (await desk.steps(desk.eng, draft))[0]
+    assert reopened["state"] == "pending" and reopened["evidence"] == []
+    assert (await desk.eng.post(f"{base}/complete")).status_code == 204  # the engineer starts it again
