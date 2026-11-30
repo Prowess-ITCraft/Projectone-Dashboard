@@ -67,7 +67,9 @@ Tests need no Docker: without `TEST_DATABASE_URL` they start an embedded Postgre
 | `GET, POST /users`, `POST /users/{id}/reset-password`, `/deactivate`, `/activate` | Admin | Accounts |
 | `GET /assignments`, `GET, PUT /projects/{id}/assignments`, `DELETE /projects/{id}/assignments/{engineer}` | Admin; engineers read their own | Engineers on projects |
 | `GET /notifications`, `POST /notifications/{id}/read`, `/read-all` | signed in | The user's alerts |
-| `GET /projects/{id}/checklist-steps` | Admin or assigned engineer | Checklist steps (none yet) |
+| `GET /projects/{id}/checklist` | Admin or assigned engineer | The steps of every checklist the caller may see (an engineer: published only), each with its checklist, module and status |
+| `GET, POST /projects/{id}/checklists` | Admin or assigned engineer; POST Admin | The project's checklists; POST drafts one for a module from the published SOP |
+| `POST .../checklists/{id}/publish`, `DELETE .../checklists/{id}`, `POST .../checklists/{id}/steps`, `PUT .../checklists/{id}/order` | Admin | Publish a draft (alerts the assigned engineers), discard a draft, add a step, reorder (ADR 0008) |
 | `/store/...`          | signed in, by permission and assignment | The record store the frontend data layer saves through |
 | `GET /roles`          | signed in              | Roles and their actions (permissions are data)                          |
 | `POST /dev/seed`      | development only       | Creates the Admin and Engineer development accounts                     |
@@ -88,7 +90,7 @@ app/
   domain/        pure rules: role matrix, financial year and readable numbers
   models/        SQLAlchemy models
   schemas/       response models
-migrations/      Alembic (0001 baseline, 0002 identity, audit and counters, 0003 accounts, projects and assignments)
+migrations/      Alembic (0001 baseline, 0002 identity, audit and counters, 0003 accounts, projects and assignments, 0004 to 0006 default password, engineer checklist, SOP sets, 0007 checklists per module)
 scripts/         local PostgreSQL without Docker, and the account seed
 tests/           pytest, one database copy per test
 ```
