@@ -1,15 +1,19 @@
-"""A project's checklist: its steps, the order they are done in, evidence and comments.
+"""A project's checklists (one per module): their steps, the order they are done in, evidence and comments.
 
 Rules, all enforced here and not on the screen:
-- Steps are done in strict order (installation steps by position, then configuration steps). A step is locked until the
-  step before it is complete.
+- A project has one checklist per module. It is a draft the Admin edits, then published; engineers see and act on
+  published checklists only, and publishing alerts the assigned engineers (ADR 0008).
+- Steps are done in strict order inside one checklist (installation steps by position, then configuration steps). A
+  step is locked until the step before it in the same checklist is complete.
 - A step goes pending -> awaiting evidence (the engineer marks it done) -> complete (the engineer finishes it, which
   needs at least one evidence file). Unticking an awaiting step returns it to pending and removes its evidence.
 - Evidence can be added and removed (by whoever uploaded it) only while the step awaits evidence. A complete step's
   evidence is locked, and an engineer cannot un-complete it.
 - Comments can be added on any unlocked step, even a complete one, and are never edited or deleted.
 - A step whose `evidence_required` is false can be finished without a file; every other rule is the same.
-- A checklist is generated once from the published SOP (`generate_checklist`), as a copy (ADR 0007).
+- A checklist is generated as a draft from the published SOP (`generate_checklist`), as a copy (ADR 0007).
+- On a published checklist the Admin can still add steps and edit their text, but delete or move only steps that are
+  pending with no evidence or comments.
 - Every write, the engineer's and the Admin's, is refused with 409 project_locked unless the project is in progress.
   Reads stay allowed.
 - Structure changes (add, edit, reorder, delete, reset, force-complete) belong to `manage_checklist`, which only an
@@ -75,16 +79,6 @@ def _order(step: ChecklistStep) -> tuple[int, int]:
     return (PHASES.index(step.phase), step.position)
 
 
-async def ordered_steps(session: AsyncSession, project_id: uuid.UUID, *, lock: bool = False) -> list[ChecklistStep]:
-    """Every step of a project, in order. The lock chain is NOT computed on this list when a project has several
-    checklists; use `checklist_steps` for that."""
-    query = select(ChecklistStep).where(ChecklistStep.project_id == project_id)
-    if lock:
-        query = query.with_for_update()
-    rows = list((await session.execute(query)).scalars())
-    return sorted(rows, key=_order)
-
-
 async def checklist_steps(session: AsyncSession, checklist_id: uuid.UUID, *, lock: bool = False) -> list[ChecklistStep]:
     """The steps of one checklist in the order they are done in."""
     query = select(ChecklistStep).where(ChecklistStep.checklist_id == checklist_id)
@@ -117,8 +111,27 @@ def project_open(project: Project) -> None:
 # reads
 
 
+async def _in_checklist_order(session: AsyncSession, project_id: uuid.UUID) -> list[list[ChecklistStep]]:
+    """The project's steps, one list per checklist (oldest checklist first), each in the order its steps are done in.
+    The lock chain runs inside one list, so one module's steps never wait for another's."""
+    rows = list((await session.execute(select(ChecklistStep).where(ChecklistStep.project_id == project_id))).scalars())
+    order = (
+        (
+            await session.execute(
+                select(ProjectChecklist.id)
+                .where(ProjectChecklist.project_id == project_id)
+                .order_by(ProjectChecklist.created_at, ProjectChecklist.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    return [sorted((r for r in rows if r.checklist_id == cid), key=_order) for cid in order]
+
+
 async def load(session: AsyncSession, user: User, project: Project, settings: Settings) -> ChecklistOut:
-    steps = await ordered_steps(session, project.id)
+    groups = await _in_checklist_order(session, project.id)
+    steps = [step for group in groups for step in group]
     ids = [s.id for s in steps]
     names = dict((await session.execute(select(User.id, User.full_name))).all())
     evidence: dict[uuid.UUID, list[EvidenceOut]] = {}
@@ -159,8 +172,10 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                 )
             )
     out: list[ChecklistStepOut] = []
-    for i, s in enumerate(steps):
-        locked, reason = _lock_of(steps, i)
+    placed = [(group, i) for group in groups for i in range(len(group))]
+    for group, i in placed:
+        s = group[i]
+        locked, reason = _lock_of(group, i)
         out.append(
             ChecklistStepOut(
                 id=s.id,
