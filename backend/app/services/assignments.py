@@ -13,6 +13,7 @@ from app.models import Customer, Project, ProjectAssignment, User
 from app.services import audit
 from app.services.access import sees_all_projects
 from app.services.auth import utcnow
+from app.services.checklist import lock_open_project
 from app.services.notifications import notify
 from app.services.permissions import require
 
@@ -135,3 +136,68 @@ async def _remove(
     )
     if engineer:
         await _record(session, actor, "engineer_removed", project, engineer)
+
+
+async def reassign(session: AsyncSession, actor: User, project: Project, from_id: uuid.UUID, to_id: uuid.UUID) -> None:
+    """Hands the project over from one engineer to another, in one transaction, while the project is in progress. The
+    first engineer's row is ended as a handover (view-only access from then on), the second gets a new active row, and
+    only the second is alerted. Other engineers on the project are untouched, and so is all checklist progress: steps,
+    evidence, comments and who completed what belong to the project, not to an engineer."""
+    await require(session, actor, "assign_engineers", "Only an Admin can reassign a project.")
+    await lock_open_project(session, project)  # also serialises two reassignments of the same project
+    if from_id == to_id:
+        raise AppError("same_engineer", "Choose a different engineer to hand the project to.", status=400)
+    row = (
+        await session.execute(
+            select(ProjectAssignment).where(
+                ProjectAssignment.project_id == project.id,
+                ProjectAssignment.engineer_id == from_id,
+                ProjectAssignment.removed_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if row is None:
+        raise AppError("not_assigned", "That engineer is not on this project.", status=404)
+    receiver = await session.get(User, to_id)
+    if receiver is None or not receiver.is_active or await sees_all_projects(session, receiver):
+        raise AppError("not_an_engineer", "Choose an active engineer to hand the project to.", status=400)
+    already = (
+        await session.execute(
+            select(ProjectAssignment.id).where(
+                ProjectAssignment.project_id == project.id,
+                ProjectAssignment.engineer_id == to_id,
+                ProjectAssignment.removed_at.is_(None),
+            )
+        )
+    ).first()
+    if already is not None:
+        raise AppError("already_assigned", "That engineer is already on this project.", status=409)
+    giver = await session.get_one(User, from_id)
+    now = utcnow()
+    row.removed_at, row.removed_by, row.handed_over_to = now, actor.id, to_id
+    session.add(ProjectAssignment(project_id=project.id, engineer_id=to_id, assigned_by=actor.id, assigned_at=now))
+    label = await _label(session, project)
+    notify(
+        session,
+        user_id=to_id,
+        type="project_assigned",
+        title="Project assigned to you",
+        message=f"Project assigned to you: {label}",
+        project_id=project.id,
+    )
+    await audit.record(
+        session,
+        actor=actor,
+        action="project_handed_over",
+        subject_type="project",
+        subject_id=str(project.id),
+        subject_label=f"{giver.full_name} to {receiver.full_name}",
+        details={
+            "projectId": str(project.id),
+            "from": {"id": str(giver.id), "name": giver.full_name},
+            "to": {"id": str(receiver.id), "name": receiver.full_name},
+            "at": now.isoformat(),
+            "actor": audit.actor_details(actor),
+        },
+    )
+    await session.flush()

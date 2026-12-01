@@ -12,7 +12,7 @@ from app.api.deps import CurrentUser, SessionDep, SettingsDep
 from app.models import ChecklistStep, Customer, Project, ProjectAssignment, ProjectChecklist, ProjectRecord
 from app.schemas.common import MyProjectOut, WorkLineOut, WorkOut, WorkProjectOut
 from app.services import checklist
-from app.services.access import visible_project
+from app.services.access import assigned_project_ids, view_only_project_ids, visible_project
 
 router = APIRouter(tags=["work"])
 ORDER_DOCUMENT_TYPES = ("pi", "po")
@@ -20,13 +20,18 @@ ORDER_DOCUMENT_TYPES = ("pi", "po")
 
 @router.get("/my/projects", response_model=list[MyProjectOut])
 async def my_projects(user: CurrentUser, session: SessionDep) -> list[MyProjectOut]:
-    """The projects the user is actively assigned to, newest assignment first."""
+    """The projects the user is assigned to, newest assignment first, including the ones handed over from them that are
+    still open to read (marked `handed_over`). A removed engineer's projects, and a handed-over project once it is
+    closed or cancelled, are not listed."""
+    handed = await view_only_project_ids(session, user)
+    wanted = (await assigned_project_ids(session, user)) | handed
     rows = await session.execute(
-        select(Project, Customer.name, ProjectAssignment.assigned_at)
+        select(Project, Customer.name, func.max(ProjectAssignment.assigned_at), func.max(ProjectAssignment.removed_at))
         .join(ProjectAssignment, ProjectAssignment.project_id == Project.id)
         .join(Customer, Customer.id == Project.customer_id)
-        .where(ProjectAssignment.engineer_id == user.id, ProjectAssignment.removed_at.is_(None))
-        .order_by(ProjectAssignment.assigned_at.desc())
+        .where(ProjectAssignment.engineer_id == user.id, Project.id.in_(wanted))
+        .group_by(Project.id, Customer.name)
+        .order_by(func.max(ProjectAssignment.assigned_at).desc())
     )
     found = rows.all()
     counts: dict[uuid.UUID, tuple[int, int]] = {}
@@ -39,7 +44,7 @@ async def my_projects(user: CurrentUser, session: SessionDep) -> list[MyProjectO
             )
             .join(ProjectChecklist, ProjectChecklist.id == ChecklistStep.checklist_id)
             .where(
-                ChecklistStep.project_id.in_([p.id for p, _, _ in found]),
+                ChecklistStep.project_id.in_([p.id for p, _, _, _ in found]),
                 ProjectChecklist.status == "published",  # an engineer's counts leave out drafts
             )
             .group_by(ChecklistStep.project_id)
@@ -51,10 +56,12 @@ async def my_projects(user: CurrentUser, session: SessionDep) -> list[MyProjectO
             number=p.number,
             customer_name=name,
             assigned_at=at,
+            handed_over=p.id in handed,
+            handed_over_at=ended if p.id in handed else None,
             step_count=counts.get(p.id, (0, 0))[0],
             steps_done=counts.get(p.id, (0, 0))[1],
         )
-        for p, name, at in found
+        for p, name, at, ended in found
     ]
 
 
