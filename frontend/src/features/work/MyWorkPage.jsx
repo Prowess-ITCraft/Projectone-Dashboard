@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { CaretRightIcon } from '@phosphor-icons/react';
-import { ErrorState, LoadingState, Notice, PageHead } from '@/components';
+import { ErrorState, LoadingState, Notice, PageHead, StatusBadge } from '@/components';
 import { useApi, useApiQuery } from '@/data/api';
 import { formatTimestamp } from '@/features/projects/labels';
 
@@ -59,11 +59,12 @@ export default function MyWorkPage() {
               <Link to={`/projects/${p.id}`} className="work-row">
                 <span className="work-row-main">
                   <span className="strong">{p.number}</span>
+                  {p.handedOver && <StatusBadge tone="neutral">Handed over</StatusBadge>}
                   <span className="work-row-customer">{p.customerName}</span>
                 </span>
                 <span className="work-row-meta">
                   <span>{progressText(p)}</span>
-                  <small>Assigned {formatTimestamp(p.assignedAt)}</small>
+                  <small>{p.handedOver ? `Handed over ${formatTimestamp(p.handedOverAt)}, view only` : `Assigned ${formatTimestamp(p.assignedAt)}`}</small>
                 </span>
                 <CaretRightIcon className="work-row-go" size={16} aria-hidden="true" />
               </Link>

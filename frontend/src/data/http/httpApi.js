@@ -61,6 +61,8 @@ const toStep = (s) => ({
   startDate: s.start_date,
   endDate: s.end_date,
   progress: s.progress,
+  completedByName: s.completed_by_name ?? null,
+  completedAt: s.completed_at ? Date.parse(s.completed_at) : null,
   evidence: s.evidence.map(toEvidence),
   comments: s.comments.map(toComment),
 });
@@ -149,6 +151,8 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
         number: p.number,
         customerName: p.customer_name,
         assignedAt: Date.parse(p.assigned_at),
+        handedOver: Boolean(p.handed_over),
+        handedOverAt: p.handed_over_at ? Date.parse(p.handed_over_at) : null,
         stepCount: p.step_count,
         stepsDone: p.steps_done,
       })),
