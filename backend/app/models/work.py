@@ -114,7 +114,8 @@ class AppRecord(Base):
 
 class ProjectAssignment(Base):
     """An engineer is on a project from `assigned_at` until `removed_at`. A row is never deleted, so the history of who
-    worked on a project stays. This table means project membership only: assigning a single checklist step later is a
+    worked on a project stays. An ended row with `handed_over_to` set is a handover (view-only access while the project
+    is not closed or cancelled); without it, a removal (no access). This table means project membership only: assigning a single checklist step later is a
     separate table that points at a step and requires an active row here."""
 
     __tablename__ = "project_assignments"
@@ -127,6 +128,7 @@ class ProjectAssignment(Base):
             postgresql_where=text("removed_at IS NULL"),
         ),
         Index("ix_project_assignments_engineer_id", "engineer_id"),
+        CheckConstraint("handed_over_to IS NULL OR removed_at IS NOT NULL", name="handover_is_ended"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -136,6 +138,9 @@ class ProjectAssignment(Base):
     assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     removed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    # set only when the Admin reassigned the project: the engineer then keeps view-only access. Empty on a plain
+    # removal, which means no access. No ON DELETE action, so a deleted user cannot turn a handover into a removal.
+    handed_over_to: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
 
 
 class Notification(Base):
