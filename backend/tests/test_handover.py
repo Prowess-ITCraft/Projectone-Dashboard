@@ -184,7 +184,7 @@ async def test_the_first_engineer_can_read_everything_published_but_write_nothin
     assert (await team.reassign()).status_code == 200
 
     first = team.first
-    assert [s["state"] for s in await team.steps_of(first)][0] == "complete"
+    assert next(s["state"] for s in await team.steps_of(first)) == "complete"
     assert (await first.get(f"/projects/{team.project}/work")).status_code == 200
     listed = (await first.get(f"/projects/{team.project}/checklists")).json()
     assert [c["status"] for c in listed] == ["published"]
