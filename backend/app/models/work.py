@@ -208,6 +208,10 @@ class ChecklistStep(Base):
     __table_args__ = (
         CheckConstraint("phase IN ('installation', 'configuration')", name="known_phase"),
         CheckConstraint("progress BETWEEN 0 AND 100", name="progress_percent"),
+        CheckConstraint(
+            "(added_by IS NULL) = (added_at IS NULL) AND (added_by IS NULL) = (add_reason IS NULL)",
+            name="added_all_or_none",
+        ),
         CheckConstraint("state IN ('pending', 'awaiting_evidence', 'complete')", name="known_state"),
         Index("ix_checklist_steps_project_id", "project_id", "phase", "position"),
         Index("ix_checklist_steps_checklist_id", "checklist_id", "phase", "position"),
@@ -237,6 +241,11 @@ class ChecklistStep(Base):
     evidence_required: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     evidence_hint: Mapped[str] = mapped_column(Text, default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # a step an engineer added to a published checklist: who, when and why, all set together; empty on a standard step
+    added_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    added_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    add_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    instructions: Mapped[str] = mapped_column(Text, default="", server_default="")
 
 
 class ChecklistEvidence(Base):

@@ -11,7 +11,7 @@ export const ROLES = {
   engineer: 'Engineer',
 };
 
-const ENGINEER = ['complete_step', 'upload_evidence', 'comment_step'];
+const ENGINEER = ['complete_step', 'upload_evidence', 'comment_step', 'add_step'];
 const ADMIN = [
   'upload',
   'edit_lines',
