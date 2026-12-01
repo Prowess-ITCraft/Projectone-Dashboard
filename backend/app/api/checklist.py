@@ -11,12 +11,14 @@ from app.api.deps import CurrentUser, SessionDep, SettingsDep
 from app.errors import AppError
 from app.models import StoredFile
 from app.schemas.common import (
+    AddedStepIn,
     ChecklistOut,
     ChecklistSummaryOut,
     CommentIn,
     EvidenceIn,
     GenerateChecklistIn,
     GenerateChecklistOut,
+    MoveStepIn,
     StepIn,
     StepOrderIn,
     StepPatch,
@@ -53,6 +55,16 @@ async def create_step(
 ) -> dict[str, str]:
     project = await visible_project(session, user, project_id)
     step = await checklist.create_step(session, user, project, checklist_id, body)
+    return {"id": str(step.id)}
+
+
+@checklists.post("/{checklist_id}/added-steps", status_code=201)
+async def add_engineer_step(
+    project_id: uuid.UUID, checklist_id: uuid.UUID, body: AddedStepIn, user: CurrentUser, session: SessionDep
+) -> dict[str, str]:
+    """An assigned engineer adds an extra step, with a reason, to a published checklist."""
+    project = await visible_project(session, user, project_id)
+    step = await checklist.add_engineer_step(session, user, project, checklist_id, body)
     return {"id": str(step.id)}
 
 
@@ -206,6 +218,16 @@ async def update_step(
 @router.delete("/steps/{step_id}", status_code=204)
 async def delete_step(project_id: uuid.UUID, step_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> Response:
     await checklist.delete_step(session, user, await visible_project(session, user, project_id), step_id)
+    return Response(status_code=204)
+
+
+@router.put("/steps/{step_id}/position", status_code=204)
+async def move_step(
+    project_id: uuid.UUID, step_id: uuid.UUID, body: MoveStepIn, user: CurrentUser, session: SessionDep
+) -> Response:
+    """Moves a step to follow another. An engineer may move only steps he added himself that are not complete."""
+    project = await visible_project(session, user, project_id)
+    await checklist.move_step(session, user, project, step_id, body.after_step_id)
     return Response(status_code=204)
 
 
