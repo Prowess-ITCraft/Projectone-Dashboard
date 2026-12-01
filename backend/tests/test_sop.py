@@ -404,3 +404,93 @@ async def test_the_seed_script_loads_the_general_set_once_and_can_run_again(data
         assert (await session.execute(select(func.count()).select_from(SopStep))).scalar_one() == 12
         resolved = await sop.resolve(session, "anything", "new")
         assert resolved is not None and resolved.sop_set.key == "general-installation"
+
+
+# the server set
+
+SERVER_FILE = "sop_server_new.json"
+EXPECTED_PARAMS = {
+    6: {"evidence_slots": ["System / BIOS screenshot", "RAID screenshot", "RPS photo"]},
+    13: {"fields": ["server_name"], "default_template": "{customer_name} Server", "editable": True},
+    15: {"optional": True},
+    22: {"lookup_table": "domain"},
+    23: {"lookup_table": "domain"},
+    24: {"lookup_table": "domain"},
+    25: {"lookup_table": "domain"},
+    26: {"lookup_table": "domain"},
+    28: {"optional": True},
+}
+
+
+async def _seed_all(database: Database) -> Any:
+    module = _seed_module()
+    definitions = [module.load_definition(Path(BACKEND) / "scripts" / "data" / n) for n in module.DEFAULT_FILES]
+    async with database.sessions() as session, session.begin():
+        return [await module.seed_set(session, d) for d in definitions]
+
+
+async def test_the_seed_loads_the_server_set_with_its_phases_and_params(database: Database) -> None:
+    assert await _seed_all(database) == [True, True]
+    async with database.sessions() as session:
+        server = (await session.execute(select(SopSet).where(SopSet.module_type == "server"))).scalar_one()
+        assert (server.key, server.work_type) == ("server-installation-new", "new")
+        version = (await session.execute(select(SopVersion).where(SopVersion.sop_set_id == server.id))).scalar_one()
+        assert (version.version, version.status) == (1, "published")
+        steps = await sop.steps_of(session, version.id)
+    assert len(steps) == 33
+    assert [s.phase for s in steps] == ["installation"] * 10 + ["configuration"] * 23
+    assert [s.position for s in steps] == list(range(1, 11)) + list(range(1, 24))  # 1..n inside each phase
+    assert steps[0].title == "Unbox" and steps[5].title.startswith("All components initialization check")
+    assert steps[9].title.startswith("Drivers update, then Windows update")
+    assert steps[10].title == "Define network connectivity" and steps[32].title == "Data transfer (server ready)"
+    assert all(s.evidence_required and s.evidence_hint for s in steps)
+    assert {n: s.params for n, s in enumerate(steps, start=1) if s.params} == EXPECTED_PARAMS
+
+
+async def test_seeding_twice_changes_nothing(database: Database) -> None:
+    assert await _seed_all(database) == [True, True]
+    async with database.sessions() as session:
+        before = (await session.execute(select(func.count()).select_from(SopStep))).scalar_one()
+    assert await _seed_all(database) == [False, False]
+    async with database.sessions() as session:
+        assert (await session.execute(select(func.count()).select_from(SopStep))).scalar_one() == before == 45
+        assert (await session.execute(select(func.count()).select_from(SopSet))).scalar_one() == 2
+        assert (await session.execute(select(func.count()).select_from(SopVersion))).scalar_one() == 2
+
+
+async def test_the_sop_api_returns_the_params_and_a_server_checklist_copies_all_33_steps(
+    make_client: Clients, database: Database
+) -> None:
+    await make_user(database, "admin@test.com", "admin")
+    admin = await signed_in(make_client, "admin@test.com")
+    project = await create_project(admin, "PRJ-2026-0001", "Acme Ltd")
+    await _seed_all(database)
+    sets = {s["key"]: s for s in (await admin.get("/sop-sets")).json()}
+    server_id = sets["server-installation-new"]["id"]
+    version_id = (await admin.get(f"/sop-sets/{server_id}/versions")).json()[0]["id"]
+    api_steps = (await admin.get(f"/sop-sets/{server_id}/versions/{version_id}/steps")).json()
+    assert {n: s["params"] for n, s in enumerate(api_steps, start=1) if s["params"]} == EXPECTED_PARAMS
+
+    generated = await admin.post(f"/projects/{project}/checklists", json={"module_type": "server", "work_type": "new"})
+    assert generated.status_code == 201 and generated.json()["steps"] == 33
+    steps = (await admin.get(f"/projects/{project}/checklist")).json()["steps"]
+    assert len(steps) == 33
+    assert [s["title"] for s in steps] == [s["title"] for s in api_steps]
+    assert [s["phase"] for s in steps] == ["installation"] * 10 + ["configuration"] * 23
+    assert all(s["evidence_required"] and s["evidence_hint"] and s["state"] == "pending" for s in steps)
+    assert [s["sop_step_id"] for s in steps] == [s["id"] for s in api_steps]
+
+
+async def test_other_module_types_still_get_the_general_12_step_set(make_client: Clients, database: Database) -> None:
+    await make_user(database, "admin@test.com", "admin")
+    admin = await signed_in(make_client, "admin@test.com")
+    project = await create_project(admin, "PRJ-2026-0001", "Acme Ltd")
+    await _seed_all(database)
+    generated = await admin.post(f"/projects/{project}/checklists", json={"module_type": "backup", "work_type": "new"})
+    assert generated.status_code == 201 and generated.json()["steps"] == 12
+    steps = (await admin.get(f"/projects/{project}/checklist")).json()["steps"]
+    assert steps[0]["title"] == "Site readiness check (power, rack, cooling, network)"
+    assert {s["phase"] for s in steps} == {"installation"}
+    async with database.sessions() as session:
+        resolved = await sop.resolve(session, "backup", "new")
+        assert resolved is not None and resolved.sop_set.key == "general-installation"
