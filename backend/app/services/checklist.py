@@ -17,7 +17,8 @@ Rules, all enforced here and not on the screen:
 - An assigned engineer can add an extra step to a PUBLISHED checklist (`add_step`), after a step he names, with a
   mandatory reason of at least 10 characters. It always needs evidence, is marked with who added it, when and why
   (set by the server, the reason never edited), and cannot go before a completed step. He may move only steps he added
-  that are not complete; he cannot edit or delete any step. Positions stay 1..n in each phase.
+  that are not complete, and delete one only while it is untouched; he cannot edit any step. Positions stay 1..n in
+  each phase.
 - Every write, the engineer's and the Admin's, is refused with 409 project_locked unless the project is in progress.
   Reads stay allowed. An engineer's write also needs a CURRENT assignment (403 otherwise): an engineer the project was
   handed over from can read it but not change it.
@@ -661,11 +662,11 @@ async def update_step(session: AsyncSession, user: User, project: Project, step_
     await session.flush()
 
 
-async def delete_step(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
-    await _need_admin(session, user, project)
-    steps, index = await _step(session, project, step_id)
-    step = steps[index]
-    await _require_free(session, await _checklist_of(session, step), [step], "deleted")
+async def _remove_step(
+    session: AsyncSession, user: User, project: Project, steps: list[ChecklistStep], step: ChecklistStep
+) -> None:
+    """Deletes the step with its evidence, writes the audit entry (who, which step, its old position, and the reason
+    when an engineer added it) and closes the gap so positions stay 1..n in each phase."""
     await _drop_evidence(session, step.id)
     await _note(
         session,
@@ -673,12 +674,45 @@ async def delete_step(session: AsyncSession, user: User, project: Project, step_
         project,
         step,
         "checklist_step_deleted",
-        **{"from": _where(step), "addedBy": str(step.added_by) if step.added_by else None},
+        **{
+            "from": _where(step),
+            "addedBy": str(step.added_by) if step.added_by else None,
+            "reason": step.add_reason,
+        },
     )
     await session.delete(step)
     await session.flush()
-    _renumber([s for s in steps if s.id != step.id])  # positions stay 1..n in each phase
+    _renumber([s for s in steps if s.id != step.id])
     await session.flush()
+
+
+async def delete_step(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
+    """The Admin deletes a step that nothing hangs on (on a published checklist). An engineer deletes only a step he
+    added himself that is still untouched."""
+    if not await can(session, user, "manage_checklist"):
+        await _delete_own_step(session, user, project, step_id)
+        return
+    await _need_admin(session, user, project)
+    steps, index = await _step(session, project, step_id)
+    step = steps[index]
+    await _require_free(session, await _checklist_of(session, step), [step], "deleted")
+    await _remove_step(session, user, project, steps, step)
+
+
+async def _delete_own_step(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
+    await _engineer_write(session, user, project, "add_step", "Your role cannot delete checklist steps.")
+    steps, index = await _step(session, project, step_id, published_only=True)
+    step = steps[index]
+    if step.added_by != user.id:
+        raise forbidden("You can only delete a step you added yourself.")
+    if step.progress or await _in_use(session, step):
+        raise AppError(
+            "step_in_use",
+            "This step can no longer be deleted: it has been started, or has evidence or comments.",
+            status=409,
+            reason="You can delete a step you added only while it is untouched.",
+        )
+    await _remove_step(session, user, project, steps, step)
 
 
 async def reorder(

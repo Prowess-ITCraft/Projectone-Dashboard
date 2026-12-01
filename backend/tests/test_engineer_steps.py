@@ -3,6 +3,7 @@
 Users are temporary accounts made by the fixture; nothing depends on any real account or name."""
 
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -196,10 +197,9 @@ async def test_an_engineer_cannot_edit_delete_or_move_standard_steps(team: Team)
     assert (await team.first.patch(team.url(f"/steps/{standard}"), json={"title": "Renamed"})).status_code == 403
     assert (await team.first.delete(team.url(f"/steps/{standard}"))).status_code == 403
     assert (await move(team, team.first, standard, None)).status_code == 403
-    # not even the step he added himself can be edited or deleted, which keeps the reason as he gave it
+    # not even the step he added himself can be edited, which keeps the reason as he gave it
     assert (await team.first.patch(team.url(f"/steps/{own}"), json={"add_reason": "changed"})).status_code == 403
     assert (await team.first.patch(team.url(f"/steps/{own}"), json={"title": "Renamed"})).status_code == 403
-    assert (await team.first.delete(team.url(f"/steps/{own}"))).status_code == 403
     assert (await team.first.put(team.checklist_url("/order"), json={"step_ids": team.steps})).status_code == 403
     steps = await team.steps_of(team.admin)
     assert steps[1]["title"] == "Fit the extra rail kit" and steps[1]["add_reason"] == REASON
@@ -386,3 +386,113 @@ async def test_a_refused_add_or_move_leaves_no_audit_entry(team: Team) -> None: 
     assert [
         r for r in await audit_rows(team, "checklist_step_added") if (r.details or {}).get("addedBy") == "engineer"
     ] == []
+
+
+# deleting a step he added, while it is untouched
+
+
+async def test_an_engineer_deletes_his_own_untouched_step_and_the_gap_closes(team: Team) -> None:  # noqa: F811
+    await team.finish(team.first, 0)
+    new = await added_id(team, team.first, team.steps[0])
+    before = await team.steps_of(team.first)
+    assert [s["locked"] for s in before][:3] == [False, False, True]  # the added step holds up "Cable the server"
+    assert (await team.first.delete(team.url(f"/steps/{new}"))).status_code == 204
+    steps = await team.steps_of(team.admin)
+    assert new not in {s["id"] for s in steps}
+    assert await titles(team) == [
+        "Rack the server",
+        "Cable the server",
+        "Label the cables",
+        "Install the operating system",
+        "Harden the system",
+    ]
+    assert layout(steps) == {"installation": [1, 2, 3], "configuration": [1, 2]}
+    after = await team.steps_of(team.first)
+    assert next(s for s in after if s["title"] == "Cable the server")["locked"] is False  # open again
+    assert (await team.first.delete(team.url(f"/steps/{new}"))).status_code == 404
+
+
+async def test_a_step_with_evidence_a_comment_progress_or_completion_cannot_be_deleted(team: Team) -> None:  # noqa: F811
+    body = {"name": "a.png", "content": b64(PNG)}
+    first = await added_id(team, team.first, None, title="Has evidence")
+    second = await added_id(team, team.first, first, title="Has a comment")
+    third = await added_id(team, team.first, second, title="Has progress")
+    # marked done and holding evidence
+    assert (await team.first.post(team.url(f"/steps/{first}/complete"))).status_code == 204
+    assert (await team.first.delete(team.url(f"/steps/{first}"))).status_code == 409  # awaiting evidence: started
+    assert (await team.first.post(team.url(f"/steps/{first}/evidence"), json=body)).status_code == 204
+    refused = await team.first.delete(team.url(f"/steps/{first}"))
+    assert refused.status_code == 409 and refused.json()["code"] == "step_in_use"
+    # completed
+    assert (await team.first.post(team.url(f"/steps/{first}/complete"))).status_code == 204
+    completed = await team.first.delete(team.url(f"/steps/{first}"))
+    assert completed.status_code == 409 and completed.json()["code"] == "step_in_use"
+    # a comment (the step is open now that the one before it is complete)
+    assert (await team.first.post(team.url(f"/steps/{second}/comments"), json={"body": "Note"})).status_code == 204
+    commented = await team.first.delete(team.url(f"/steps/{second}"))
+    assert commented.status_code == 409 and commented.json()["code"] == "step_in_use"
+    # progress set by the Admin counts as started too
+    assert (await team.admin.patch(team.url(f"/steps/{third}"), json={"progress": 40})).status_code == 204
+    assert (await team.first.delete(team.url(f"/steps/{third}"))).status_code == 409
+    assert {first, second, third} <= {s["id"] for s in await team.steps_of(team.admin)}
+
+
+async def test_an_engineer_cannot_delete_standard_or_another_engineers_step(team: Team) -> None:  # noqa: F811
+    await team.assign("first", "second")
+    theirs = await added_id(team, team.second, team.steps[0])
+    assert (await team.first.delete(team.url(f"/steps/{theirs}"))).status_code == 403
+    assert (await team.first.delete(team.url(f"/steps/{team.steps[1]}"))).status_code == 403
+    assert (await team.second.delete(team.url(f"/steps/{team.steps[1]}"))).status_code == 403
+    assert len(await team.steps_of(team.admin)) == 6
+    assert (await team.second.delete(team.url(f"/steps/{theirs}"))).status_code == 204  # his own: fine
+
+
+async def test_a_handed_over_unassigned_or_held_project_refuses_the_delete(team: Team) -> None:  # noqa: F811
+    own = await added_id(team, team.first, team.steps[0])
+    assert (await team.third.delete(team.url(f"/steps/{own}"))).status_code == 404  # never assigned
+    await team.set_status("on_hold")
+    held = await team.first.delete(team.url(f"/steps/{own}"))
+    assert held.status_code == 409 and held.json()["code"] == "project_locked"
+    await team.set_status("in_progress")
+    assert (await team.reassign()).status_code == 200
+    assert (await team.first.delete(team.url(f"/steps/{own}"))).status_code == 403  # view only now
+    assert own in {s["id"] for s in await team.steps_of(team.admin)}
+    # the engineer who took over did not add it, so he cannot delete it either; the Admin can
+    assert (await team.second.delete(team.url(f"/steps/{own}"))).status_code == 403
+    assert (await team.admin.delete(team.url(f"/steps/{own}"))).status_code == 204
+
+
+async def test_a_step_on_a_draft_checklist_cannot_be_deleted_by_an_engineer(team: Team) -> None:  # noqa: F811
+    draft, step = uuid.uuid4(), uuid.uuid4()
+    async with team.database.sessions() as session, session.begin():
+        project = uuid.UUID(team.project)
+        session.add(ProjectChecklist(id=draft, project_id=project, module_ref="m1", work_type="new", status="draft"))
+        await session.flush()
+        session.add(
+            ChecklistStep(
+                id=step,
+                project_id=project,
+                checklist_id=draft,
+                phase="installation",
+                position=1,
+                title="Draft step",
+                added_by=uuid.UUID(team.ids["first"]),
+                added_at=datetime.now(UTC),
+                add_reason="Written into a draft directly",
+            )
+        )
+    assert (await team.first.delete(team.url(f"/steps/{step}"))).status_code == 404
+
+
+async def test_deleting_an_added_step_is_audited_with_its_reason_and_old_position(team: Team) -> None:  # noqa: F811
+    new = await added_id(team, team.first, team.steps[0])
+    assert (await team.first.delete(team.url(f"/steps/{new}"))).status_code == 204
+    rows = await audit_rows(team, "checklist_step_deleted")
+    assert len(rows) == 1 and rows[0].details is not None
+    d = rows[0].details
+    assert d["actor"]["name"] == "First Engineer" and d["stepId"] == new
+    assert d["reason"] == REASON and d["from"] == {"phase": "installation", "position": 2}
+    assert d["addedBy"] == team.ids["first"] and rows[0].subject_label == "Fit the extra rail kit"
+    # refused deletes write nothing
+    assert (await team.first.delete(team.url(f"/steps/{team.steps[1]}"))).status_code == 403
+    assert len(await audit_rows(team, "checklist_step_deleted")) == 1
