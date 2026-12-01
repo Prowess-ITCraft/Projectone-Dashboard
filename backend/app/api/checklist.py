@@ -8,8 +8,11 @@ import uuid
 from fastapi import APIRouter, Response
 
 from app.api.deps import CurrentUser, SessionDep, SettingsDep
+from app.errors import AppError
+from app.models import StoredFile
 from app.schemas.common import (
     ChecklistOut,
+    ChecklistSummaryOut,
     CommentIn,
     EvidenceIn,
     GenerateChecklistIn,
@@ -23,6 +26,60 @@ from app.services.access import visible_project
 
 router = APIRouter(prefix="/projects/{project_id}/checklist", tags=["checklist"])
 
+# a project's checklists (one per module)
+checklists = APIRouter(prefix="/projects/{project_id}/checklists", tags=["checklist"])
+
+
+@checklists.get("", response_model=list[ChecklistSummaryOut])
+async def list_checklists(project_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> list[ChecklistSummaryOut]:
+    """The project's checklists: an Admin sees drafts and published ones, an engineer only published ones."""
+    return await checklist.list_checklists(session, user, await visible_project(session, user, project_id))
+
+
+@checklists.post("", status_code=201, response_model=GenerateChecklistOut)
+async def generate(
+    project_id: uuid.UUID, body: GenerateChecklistIn, user: CurrentUser, session: SessionDep
+) -> GenerateChecklistOut:
+    project = await visible_project(session, user, project_id)
+    made, count = await checklist.generate_checklist(
+        session, user, project, body.module_ref, body.module_type, body.work_type
+    )
+    return GenerateChecklistOut(id=made.id, status=made.status, steps=count)
+
+
+@checklists.post("/{checklist_id}/steps", status_code=201)
+async def create_step(
+    project_id: uuid.UUID, checklist_id: uuid.UUID, body: StepIn, user: CurrentUser, session: SessionDep
+) -> dict[str, str]:
+    project = await visible_project(session, user, project_id)
+    step = await checklist.create_step(session, user, project, checklist_id, body)
+    return {"id": str(step.id)}
+
+
+@checklists.put("/{checklist_id}/order", status_code=204)
+async def reorder(
+    project_id: uuid.UUID, checklist_id: uuid.UUID, body: StepOrderIn, user: CurrentUser, session: SessionDep
+) -> Response:
+    project = await visible_project(session, user, project_id)
+    await checklist.reorder(session, user, project, checklist_id, body.step_ids)
+    return Response(status_code=204)
+
+
+@checklists.post("/{checklist_id}/publish", status_code=204)
+async def publish(project_id: uuid.UUID, checklist_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> Response:
+    """Makes a draft visible to engineers and alerts the ones assigned to the project."""
+    await checklist.publish_checklist(session, user, await visible_project(session, user, project_id), checklist_id)
+    return Response(status_code=204)
+
+
+@checklists.delete("/{checklist_id}", status_code=204)
+async def discard(project_id: uuid.UUID, checklist_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> Response:
+    """Discards a draft checklist. A published one is refused."""
+    await checklist.discard_checklist(session, user, await visible_project(session, user, project_id), checklist_id)
+    return Response(status_code=204)
+
+
+VIEWABLE = ("image/jpeg", "image/png", "application/pdf")
 EXTENSION_OF = {"image/jpeg": "jpg", "image/png": "png", "image/heic": "heic", "application/pdf": "pdf"}
 
 
@@ -46,13 +103,7 @@ async def export(project_id: uuid.UUID, user: CurrentUser, session: SessionDep, 
     )
 
 
-@router.get("/evidence/{evidence_id}/content")
-async def evidence_content(
-    project_id: uuid.UUID, evidence_id: uuid.UUID, user: CurrentUser, session: SessionDep
-) -> Response:
-    project = await visible_project(session, user, project_id)
-    file = await checklist.evidence_file(session, project, evidence_id)
-    inline = file.media_type != "image/heic"  # browsers cannot show HEIC, so it downloads
+def _evidence_response(file: StoredFile, disposition: str) -> Response:
     extension = EXTENSION_OF.get(file.media_type, "bin")
     return Response(
         content=file.content,
@@ -61,9 +112,38 @@ async def evidence_content(
             "Cache-Control": "private, no-store",
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'none'; sandbox",
-            "Content-Disposition": f'{"inline" if inline else "attachment"}; filename="evidence.{extension}"',
+            "Content-Disposition": f'{disposition}; filename="evidence.{extension}"',
         },
     )
+
+
+@router.get("/evidence/{evidence_id}/content")
+async def evidence_content(
+    project_id: uuid.UUID, evidence_id: uuid.UUID, user: CurrentUser, session: SessionDep
+) -> Response:
+    """The existing way to open or save a file: shown in the page where a browser can, downloaded otherwise (HEIC)."""
+    project = await visible_project(session, user, project_id)
+    file = await checklist.evidence_file(session, user, project, evidence_id)
+    # browsers cannot show HEIC, so it downloads
+    return _evidence_response(file, "attachment" if file.media_type == "image/heic" else "inline")
+
+
+@router.get("/evidence/{evidence_id}/view")
+async def evidence_view(
+    project_id: uuid.UUID, evidence_id: uuid.UUID, user: CurrentUser, session: SessionDep
+) -> Response:
+    """Opens an image or a PDF in the page without saving it: always `inline`, with the file's own content type. A HEIC
+    file cannot be shown by a browser, so it is refused here and stays available from `/content`."""
+    project = await visible_project(session, user, project_id)
+    file = await checklist.evidence_file(session, user, project, evidence_id)
+    if file.media_type not in VIEWABLE:
+        raise AppError(
+            "not_viewable",
+            "This file cannot be shown in the page.",
+            status=415,
+            reason="Browsers cannot display HEIC files. Download it instead.",
+        )
+    return _evidence_response(file, "inline")
 
 
 # the engineer's actions
@@ -115,27 +195,6 @@ async def add_comment(
 # Admin only
 
 
-@router.post("/generate", status_code=201, response_model=GenerateChecklistOut)
-async def generate(
-    project_id: uuid.UUID, body: GenerateChecklistIn, user: CurrentUser, session: SessionDep
-) -> GenerateChecklistOut:
-    project = await visible_project(session, user, project_id)
-    count = await checklist.generate_checklist(session, user, project, body.module_type, body.work_type)
-    return GenerateChecklistOut(steps=count)
-
-
-@router.post("/steps", status_code=201)
-async def create_step(project_id: uuid.UUID, body: StepIn, user: CurrentUser, session: SessionDep) -> dict[str, str]:
-    step = await checklist.create_step(session, user, await visible_project(session, user, project_id), body)
-    return {"id": str(step.id)}
-
-
-@router.put("/order", status_code=204)
-async def reorder(project_id: uuid.UUID, body: StepOrderIn, user: CurrentUser, session: SessionDep) -> Response:
-    await checklist.reorder(session, user, await visible_project(session, user, project_id), body.step_ids)
-    return Response(status_code=204)
-
-
 @router.patch("/steps/{step_id}", status_code=204)
 async def update_step(
     project_id: uuid.UUID, step_id: uuid.UUID, body: StepPatch, user: CurrentUser, session: SessionDep
@@ -153,10 +212,4 @@ async def delete_step(project_id: uuid.UUID, step_id: uuid.UUID, user: CurrentUs
 @router.post("/steps/{step_id}/reset", status_code=204)
 async def reset_step(project_id: uuid.UUID, step_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> Response:
     await checklist.reset_step(session, user, await visible_project(session, user, project_id), step_id)
-    return Response(status_code=204)
-
-
-@router.post("/steps/{step_id}/force-complete", status_code=204)
-async def force_complete(project_id: uuid.UUID, step_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> Response:
-    await checklist.force_complete(session, user, await visible_project(session, user, project_id), step_id)
     return Response(status_code=204)

@@ -32,11 +32,10 @@ async def test_an_admin_structure_change_is_refused(world: World, database: Data
     before = await world.checklist(world.admin)
     await set_status(database, world.project, status)
     for response in (
-        await world.admin.post(world.url("/steps"), json={"phase": "installation", "title": "Late"}),
+        await world.admin.post(world.one("/steps"), json={"phase": "installation", "title": "Late"}),
         await world.admin.patch(world.url(f"/steps/{first}"), json={"title": "Renamed"}),
-        await world.admin.put(world.url("/order"), json={"step_ids": list(reversed(world.steps))}),
+        await world.admin.put(world.one("/order"), json={"step_ids": list(reversed(world.steps))}),
         await world.admin.post(world.url(f"/steps/{first}/reset")),
-        await world.admin.post(world.url(f"/steps/{first}/force-complete")),
         await world.admin.delete(world.url(f"/steps/{first}")),
     ):
         assert_locked(response)

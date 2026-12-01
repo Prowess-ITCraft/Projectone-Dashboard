@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class HealthOut(BaseModel):
@@ -85,6 +85,15 @@ class SetEngineersIn(BaseModel):
     engineer_ids: list[uuid.UUID] = Field(max_length=200)
 
 
+class ReassignIn(BaseModel):
+    """`from` is a Python keyword, so the field has another name and the JSON key is the alias."""
+
+    model_config = ConfigDict(populate_by_name=True)
+
+    from_id: uuid.UUID = Field(alias="from")
+    to_id: uuid.UUID = Field(alias="to")
+
+
 class NotificationOut(BaseModel):
     id: uuid.UUID
     type: str
@@ -121,6 +130,10 @@ class CommentOut(BaseModel):
 
 class ChecklistStepOut(BaseModel):
     id: uuid.UUID
+    checklist_id: uuid.UUID
+    module_ref: str | None
+    module_type: str | None
+    checklist_status: str
     phase: str
     position: int
     title: str
@@ -135,6 +148,9 @@ class ChecklistStepOut(BaseModel):
     start_date: date | None
     end_date: date | None
     progress: int
+    completed_by_id: uuid.UUID | None = None
+    completed_by_name: str | None = None
+    completed_at: datetime | None = None
     evidence: list[EvidenceOut]
     comments: list[CommentOut]
 
@@ -144,6 +160,19 @@ class EvidenceLimitsOut(BaseModel):
     max_files: int
     accepted: list[str]
     accepted_text: str
+
+
+class ChecklistSummaryOut(BaseModel):
+    id: uuid.UUID
+    module_ref: str | None
+    module_type: str | None
+    work_type: str
+    status: str
+    sop_version_id: uuid.UUID | None
+    created_at: datetime
+    published_at: datetime | None
+    step_count: int
+    steps_done: int
 
 
 class ChecklistOut(BaseModel):
@@ -168,11 +197,16 @@ class StepPatch(BaseModel):
 
 
 class GenerateChecklistIn(BaseModel):
+    """Which module to draft a checklist for. No `module_ref` means a checklist for the whole project."""
+
+    module_ref: str | None = Field(default=None, max_length=80)
     module_type: str | None = Field(default=None, max_length=80)
     work_type: str = Field(pattern="^(new|existing)$")
 
 
 class GenerateChecklistOut(BaseModel):
+    id: uuid.UUID
+    status: str
     steps: int
 
 
@@ -219,6 +253,8 @@ class MyProjectOut(BaseModel):
     number: str
     customer_name: str
     assigned_at: datetime
+    handed_over: bool = False
+    handed_over_at: datetime | None = None
     step_count: int
     steps_done: int
 

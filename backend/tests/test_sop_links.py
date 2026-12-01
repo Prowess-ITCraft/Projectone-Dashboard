@@ -21,9 +21,9 @@ async def test_deleting_an_sop_version_or_set_leaves_the_copied_steps_with_the_l
     by_set = await create_project(admin, "PRJ-2026-0002", "Beta Ltd")
     _, version_id = await published_set(database, admin_user, "first", titles=("A", "B"))
     other_set, _ = await published_set(database, admin_user, "second", module_type="backup", titles=("C", "D", "E"))
-    assert (await admin.post(f"/projects/{by_version}/checklist/generate", json=GENERAL)).status_code == 201
+    assert (await admin.post(f"/projects/{by_version}/checklists", json=GENERAL)).status_code == 201
     backup = {"module_type": "backup", "work_type": "new"}
-    assert (await admin.post(f"/projects/{by_set}/checklist/generate", json=backup)).status_code == 201
+    assert (await admin.post(f"/projects/{by_set}/checklists", json=backup)).status_code == 201
 
     async def copies(project: str) -> list[dict[str, Any]]:
         steps: list[dict[str, Any]] = (await admin.get(f"/projects/{project}/checklist")).json()["steps"]

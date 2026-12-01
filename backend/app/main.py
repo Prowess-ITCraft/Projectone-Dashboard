@@ -116,6 +116,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     app.include_router(users.router)
     app.include_router(projects.router)
     app.include_router(checklist.router)
+    app.include_router(checklist.checklists)
     app.include_router(sop.router)
     app.include_router(work.router)
     app.include_router(notifications.router)

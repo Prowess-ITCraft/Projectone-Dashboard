@@ -114,8 +114,10 @@ class AppRecord(Base):
 
 class ProjectAssignment(Base):
     """An engineer is on a project from `assigned_at` until `removed_at`. A row is never deleted, so the history of who
-    worked on a project stays. This table means project membership only: assigning a single checklist step later is a
-    separate table that points at a step and requires an active row here."""
+    worked on a project stays. An ended row with `handed_over_to` set is a handover (view-only access while the project
+    is not closed or cancelled); without it, a removal (no access). This table means project membership only:
+    assigning a single checklist step later is a separate table that points at a step and requires an active row
+    here."""
 
     __tablename__ = "project_assignments"
     __table_args__ = (
@@ -127,6 +129,7 @@ class ProjectAssignment(Base):
             postgresql_where=text("removed_at IS NULL"),
         ),
         Index("ix_project_assignments_engineer_id", "engineer_id"),
+        CheckConstraint("handed_over_to IS NULL OR removed_at IS NOT NULL", name="handover_is_ended"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
@@ -136,6 +139,9 @@ class ProjectAssignment(Base):
     assigned_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     removed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    # set only when the Admin reassigned the project: the engineer then keeps view-only access. Empty on a plain
+    # removal, which means no access. No ON DELETE action, so a deleted user cannot turn a handover into a removal.
+    handed_over_to: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
 
 
 class Notification(Base):
@@ -154,6 +160,46 @@ class Notification(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class ProjectChecklist(Base):
+    """One checklist of a project: for one module, or for the whole project (`module_ref` NULL). It is a `draft` the
+    Admin edits, then `published` for the engineers (ADR 0008). `module_ref` is the module's id in the record store; it
+    is text and not a foreign key, because modules are records in `project_records`."""
+
+    __tablename__ = "project_checklists"
+    __table_args__ = (
+        CheckConstraint("work_type IN ('new', 'existing')", name="known_work_type"),
+        CheckConstraint("status IN ('draft', 'published')", name="known_status"),
+        # NULL is never equal to NULL in a unique index, so the whole-project checklist needs an index of its own
+        Index(
+            "uq_project_checklists_module",
+            "project_id",
+            "module_ref",
+            unique=True,
+            postgresql_where=text("module_ref IS NOT NULL"),
+        ),
+        Index(
+            "uq_project_checklists_whole_project",
+            "project_id",
+            unique=True,
+            postgresql_where=text("module_ref IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    module_ref: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    module_type: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    work_type: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(20), default="draft", server_default="draft")
+    sop_version_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("sop_versions.id", ondelete="SET NULL"), nullable=True
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    published_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+
+
 class ChecklistStep(Base):
     """One step of a project's checklist. The table starts empty: steps are added once they are defined, and the
     screen already shows them in their phase with these columns."""
@@ -164,10 +210,12 @@ class ChecklistStep(Base):
         CheckConstraint("progress BETWEEN 0 AND 100", name="progress_percent"),
         CheckConstraint("state IN ('pending', 'awaiting_evidence', 'complete')", name="known_state"),
         Index("ix_checklist_steps_project_id", "project_id", "phase", "position"),
+        Index("ix_checklist_steps_checklist_id", "checklist_id", "phase", "position"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    checklist_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("project_checklists.id", ondelete="CASCADE"))
     phase: Mapped[str] = mapped_column(String(20))
     position: Mapped[int] = mapped_column(Integer)
     title: Mapped[str] = mapped_column(String(300))

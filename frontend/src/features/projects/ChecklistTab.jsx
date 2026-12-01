@@ -5,7 +5,7 @@ import { useActor } from '@/app/actor';
 import { useApi, useApiQuery } from '@/data/api';
 import { can } from '@/domain/permissions';
 import { useAction } from '@/lib/useAction';
-import { formatDate } from './labels';
+import { formatDate, formatTimestamp } from './labels';
 import { StepComments } from './StepComments';
 import { StepEvidence } from './StepEvidence';
 
@@ -56,6 +56,11 @@ function StepRow({ projectId, step, number, limits, open, onToggle, canComplete,
             {state.label}
           </StatusBadge>
           {step.locked && <small className="lock-note">{step.lockedReason}</small>}
+          {complete && step.completedByName && (
+            <small className="lock-note">
+              Completed by {step.completedByName}, {formatTimestamp(step.completedAt)}
+            </small>
+          )}
         </td>
         <td>{step.startDate ? formatDate(step.startDate) : ''}</td>
         <td>{step.endDate ? formatDate(step.endDate) : ''}</td>

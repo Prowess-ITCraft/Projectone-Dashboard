@@ -3,7 +3,7 @@ import uuid
 from fastapi import APIRouter, Response
 
 from app.api.deps import CurrentUser, SessionDep
-from app.schemas.common import AssignmentOut, SetEngineersIn
+from app.schemas.common import AssignmentOut, ReassignIn, SetEngineersIn
 from app.services import assignments
 from app.services.access import visible_project, visible_project_ids
 
@@ -42,3 +42,13 @@ async def remove_project_engineer(
     project = await visible_project(session, user, project_id)
     await assignments.remove_engineer(session, user, project, engineer_id)
     return Response(status_code=204)
+
+
+@router.post("/projects/{project_id}/reassign", response_model=list[AssignmentOut])
+async def reassign_project(
+    project_id: uuid.UUID, body: ReassignIn, user: CurrentUser, session: SessionDep
+) -> list[AssignmentOut]:
+    """Hands the project over: the first engineer keeps view-only access, the second continues the work."""
+    project = await visible_project(session, user, project_id)
+    await assignments.reassign(session, user, project, body.from_id, body.to_id)
+    return _out(await assignments.active_for_projects(session, {project.id}))

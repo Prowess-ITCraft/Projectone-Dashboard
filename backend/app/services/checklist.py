@@ -1,18 +1,23 @@
-"""A project's checklist: its steps, the order they are done in, evidence and comments.
+"""A project's checklists (one per module): their steps, the order they are done in, evidence and comments.
 
 Rules, all enforced here and not on the screen:
-- Steps are done in strict order (installation steps by position, then configuration steps). A step is locked until the
-  step before it is complete.
+- A project has one checklist per module. It is a draft the Admin edits, then published; engineers see and act on
+  published checklists only, and publishing alerts the assigned engineers (ADR 0008).
+- Steps are done in strict order inside one checklist (installation steps by position, then configuration steps). A
+  step is locked until the step before it in the same checklist is complete.
 - A step goes pending -> awaiting evidence (the engineer marks it done) -> complete (the engineer finishes it, which
   needs at least one evidence file). Unticking an awaiting step returns it to pending and removes its evidence.
 - Evidence can be added and removed (by whoever uploaded it) only while the step awaits evidence. A complete step's
   evidence is locked, and an engineer cannot un-complete it.
 - Comments can be added on any unlocked step, even a complete one, and are never edited or deleted.
 - A step whose `evidence_required` is false can be finished without a file; every other rule is the same.
-- A checklist is generated once from the published SOP (`generate_checklist`), as a copy (ADR 0007).
+- A checklist is generated as a draft from the published SOP (`generate_checklist`), as a copy (ADR 0007).
+- On a published checklist the Admin can still add steps and edit their text, but delete or move only steps that are
+  pending with no evidence or comments.
 - Every write, the engineer's and the Admin's, is refused with 409 project_locked unless the project is in progress.
-  Reads stay allowed.
-- Structure changes (add, edit, reorder, delete, reset, force-complete) belong to `manage_checklist`, which only an
+  Reads stay allowed. An engineer's write also needs a CURRENT assignment (403 otherwise): an engineer the project was
+  handed over from can read it but not change it.
+- Structure changes (add, edit, reorder, delete, reset) belong to `manage_checklist`, which only an
   Admin has.
 """
 
@@ -36,12 +41,16 @@ from app.models import (
     ChecklistEvidence,
     ChecklistStep,
     Project,
+    ProjectAssignment,
+    ProjectChecklist,
+    ProjectRecord,
     StoredFile,
     User,
 )
 from app.schemas.common import (
     ChecklistOut,
     ChecklistStepOut,
+    ChecklistSummaryOut,
     CommentOut,
     EvidenceLimitsOut,
     EvidenceOut,
@@ -49,7 +58,9 @@ from app.schemas.common import (
     StepPatch,
 )
 from app.services import audit
-from app.services.permissions import require
+from app.services.access import assigned_project_ids, sees_all_projects
+from app.services.notifications import notify
+from app.services.permissions import can, require
 from app.services.sop import resolve
 
 PHASES = ("installation", "configuration")
@@ -71,12 +82,12 @@ def _order(step: ChecklistStep) -> tuple[int, int]:
     return (PHASES.index(step.phase), step.position)
 
 
-async def ordered_steps(session: AsyncSession, project_id: uuid.UUID, *, lock: bool = False) -> list[ChecklistStep]:
-    query = select(ChecklistStep).where(ChecklistStep.project_id == project_id)
+async def checklist_steps(session: AsyncSession, checklist_id: uuid.UUID, *, lock: bool = False) -> list[ChecklistStep]:
+    """The steps of one checklist in the order they are done in."""
+    query = select(ChecklistStep).where(ChecklistStep.checklist_id == checklist_id)
     if lock:
         query = query.with_for_update()
-    rows = list((await session.execute(query)).scalars())
-    return sorted(rows, key=_order)
+    return sorted((await session.execute(query)).scalars(), key=_order)
 
 
 def _lock_of(steps: list[ChecklistStep], index: int) -> tuple[bool, str | None]:
@@ -100,11 +111,84 @@ def project_open(project: Project) -> None:
         raise AppError("project_locked", "This project is not in progress, so it cannot be changed.", status=409)
 
 
+async def lock_open_project(session: AsyncSession, project: Project) -> None:
+    """The guard for every Admin write on a checklist: lock the project row and read it again, so its status is the
+    current one and not what was read earlier in the request, then refuse unless it is in progress. A status change
+    made at the same moment either finishes first (and is seen here) or waits for this write."""
+    await session.refresh(project, with_for_update=True)
+    project_open(project)
+
+
+async def _must_be_assigned(session: AsyncSession, user: User, project: Project) -> None:
+    """An engineer changes only a project they are assigned to NOW. Being able to see it is not enough: a handed-over
+    engineer sees it, view only."""
+    if await sees_all_projects(session, user):
+        return
+    if project.id not in await assigned_project_ids(session, user):
+        raise forbidden(
+            "This project is view only for you.",
+            reason="It is no longer assigned to you, so you can read it but not change it.",
+        )
+
+
+async def _engineer_write(session: AsyncSession, user: User, project: Project, action: str, message: str) -> None:
+    """The one check every non-Admin step action starts with: the role may do it (403), the user is assigned to this
+    project now (403), and the project, read again under its row lock, is in progress (409). The assignment is checked
+    again under the lock, so a handover made at the same moment is seen."""
+    await require(session, user, action, message)
+    await _must_be_assigned(session, user, project)
+    await lock_open_project(session, project)
+    await _must_be_assigned(session, user, project)
+
+
 # reads
 
 
+async def _may_see_drafts(session: AsyncSession, user: User) -> bool:
+    return await can(session, user, "manage_checklist")
+
+
+async def _visible(
+    session: AsyncSession, user: User, project: Project
+) -> list[tuple[ProjectChecklist, list[ChecklistStep]]]:
+    """The checklists the user may see, oldest first, each with its steps in the order they are done in. An Admin sees
+    drafts and published checklists; an engineer only published ones. The lock chain runs inside one checklist, so one
+    module's steps never wait for another's."""
+    query = select(ProjectChecklist).where(ProjectChecklist.project_id == project.id)
+    if not await _may_see_drafts(session, user):
+        query = query.where(ProjectChecklist.status == "published")
+    owners = list((await session.execute(query.order_by(ProjectChecklist.created_at, ProjectChecklist.id))).scalars())
+    rows = list(
+        (
+            await session.execute(select(ChecklistStep).where(ChecklistStep.checklist_id.in_([o.id for o in owners])))
+        ).scalars()
+    )
+    return [(o, sorted((r for r in rows if r.checklist_id == o.id), key=_order)) for o in owners]
+
+
+async def list_checklists(session: AsyncSession, user: User, project: Project) -> list[ChecklistSummaryOut]:
+    out: list[ChecklistSummaryOut] = []
+    for owner, steps in await _visible(session, user, project):
+        out.append(
+            ChecklistSummaryOut(
+                id=owner.id,
+                module_ref=owner.module_ref,
+                module_type=owner.module_type,
+                work_type=owner.work_type,
+                status=owner.status,
+                sop_version_id=owner.sop_version_id,
+                created_at=owner.created_at,
+                published_at=owner.published_at,
+                step_count=len(steps),
+                steps_done=sum(1 for st in steps if st.state == COMPLETE),
+            )
+        )
+    return out
+
+
 async def load(session: AsyncSession, user: User, project: Project, settings: Settings) -> ChecklistOut:
-    steps = await ordered_steps(session, project.id)
+    groups = await _visible(session, user, project)
+    steps = [step for _, group in groups for step in group]
     ids = [s.id for s in steps]
     names = dict((await session.execute(select(User.id, User.full_name))).all())
     evidence: dict[uuid.UUID, list[EvidenceOut]] = {}
@@ -145,39 +229,53 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                 )
             )
     out: list[ChecklistStepOut] = []
-    for i, s in enumerate(steps):
-        locked, reason = _lock_of(steps, i)
-        out.append(
-            ChecklistStepOut(
-                id=s.id,
-                phase=s.phase,
-                position=s.position,
-                title=s.title,
-                evidence_required=s.evidence_required,
-                evidence_hint=s.evidence_hint,
-                sop_version_id=s.sop_version_id,
-                sop_step_id=s.sop_step_id,
-                state=s.state,
-                done=s.state == COMPLETE,
-                locked=locked,
-                locked_reason=reason,
-                start_date=s.start_date,
-                end_date=s.end_date,
-                progress=100 if s.state == COMPLETE else s.progress,
-                evidence=evidence.get(s.id, []),
-                comments=comments.get(s.id, []),
+    for owner, group in groups:
+        for i, s in enumerate(group):
+            locked, reason = _lock_of(group, i)
+            out.append(
+                ChecklistStepOut(
+                    id=s.id,
+                    checklist_id=owner.id,
+                    module_ref=owner.module_ref,
+                    module_type=owner.module_type,
+                    checklist_status=owner.status,
+                    phase=s.phase,
+                    position=s.position,
+                    title=s.title,
+                    evidence_required=s.evidence_required,
+                    evidence_hint=s.evidence_hint,
+                    sop_version_id=s.sop_version_id,
+                    sop_step_id=s.sop_step_id,
+                    state=s.state,
+                    done=s.state == COMPLETE,
+                    locked=locked,
+                    locked_reason=reason,
+                    start_date=s.start_date,
+                    end_date=s.end_date,
+                    progress=100 if s.state == COMPLETE else s.progress,
+                    completed_by_id=s.completed_by,
+                    completed_by_name=names.get(s.completed_by, "") if s.completed_by else None,
+                    completed_at=s.completed_at,
+                    evidence=evidence.get(s.id, []),
+                    comments=comments.get(s.id, []),
+                )
             )
-        )
     return ChecklistOut(limits=limits(settings), steps=out)
 
 
-async def evidence_file(session: AsyncSession, project: Project, evidence_id: uuid.UUID) -> StoredFile:
-    row = await session.execute(
+async def evidence_file(session: AsyncSession, user: User, project: Project, evidence_id: uuid.UUID) -> StoredFile:
+    """An evidence file of this project. Whoever cannot manage checklists (an engineer) may open only the evidence of a
+    step in a published checklist; anything else is answered as not found."""
+    query = (
         select(StoredFile)
         .join(ChecklistEvidence, ChecklistEvidence.file_id == StoredFile.id)
+        .join(ChecklistStep, ChecklistStep.id == ChecklistEvidence.step_id)
+        .join(ProjectChecklist, ProjectChecklist.id == ChecklistStep.checklist_id)
         .where(ChecklistEvidence.id == evidence_id, ChecklistEvidence.project_id == project.id)
     )
-    file = row.scalar_one_or_none()
+    if not await _may_see_drafts(session, user):
+        query = query.where(ProjectChecklist.status == "published")
+    file = (await session.execute(query)).scalar_one_or_none()
     if file is None:
         raise not_found("That file does not exist.")
     return file
@@ -216,12 +314,70 @@ async def export_csv(session: AsyncSession, user: User, project: Project, settin
 # the engineer's three actions
 
 
-async def _step(session: AsyncSession, project: Project, step_id: uuid.UUID) -> tuple[list[ChecklistStep], int]:
-    steps = await ordered_steps(session, project.id, lock=True)
+async def _step(
+    session: AsyncSession, project: Project, step_id: uuid.UUID, *, published_only: bool = False
+) -> tuple[list[ChecklistStep], int]:
+    """The step and the steps of its own checklist (the order and the locks are per checklist). With `published_only`,
+    a step of a draft checklist is answered as not found: engineers never act on a draft."""
+    owner_id = (
+        await session.execute(
+            select(ChecklistStep.checklist_id).where(
+                ChecklistStep.id == step_id, ChecklistStep.project_id == project.id
+            )
+        )
+    ).scalar_one_or_none()
+    owner = await session.get(ProjectChecklist, owner_id) if owner_id else None
+    if owner is None or (published_only and owner.status != "published"):
+        raise not_found("That step does not exist.")
+    steps = await checklist_steps(session, owner.id, lock=True)
     index = next((i for i, s in enumerate(steps) if s.id == step_id), None)
     if index is None:
         raise not_found("That step does not exist.")
     return steps, index
+
+
+async def _checklist_of(session: AsyncSession, step: ChecklistStep) -> ProjectChecklist:
+    return await session.get_one(ProjectChecklist, step.checklist_id)
+
+
+async def _own_checklist(session: AsyncSession, project: Project, checklist_id: uuid.UUID) -> ProjectChecklist:
+    """A checklist of this project, locked for the change. Anything else is not found."""
+    owner = (
+        await session.execute(
+            select(ProjectChecklist)
+            .where(ProjectChecklist.id == checklist_id, ProjectChecklist.project_id == project.id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if owner is None:
+        raise not_found("That checklist does not exist.")
+    return owner
+
+
+async def _in_use(session: AsyncSession, step: ChecklistStep) -> bool:
+    """Whether engineers' work hangs on the step: it has moved on from pending, or has evidence or comments."""
+    if step.state != PENDING:
+        return True
+    if await _count_evidence(session, step.id):
+        return True
+    found = await session.execute(
+        select(func.count()).select_from(ChecklistComment).where(ChecklistComment.step_id == step.id)
+    )
+    return found.scalar_one() > 0
+
+
+async def _require_free(session: AsyncSession, owner: ProjectChecklist, steps: list[ChecklistStep], what: str) -> None:
+    """On a published checklist a step can be deleted or moved only while nothing hangs on it (ADR 0008)."""
+    if owner.status != "published":
+        return
+    for step in steps:
+        if await _in_use(session, step):
+            raise AppError(
+                "step_in_use",
+                f"This step cannot be {what}: it has already been started, or has evidence or comments.",
+                status=409,
+                reason=f"A published step can only be {what} while it is pending with no evidence or comments.",
+            )
 
 
 def _require_unlocked(steps: list[ChecklistStep], index: int) -> None:
@@ -263,9 +419,8 @@ async def _note(session: AsyncSession, user: User, project: Project, step: Check
 
 async def complete(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
     """Marks a pending step done (it then awaits evidence), or finishes an awaiting step that has evidence."""
-    await require(session, user, "complete_step", "Your role cannot complete checklist steps.")
-    project_open(project)
-    steps, index = await _step(session, project, step_id)
+    await _engineer_write(session, user, project, "complete_step", "Your role cannot complete checklist steps.")
+    steps, index = await _step(session, project, step_id, published_only=True)
     step = steps[index]
     _require_unlocked(steps, index)
     if step.state == COMPLETE:
@@ -285,9 +440,8 @@ async def complete(session: AsyncSession, user: User, project: Project, step_id:
 async def untick(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
     """Takes a step that awaits evidence back to pending, removing its evidence. A complete step cannot be taken back
     by an engineer."""
-    await require(session, user, "complete_step", "Your role cannot change checklist steps.")
-    project_open(project)
-    steps, index = await _step(session, project, step_id)
+    await _engineer_write(session, user, project, "complete_step", "Your role cannot change checklist steps.")
+    steps, index = await _step(session, project, step_id, published_only=True)
     step = steps[index]
     if step.state == COMPLETE:
         raise forbidden("A complete step cannot be undone.", reason="Only an Admin can reset a complete step.")
@@ -307,9 +461,8 @@ async def add_evidence(
     name: str,
     content_b64: str,
 ) -> None:
-    await require(session, user, "upload_evidence", "Your role cannot upload evidence.")
-    project_open(project)
-    steps, index = await _step(session, project, step_id)
+    await _engineer_write(session, user, project, "upload_evidence", "Your role cannot upload evidence.")
+    steps, index = await _step(session, project, step_id, published_only=True)
     step = steps[index]
     _require_unlocked(steps, index)
     if step.state != AWAITING:
@@ -366,9 +519,8 @@ def _too_large(settings: Settings) -> AppError:
 async def remove_evidence(
     session: AsyncSession, user: User, project: Project, step_id: uuid.UUID, evidence_id: uuid.UUID
 ) -> None:
-    await require(session, user, "upload_evidence", "Your role cannot remove evidence.")
-    project_open(project)
-    steps, index = await _step(session, project, step_id)
+    await _engineer_write(session, user, project, "upload_evidence", "Your role cannot remove evidence.")
+    steps, index = await _step(session, project, step_id, published_only=True)
     step = steps[index]
     row = (
         await session.execute(
@@ -387,9 +539,8 @@ async def remove_evidence(
 
 
 async def add_comment(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID, body: str) -> None:
-    await require(session, user, "comment_step", "Your role cannot comment on checklist steps.")
-    project_open(project)
-    steps, index = await _step(session, project, step_id)
+    await _engineer_write(session, user, project, "comment_step", "Your role cannot comment on checklist steps.")
+    steps, index = await _step(session, project, step_id, published_only=True)
     _require_unlocked(steps, index)
     body = body.strip()
     if not body:
@@ -403,24 +554,58 @@ async def add_comment(session: AsyncSession, user: User, project: Project, step_
 # the Admin's controls
 
 
+async def whole_project_checklist(
+    session: AsyncSession, user: User, project: Project, work_type: str = "new"
+) -> ProjectChecklist:
+    """The project's whole-project checklist (no module), created published when there is none yet."""
+    found = (
+        await session.execute(
+            select(ProjectChecklist).where(
+                ProjectChecklist.project_id == project.id, ProjectChecklist.module_ref.is_(None)
+            )
+        )
+    ).scalar_one_or_none()
+    if found is not None:
+        return found
+    now = datetime.now(UTC)
+    made = ProjectChecklist(
+        id=uuid.uuid4(),
+        project_id=project.id,
+        work_type=work_type,
+        status="published",
+        created_by=user.id,
+        published_at=now,
+        published_by=user.id,
+    )
+    session.add(made)
+    await session.flush()
+    return made
+
+
 async def _need_admin(session: AsyncSession, user: User, project: Project) -> None:
-    """Every Admin write starts here: the user must be an Admin (403), and the project must be in progress (409)."""
+    """Every Admin write starts here: the user must be an Admin (403), and the project, read again under a row lock,
+    must be in progress (409)."""
     await require(session, user, "manage_checklist", "Only an Admin can change the checklist.")
-    project_open(project)
+    await lock_open_project(session, project)
 
 
-async def create_step(session: AsyncSession, user: User, project: Project, body: StepIn) -> ChecklistStep:
+async def create_step(
+    session: AsyncSession, user: User, project: Project, checklist_id: uuid.UUID, body: StepIn
+) -> ChecklistStep:
+    """Adds a step at the end of its phase. Allowed on a draft and on a published checklist."""
     await _need_admin(session, user, project)
+    owner = await _own_checklist(session, project, checklist_id)
     last = (
         await session.execute(
             select(func.max(ChecklistStep.position)).where(
-                ChecklistStep.project_id == project.id, ChecklistStep.phase == body.phase
+                ChecklistStep.checklist_id == owner.id, ChecklistStep.phase == body.phase
             )
         )
     ).scalar_one()
     step = ChecklistStep(
         id=uuid.uuid4(),
         project_id=project.id,
+        checklist_id=owner.id,
         phase=body.phase,
         position=(last or 0) + 1,
         title=body.title.strip(),
@@ -435,15 +620,18 @@ async def create_step(session: AsyncSession, user: User, project: Project, body:
 
 
 async def update_step(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID, body: StepPatch) -> None:
+    """Edits a step. Its text, dates and progress can change on a draft and on a published checklist; moving it to the
+    other phase counts as a move, so on a published checklist it needs a step nothing hangs on."""
     await _need_admin(session, user, project)
     steps, index = await _step(session, project, step_id)
     step = steps[index]
     changes = body.model_dump(exclude_unset=True)
     if "phase" in changes and changes["phase"] is not None and changes["phase"] != step.phase:
+        await _require_free(session, await _checklist_of(session, step), [step], "moved")
         last = (
             await session.execute(
                 select(func.max(ChecklistStep.position)).where(
-                    ChecklistStep.project_id == project.id, ChecklistStep.phase == changes["phase"]
+                    ChecklistStep.checklist_id == step.checklist_id, ChecklistStep.phase == changes["phase"]
                 )
             )
         ).scalar_one()
@@ -459,77 +647,126 @@ async def delete_step(session: AsyncSession, user: User, project: Project, step_
     await _need_admin(session, user, project)
     steps, index = await _step(session, project, step_id)
     step = steps[index]
+    await _require_free(session, await _checklist_of(session, step), [step], "deleted")
     await _drop_evidence(session, step.id)
     await _note(session, user, project, step, "checklist_step_deleted")
     await session.delete(step)
     await session.flush()
 
 
-async def reorder(session: AsyncSession, user: User, project: Project, step_ids: list[uuid.UUID]) -> None:
-    """Sets the order of the steps within each phase to the order given; every step must be listed once."""
+async def reorder(
+    session: AsyncSession, user: User, project: Project, checklist_id: uuid.UUID, step_ids: list[uuid.UUID]
+) -> None:
+    """Sets the order of the steps within each phase of one checklist to the order given; every step of it must be
+    listed once. On a published checklist only steps nothing hangs on may change place."""
     await _need_admin(session, user, project)
-    steps = await ordered_steps(session, project.id, lock=True)
+    owner = await _own_checklist(session, project, checklist_id)
+    steps = await checklist_steps(session, owner.id, lock=True)
     if sorted(step_ids) != sorted(s.id for s in steps):
-        raise AppError("invalid_order", "List every step of the project exactly once.", status=400)
+        raise AppError("invalid_order", "List every step of the checklist exactly once.", status=400)
     by_id = {s.id: s for s in steps}
     seen: dict[str, int] = {}
+    moved: list[tuple[ChecklistStep, int]] = []
     for step_id in step_ids:
         step = by_id[step_id]
         seen[step.phase] = seen.get(step.phase, 0) + 1
-        step.position = seen[step.phase]
+        if step.position != seen[step.phase]:
+            moved.append((step, seen[step.phase]))
+    await _require_free(session, owner, [step for step, _ in moved], "moved")
+    for step, position in moved:
+        step.position = position
     await session.flush()
 
 
 async def reset_step(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
+    """Reopens a step: pending again, its evidence removed, so the engineer uploads again. Only on a published
+    checklist; a draft has no work to reopen."""
     await _need_admin(session, user, project)
     steps, index = await _step(session, project, step_id)
     step = steps[index]
+    if (await _checklist_of(session, step)).status != "published":
+        raise AppError(
+            "checklist_draft",
+            "A draft checklist has nothing to reset.",
+            status=409,
+            reason="Reset reopens a step an engineer has worked on. Publish the checklist first.",
+        )
     await _drop_evidence(session, step.id)
     step.state, step.done, step.completed_at, step.completed_by = PENDING, False, None, None
     await _note(session, user, project, step, "checklist_step_reset")
     await session.flush()
 
 
-async def force_complete(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
-    await _need_admin(session, user, project)
-    steps, index = await _step(session, project, step_id)
-    step = steps[index]
-    step.state, step.done, step.progress = COMPLETE, True, 100
-    step.completed_at, step.completed_by = datetime.now(UTC), user.id
-    await _note(session, user, project, step, "checklist_step_force_completed")
-    await session.flush()
+async def _module_of(
+    session: AsyncSession, project: Project, module_ref: str | None, module_type: str | None
+) -> str | None:
+    """Checks that the module exists on this project in the record store, and returns its type. The record store holds
+    modules as records and not as rows, so this is the only link between a checklist and its module."""
+    if module_ref is None:
+        return module_type
+    record = await session.get(ProjectRecord, ("modules", module_ref[:64]))
+    if record is None or record.project_id != project.id or len(module_ref) > 64:
+        raise not_found("That module does not exist on this project.")
+    recorded = record.data.get("moduleType")
+    recorded = recorded if isinstance(recorded, str) and recorded else None
+    if module_type is not None and recorded is not None and module_type != recorded:
+        raise AppError(
+            "module_type_mismatch", "That module is of a different type.", status=400, reason=f"It is a {recorded}."
+        )
+    return module_type or recorded
 
 
 async def generate_checklist(
-    session: AsyncSession, user: User, project: Project, module_type: str | None, work_type: str
-) -> int:
-    """Fills an empty checklist with a copy of the published SOP for this module type and work type. The copy has new
-    ids and every step pending; it keeps the SOP version and step ids for reference only, so later SOP edits never
-    reach this project. Returns the number of steps."""
+    session: AsyncSession,
+    user: User,
+    project: Project,
+    module_ref: str | None,
+    module_type: str | None,
+    work_type: str,
+) -> tuple[ProjectChecklist, int]:
+    """Creates a DRAFT checklist for one module (or the whole project when `module_ref` is empty), as a copy of the
+    published SOP: the module's own set if there is one, else the general set for the work type. The copy has new ids
+    and every step pending; it keeps the SOP version and step ids for reference only, so later SOP edits never reach
+    it (ADR 0007). A module has one checklist. Returns the checklist and its number of steps."""
     await require(session, user, "manage_checklist", "Only an Admin can change the checklist.")
-    # lock the project and re-read it, so its status is current and two requests cannot both find the checklist empty
-    await session.refresh(project, with_for_update=True)
-    project_open(project)
-    existing = (
-        await session.execute(
-            select(func.count()).select_from(ChecklistStep).where(ChecklistStep.project_id == project.id)
-        )
-    ).scalar_one()
-    if existing:
+    # the lock also keeps two requests from both finding no checklist for the module
+    await lock_open_project(session, project)
+    module_ref = module_ref.strip() if module_ref else None
+    module_type = await _module_of(session, project, module_ref or None, module_type)
+    same = ProjectChecklist.module_ref == module_ref if module_ref else ProjectChecklist.module_ref.is_(None)
+    taken = (
+        await session.execute(select(ProjectChecklist.id).where(ProjectChecklist.project_id == project.id, same))
+    ).first()
+    if taken is not None:
         raise AppError(
             "checklist_exists",
-            "This project already has a checklist.",
+            "This module already has a checklist."
+            if module_ref
+            else "This project already has a whole-project checklist.",
             status=409,
-            reason="A checklist is generated once, onto a project that has no steps.",
+            reason="A module has one checklist. Discard its draft to start again.",
         )
     sop = await resolve(session, module_type, work_type)
     if sop is None or not sop.steps:
         raise AppError("sop_not_found", "No published SOP matches this module and work type.", status=404)
+    owner = ProjectChecklist(
+        id=uuid.uuid4(),
+        project_id=project.id,
+        module_ref=module_ref or None,
+        module_type=module_type,
+        work_type=work_type,
+        status="draft",
+        sop_version_id=sop.version.id,
+        created_by=user.id,
+    )
+    session.add(owner)
+    await session.flush()
     for step in sop.steps:
         session.add(
             ChecklistStep(
                 id=uuid.uuid4(),
                 project_id=project.id,
+                checklist_id=owner.id,
                 phase=step.phase,
                 position=step.position,
                 title=step.title,
@@ -549,6 +786,8 @@ async def generate_checklist(
         subject_id=str(project.id),
         subject_label=project.number,
         details={
+            "checklistId": str(owner.id),
+            "moduleRef": module_ref,
             "sopSet": sop.sop_set.key,
             "sopVersion": sop.version.version,
             "sopVersionId": str(sop.version.id),
@@ -558,4 +797,98 @@ async def generate_checklist(
             "actor": audit.actor_details(user),
         },
     )
-    return len(sop.steps)
+    return owner, len(sop.steps)
+
+
+async def discard_checklist(session: AsyncSession, user: User, project: Project, checklist_id: uuid.UUID) -> None:
+    """Deletes a draft checklist with its steps. A published checklist cannot be deleted this way."""
+    await _need_admin(session, user, project)
+    owner = await _own_checklist(session, project, checklist_id)
+    if owner.status != "draft":
+        raise AppError(
+            "checklist_published",
+            "A published checklist cannot be discarded.",
+            status=409,
+            reason="Only a draft can be discarded.",
+        )
+    await audit.record(
+        session,
+        actor=user,
+        action="checklist_discarded",
+        subject_type="project",
+        subject_id=str(project.id),
+        subject_label=project.number,
+        details={"checklistId": str(owner.id), "moduleRef": owner.module_ref, "actor": audit.actor_details(user)},
+    )
+    await session.delete(owner)  # its steps go with it (ON DELETE CASCADE)
+    await session.flush()
+
+
+def _label_of(owner: ProjectChecklist, project: Project) -> str:
+    """What an alert calls the checklist: the module's type, or the project number for a whole-project checklist."""
+    return owner.module_type.replace("_", " ").capitalize() if owner.module_type else project.number
+
+
+async def publish_checklist(session: AsyncSession, user: User, project: Project, checklist_id: uuid.UUID) -> int:
+    """Makes a draft visible to the engineers and alerts the ones assigned to the project. Refused when it has no
+    steps or is already published. Returns the number of engineers alerted."""
+    await _need_admin(session, user, project)
+    owner = await _own_checklist(session, project, checklist_id)
+    if owner.status == "published":
+        raise AppError("checklist_published", "This checklist is already published.", status=409)
+    count = (
+        await session.execute(
+            select(func.count()).select_from(ChecklistStep).where(ChecklistStep.checklist_id == owner.id)
+        )
+    ).scalar_one()
+    if not count:
+        raise AppError(
+            "checklist_empty",
+            "This checklist has no steps, so it cannot be published.",
+            status=409,
+            reason="Add at least one step first.",
+        )
+    owner.status, owner.published_at, owner.published_by = "published", datetime.now(UTC), user.id
+    engineers = (
+        (
+            await session.execute(
+                select(ProjectAssignment.engineer_id)
+                .join(User, User.id == ProjectAssignment.engineer_id)
+                .where(
+                    ProjectAssignment.project_id == project.id,
+                    ProjectAssignment.removed_at.is_(None),  # still assigned to this project
+                    User.is_active.is_(True),  # and not deactivated
+                )
+                .order_by(ProjectAssignment.assigned_at)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    label = _label_of(owner, project)
+    for engineer_id in engineers:
+        notify(
+            session,
+            user_id=engineer_id,
+            type="checklist_published",
+            title="Checklist ready",
+            message=f"Checklist for {label} is ready",
+            project_id=project.id,
+        )
+    await audit.record(
+        session,
+        actor=user,
+        action="checklist_published",
+        subject_type="project",
+        subject_id=str(project.id),
+        subject_label=project.number,
+        details={
+            "checklistId": str(owner.id),
+            "moduleRef": owner.module_ref,
+            "steps": count,
+            "alerted": len(engineers),
+            "actor": audit.actor_details(user),
+        },
+    )
+    await session.flush()
+    return len(engineers)
