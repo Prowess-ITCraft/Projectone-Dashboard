@@ -1,5 +1,7 @@
-"""Loads the general installation SOP set as data: one set, one published version, the steps in the order listed in
-scripts/data/sop_general_installation.json. The step list lives in that file, not in application code.
+"""Loads the SOP sets as data: for each file one set, one published version, the steps in the order listed. The step
+lists live in scripts/data, not in application code: sop_general_installation.json (the general fallback, plain titles,
+one phase for the whole set) and sop_server_new.json (the server module, each step an object with its own phase,
+evidence hint and params).
 
 Run from the backend folder after `alembic upgrade head`:
 
@@ -31,7 +33,7 @@ from app.models import SopSet, SopStep, SopVersion  # noqa: E402
 from app.services import audit  # noqa: E402
 
 DEFINITIONS = BACKEND / "scripts" / "data"
-DEFAULT_FILES = ("sop_general_installation.json",)
+DEFAULT_FILES = ("sop_general_installation.json", "sop_server_new.json")
 
 
 def load_definition(path: Path) -> dict[str, Any]:
@@ -69,14 +71,21 @@ async def seed_set(session: AsyncSession, definition: dict[str, Any]) -> bool:
     )
     session.add(version)
     await session.flush()
-    for position, title in enumerate(definition["steps"], start=1):
+    placed: dict[str, int] = {}  # positions run 1..n inside each phase
+    for entry in definition["steps"]:
+        # a step is a plain title (the phase and evidence rule come from the set) or an object that says its own
+        step = {"title": entry} if isinstance(entry, str) else entry
+        phase = step.get("phase", definition.get("phase", "installation"))
+        placed[phase] = placed.get(phase, 0) + 1
         session.add(
             SopStep(
                 version_id=version.id,
-                phase=definition["phase"],
-                position=position,
-                title=title,
-                evidence_required=definition["evidence_required"],
+                phase=phase,
+                position=placed[phase],
+                title=step["title"],
+                evidence_required=step.get("evidence_required", definition.get("evidence_required", True)),
+                evidence_hint=step.get("evidence_hint", ""),
+                params=step.get("params", {}),
             )
         )
     await session.flush()
