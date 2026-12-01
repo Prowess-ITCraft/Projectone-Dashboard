@@ -115,8 +115,9 @@ class AppRecord(Base):
 class ProjectAssignment(Base):
     """An engineer is on a project from `assigned_at` until `removed_at`. A row is never deleted, so the history of who
     worked on a project stays. An ended row with `handed_over_to` set is a handover (view-only access while the project
-    is not closed or cancelled); without it, a removal (no access). This table means project membership only: assigning a single checklist step later is a
-    separate table that points at a step and requires an active row here."""
+    is not closed or cancelled); without it, a removal (no access). This table means project membership only:
+    assigning a single checklist step later is a separate table that points at a step and requires an active row
+    here."""
 
     __tablename__ = "project_assignments"
     __table_args__ = (
