@@ -14,6 +14,11 @@ Rules, all enforced here and not on the screen:
 - A checklist is generated as a draft from the published SOP (`generate_checklist`), as a copy (ADR 0007).
 - On a published checklist the Admin can still add steps and edit their text, but delete or move only steps that are
   pending with no evidence or comments.
+- An assigned engineer can add an extra step to a PUBLISHED checklist (`add_step`), after a step he names, with a
+  mandatory reason of at least 10 characters. It always needs evidence, is marked with who added it, when and why
+  (set by the server, the reason never edited), and cannot go before a completed step. He may move only steps he added
+  that are not complete, and delete one only while it is untouched; he cannot edit any step. Positions stay 1..n in
+  each phase.
 - Every write, the engineer's and the Admin's, is refused with 409 project_locked unless the project is in progress.
   Reads stay allowed. An engineer's write also needs a CURRENT assignment (403 otherwise): an engineer the project was
   handed over from can read it but not change it.
@@ -48,6 +53,7 @@ from app.models import (
     User,
 )
 from app.schemas.common import (
+    AddedStepIn,
     ChecklistOut,
     ChecklistStepOut,
     ChecklistSummaryOut,
@@ -67,6 +73,7 @@ PHASES = ("installation", "configuration")
 PHASE_LABELS = {"installation": "Installation", "configuration": "Configuration"}
 PENDING, AWAITING, COMPLETE = "pending", "awaiting_evidence", "complete"
 MAX_COMMENT = 2000
+MIN_REASON = 10
 
 
 def limits(settings: Settings) -> EvidenceLimitsOut:
@@ -253,6 +260,11 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                     start_date=s.start_date,
                     end_date=s.end_date,
                     progress=100 if s.state == COMPLETE else s.progress,
+                    instructions=s.instructions,
+                    added_by_id=s.added_by,
+                    added_by_name=names.get(s.added_by, "") if s.added_by else None,
+                    added_at=s.added_at,
+                    add_reason=s.add_reason,
                     completed_by_id=s.completed_by,
                     completed_by_name=names.get(s.completed_by, "") if s.completed_by else None,
                     completed_at=s.completed_at,
@@ -405,7 +417,9 @@ async def _count_evidence(session: AsyncSession, step_id: uuid.UUID) -> int:
     ).scalar_one()
 
 
-async def _note(session: AsyncSession, user: User, project: Project, step: ChecklistStep, action: str) -> None:
+async def _note(
+    session: AsyncSession, user: User, project: Project, step: ChecklistStep, action: str, **extra: object
+) -> None:
     await audit.record(
         session,
         actor=user,
@@ -413,8 +427,12 @@ async def _note(session: AsyncSession, user: User, project: Project, step: Check
         subject_type="project",
         subject_id=str(project.id),
         subject_label=step.title,
-        details={"stepId": str(step.id), "actor": audit.actor_details(user)},
+        details={"stepId": str(step.id), "actor": audit.actor_details(user), **extra},
     )
+
+
+def _where(step: ChecklistStep) -> dict[str, object]:
+    return {"phase": step.phase, "position": step.position}
 
 
 async def complete(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
@@ -615,7 +633,7 @@ async def create_step(
     )
     session.add(step)
     await session.flush()
-    await _note(session, user, project, step, "checklist_step_added")
+    await _note(session, user, project, step, "checklist_step_added", to=_where(step), addedBy="admin")
     return step
 
 
@@ -636,22 +654,65 @@ async def update_step(session: AsyncSession, user: User, project: Project, step_
             )
         ).scalar_one()
         step.phase, step.position = changes["phase"], (last or 0) + 1
-    for field in ("title", "start_date", "end_date", "progress"):
+    for field in ("title", "instructions", "start_date", "end_date", "progress"):
         if field in changes and (changes[field] is not None or field in ("start_date", "end_date")):
-            setattr(step, field, changes[field].strip() if field == "title" else changes[field])
-    await _note(session, user, project, step, "checklist_step_edited")
+            setattr(step, field, changes[field].strip() if field in ("title", "instructions") else changes[field])
+    # the reason an engineer gave for adding a step is never edited: it is not a field of the patch
+    await _note(session, user, project, step, "checklist_step_edited", fields=sorted(changes))
+    await session.flush()
+
+
+async def _remove_step(
+    session: AsyncSession, user: User, project: Project, steps: list[ChecklistStep], step: ChecklistStep
+) -> None:
+    """Deletes the step with its evidence, writes the audit entry (who, which step, its old position, and the reason
+    when an engineer added it) and closes the gap so positions stay 1..n in each phase."""
+    await _drop_evidence(session, step.id)
+    await _note(
+        session,
+        user,
+        project,
+        step,
+        "checklist_step_deleted",
+        **{
+            "from": _where(step),
+            "addedBy": str(step.added_by) if step.added_by else None,
+            "reason": step.add_reason,
+        },
+    )
+    await session.delete(step)
+    await session.flush()
+    _renumber([s for s in steps if s.id != step.id])
     await session.flush()
 
 
 async def delete_step(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
+    """The Admin deletes a step that nothing hangs on (on a published checklist). An engineer deletes only a step he
+    added himself that is still untouched."""
+    if not await can(session, user, "manage_checklist"):
+        await _delete_own_step(session, user, project, step_id)
+        return
     await _need_admin(session, user, project)
     steps, index = await _step(session, project, step_id)
     step = steps[index]
     await _require_free(session, await _checklist_of(session, step), [step], "deleted")
-    await _drop_evidence(session, step.id)
-    await _note(session, user, project, step, "checklist_step_deleted")
-    await session.delete(step)
-    await session.flush()
+    await _remove_step(session, user, project, steps, step)
+
+
+async def _delete_own_step(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
+    await _engineer_write(session, user, project, "add_step", "Your role cannot delete checklist steps.")
+    steps, index = await _step(session, project, step_id, published_only=True)
+    step = steps[index]
+    if step.added_by != user.id:
+        raise forbidden("You can only delete a step you added yourself.")
+    if step.progress or await _in_use(session, step):
+        raise AppError(
+            "step_in_use",
+            "This step can no longer be deleted: it has been started, or has evidence or comments.",
+            status=409,
+            reason="You can delete a step you added only while it is untouched.",
+        )
+    await _remove_step(session, user, project, steps, step)
 
 
 async def reorder(
@@ -673,8 +734,26 @@ async def reorder(
         if step.position != seen[step.phase]:
             moved.append((step, seen[step.phase]))
     await _require_free(session, owner, [step for step, _ in moved], "moved")
+    before = {step.id: step.position for step, _ in moved}
     for step, position in moved:
         step.position = position
+    if moved:
+        await audit.record(
+            session,
+            actor=user,
+            action="checklist_reordered",
+            subject_type="project",
+            subject_id=str(project.id),
+            subject_label=project.number,
+            details={
+                "checklistId": str(owner.id),
+                "moved": [
+                    {"stepId": str(s.id), "title": s.title, "phase": s.phase, "from": before[s.id], "to": position}
+                    for s, position in moved
+                ],
+                "actor": audit.actor_details(user),
+            },
+        )
     await session.flush()
 
 
@@ -694,6 +773,130 @@ async def reset_step(session: AsyncSession, user: User, project: Project, step_i
     await _drop_evidence(session, step.id)
     step.state, step.done, step.completed_at, step.completed_by = PENDING, False, None, None
     await _note(session, user, project, step, "checklist_step_reset")
+    await session.flush()
+
+
+def _renumber(ordered: list[ChecklistStep]) -> None:
+    """Positions 1..n inside each phase, for steps already in the order they are done in."""
+    seen: dict[str, int] = {}
+    for s in ordered:
+        seen[s.phase] = seen.get(s.phase, 0) + 1
+        s.position = seen[s.phase]
+
+
+def _slot(rest: list[ChecklistStep], after_id: uuid.UUID | None) -> tuple[int, str]:
+    """Where a step goes among `rest` (the other steps of the checklist, in order): the index and the phase it joins.
+    It joins the phase of the step it follows; at the very start it is the first installation step. It can never go
+    before a completed step, because the order of work already done is fixed."""
+    if after_id is None:
+        index, phase = 0, "installation"
+    else:
+        found = next((i for i, s in enumerate(rest) if s.id == after_id), None)
+        if found is None:
+            raise not_found("The step it should follow does not exist in this checklist.")
+        index, phase = found + 1, rest[found].phase
+    if any(s.state == COMPLETE for s in rest[index:]):
+        raise AppError(
+            "before_completed_step",
+            "A step cannot go before a step that is already complete.",
+            status=409,
+            reason="Choose a place after the last completed step.",
+        )
+    return index, phase
+
+
+def _clean_reason(reason: str) -> str:
+    reason = reason.strip()
+    if len(reason) < MIN_REASON:
+        raise AppError(
+            "reason_required",
+            f"Give a reason of at least {MIN_REASON} characters for adding this step.",
+            status=400,
+        )
+    return reason
+
+
+async def add_engineer_step(
+    session: AsyncSession, user: User, project: Project, checklist_id: uuid.UUID, body: AddedStepIn
+) -> ChecklistStep:
+    """An assigned engineer adds an extra step to a PUBLISHED checklist of his project, with a mandatory reason. It
+    always needs evidence. The server sets who added it and when; the reason cannot be changed afterwards."""
+    await _engineer_write(session, user, project, "add_step", "Your role cannot add checklist steps.")
+    owner = await _own_checklist(session, project, checklist_id)
+    if owner.status != "published":
+        raise not_found("That checklist does not exist.")  # engineers never see a draft
+    reason = _clean_reason(body.reason)
+    title = body.title.strip()
+    if not title:
+        raise AppError("invalid_title", "Give the step a title.", status=400)
+    rest = await checklist_steps(session, owner.id, lock=True)
+    index, phase = _slot(rest, body.after_step_id)
+    step = ChecklistStep(
+        id=uuid.uuid4(),
+        project_id=project.id,
+        checklist_id=owner.id,
+        phase=phase,
+        position=0,
+        title=title,
+        instructions=body.instructions.strip(),
+        evidence_required=True,
+        added_by=user.id,
+        added_at=datetime.now(UTC),
+        add_reason=reason,
+    )
+    session.add(step)
+    _renumber([*rest[:index], step, *rest[index:]])
+    await session.flush()
+    await _note(
+        session,
+        user,
+        project,
+        step,
+        "checklist_step_added",
+        to=_where(step),
+        addedBy="engineer",
+        reason=reason,
+        afterStepId=str(body.after_step_id) if body.after_step_id else None,
+    )
+    return step
+
+
+async def move_step(
+    session: AsyncSession, user: User, project: Project, step_id: uuid.UUID, after_id: uuid.UUID | None
+) -> None:
+    """Moves one step to follow another (or to the very start). An engineer moves only steps he added himself that are
+    not complete; the Admin moves any step that is not complete (a standard step only while nothing hangs on it).
+    Neither can put a step before a completed one."""
+    is_admin = await can(session, user, "manage_checklist")
+    if is_admin:
+        await _need_admin(session, user, project)
+    else:
+        await _engineer_write(session, user, project, "add_step", "Your role cannot move checklist steps.")
+    steps, index = await _step(session, project, step_id, published_only=not is_admin)
+    step = steps[index]
+    if step.state == COMPLETE:
+        raise AppError("step_complete", "A completed step cannot be moved.", status=409)
+    if not is_admin and step.added_by != user.id:
+        raise forbidden("You can only move steps you added yourself.")
+    if is_admin and step.added_by is None:
+        await _require_free(session, await _checklist_of(session, step), [step], "moved")
+    if after_id == step.id:
+        raise AppError("invalid_position", "A step cannot follow itself.", status=400)
+    rest = [s for s in steps if s.id != step.id]
+    slot, phase = _slot(rest, after_id)
+    before = _where(step)
+    step.phase = phase
+    _renumber([*rest[:slot], step, *rest[slot:]])
+    after = _where(step)
+    if after != before:
+        await _note(
+            session,
+            user,
+            project,
+            step,
+            "checklist_step_moved",
+            **{"from": before, "to": after, "afterStepId": str(after_id) if after_id else None},
+        )
     await session.flush()
 
 

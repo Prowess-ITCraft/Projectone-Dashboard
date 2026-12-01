@@ -24,12 +24,12 @@ async def test_the_database_holds_exactly_the_matrix(database: Database) -> None
     assert held == {role: set(actions) for role, actions in ROLE_ACTIONS.items()}
 
 
-async def test_an_engineer_has_only_the_three_checklist_actions_and_admin_the_structure_controls(
+async def test_an_engineer_has_only_the_checklist_actions_and_admin_the_structure_controls(
     seeded: httpx.AsyncClient, database: Database
 ) -> None:
     admin, engineer = await _user(database, "asha"), await _user(database, "ravi")
     async with database.sessions() as session:
-        assert set(ENGINEER_ACTIONS) == {"complete_step", "upload_evidence", "comment_step"}
+        assert set(ENGINEER_ACTIONS) == {"complete_step", "upload_evidence", "comment_step", "add_step"}
         for action in ENGINEER_ACTIONS:
             assert await can(session, engineer, action)
         for action in ADMIN_ACTIONS:

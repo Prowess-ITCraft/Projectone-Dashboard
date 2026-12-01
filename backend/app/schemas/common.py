@@ -148,6 +148,11 @@ class ChecklistStepOut(BaseModel):
     start_date: date | None
     end_date: date | None
     progress: int
+    instructions: str = ""
+    added_by_id: uuid.UUID | None = None
+    added_by_name: str | None = None
+    added_at: datetime | None = None
+    add_reason: str | None = None
     completed_by_id: uuid.UUID | None = None
     completed_by_name: str | None = None
     completed_at: datetime | None = None
@@ -188,7 +193,21 @@ class StepIn(BaseModel):
     progress: int = Field(default=0, ge=0, le=100)
 
 
+class AddedStepIn(BaseModel):
+    """An engineer's extra step. There is no field for who added it, when, or the phase: the server sets them."""
+
+    title: str = Field(min_length=1, max_length=300)
+    instructions: str = Field(default="", max_length=2000)
+    reason: str = Field(default="", max_length=1000)
+    after_step_id: uuid.UUID | None = None  # the step it goes after; empty means the very start
+
+
+class MoveStepIn(BaseModel):
+    after_step_id: uuid.UUID | None = None
+
+
 class StepPatch(BaseModel):
+    instructions: str | None = Field(default=None, max_length=2000)
     phase: str | None = Field(default=None, pattern="^(installation|configuration)$")
     title: str | None = Field(default=None, min_length=1, max_length=300)
     start_date: date | None = None

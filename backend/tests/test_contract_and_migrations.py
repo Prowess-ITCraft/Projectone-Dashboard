@@ -167,7 +167,13 @@ def test_the_frozen_matrix_in_the_migration_equals_the_application_matrix() -> N
     assert spec5 and spec5.loader
     module5 = importlib.util.module_from_spec(spec5)
     spec5.loader.exec_module(module5)
-    assert tuple(module5.NEW_ENGINEER) == role_matrix.ENGINEER_ACTIONS
+    # 0009 (engineer-added steps) gave the engineer one more action
+    later9 = Path(BACKEND) / "migrations" / "versions" / "0009_engineer_added_steps.py"
+    spec9 = importlib.util.spec_from_file_location("migration_0009", later9)
+    assert spec9 and spec9.loader
+    module9 = importlib.util.module_from_spec(spec9)
+    spec9.loader.exec_module(module9)
+    assert tuple(module5.NEW_ENGINEER) + tuple(module9.ENGINEER_ADDED) == role_matrix.ENGINEER_ACTIONS
     # 0006 (27 Nov 2026) added manage_sop for Admin only; engineers got nothing new
     assert set(module.ADMIN) | {"manage_checklist", "manage_sop"} == set(role_matrix.ADMIN_ACTIONS)
 
@@ -207,4 +213,93 @@ async def test_migration_0008_adds_the_handover_column_and_undoes_it(admin_url: 
         await migrate(url, "0007", down=True)
         columns = await _assignment_columns(url)
         assert "handed_over_to" not in columns and "removed_at" in columns
+        await migrate(url)
+
+
+async def _step_columns(url: str) -> set[str]:
+    engine = create_async_engine(url)
+    async with engine.connect() as conn:
+        found = (
+            await conn.execute(
+                text("SELECT column_name FROM information_schema.columns WHERE table_name = 'checklist_steps'")
+            )
+        ).scalars()
+        columns = set(found)
+    await engine.dispose()
+    return columns
+
+
+async def test_migration_0009_keeps_existing_steps_standard_and_undoes_cleanly(admin_url: str) -> None:
+    async with scratch_database(admin_url, None) as url:
+        await migrate(url, "0008")
+        engine = create_async_engine(url)
+        async with engine.begin() as conn:  # a database that already has a step
+            await conn.execute(
+                text(
+                    "INSERT INTO customers (id, number, name, created_at, data) "
+                    "VALUES ('00000000-0000-0000-0000-000000000001', 'C1', 'Acme', now(), '{}')"
+                )
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO projects (id, number, customer_id, status, created_at, data) VALUES "
+                    "('00000000-0000-0000-0000-000000000002', 'P1', '00000000-0000-0000-0000-000000000001', "
+                    "'in_progress', now(), '{}')"
+                )
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO project_checklists (id, project_id, work_type, status) VALUES "
+                    "('00000000-0000-0000-0000-000000000003', '00000000-0000-0000-0000-000000000002', 'new', "
+                    "'published')"
+                )
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO checklist_steps (id, project_id, checklist_id, phase, position, title) VALUES "
+                    "('00000000-0000-0000-0000-000000000004', '00000000-0000-0000-0000-000000000002', "
+                    "'00000000-0000-0000-0000-000000000003', 'installation', 1, 'Unbox')"
+                )
+            )
+        await engine.dispose()
+        await migrate(url, "0009")
+        assert {"added_by", "added_at", "add_reason", "instructions"} <= await _step_columns(url)
+        engine = create_async_engine(url)
+        async with engine.connect() as conn:
+            row = (
+                await conn.execute(text("SELECT added_by, added_at, add_reason, instructions FROM checklist_steps"))
+            ).one()
+            rule = (
+                await conn.execute(
+                    text(
+                        "SELECT delete_rule FROM information_schema.referential_constraints "
+                        "WHERE constraint_name = 'fk_checklist_steps_added_by_users'"
+                    )
+                )
+            ).scalar_one()
+            action = (
+                (await conn.execute(text("SELECT role_key FROM role_actions WHERE action = 'add_step'")))
+                .scalars()
+                .all()
+            )
+        assert tuple(row) == (None, None, None, "")  # the existing step stays standard
+        assert rule == "NO ACTION" and action == ["engineer"]
+        async with engine.begin() as conn:
+            try:
+                await conn.execute(text("UPDATE checklist_steps SET add_reason = 'half set'"))
+                half_set_refused = False
+            except Exception:
+                half_set_refused = True
+        assert half_set_refused  # all three "added" columns are set together or not at all
+        await engine.dispose()
+        await migrate(url, "0008", down=True)
+        assert not {"added_by", "added_at", "add_reason", "instructions"} & await _step_columns(url)
+        engine = create_async_engine(url)
+        async with engine.connect() as conn:
+            assert (await conn.execute(text("SELECT count(*) FROM checklist_steps"))).scalar_one() == 1
+            left = (
+                await conn.execute(text("SELECT count(*) FROM role_actions WHERE action = 'add_step'"))
+            ).scalar_one()
+        await engine.dispose()
+        assert left == 0
         await migrate(url)

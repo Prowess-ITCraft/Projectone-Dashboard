@@ -56,6 +56,11 @@ function StepRow({ projectId, step, number, limits, open, onToggle, canComplete,
             {state.label}
           </StatusBadge>
           {step.locked && <small className="lock-note">{step.lockedReason}</small>}
+          {step.addedByName && (
+            <small className="lock-note">
+              Added by {step.addedByName}, {formatTimestamp(step.addedAt)}. Reason: {step.addReason}
+            </small>
+          )}
           {complete && step.completedByName && (
             <small className="lock-note">
               Completed by {step.completedByName}, {formatTimestamp(step.completedAt)}
