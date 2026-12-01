@@ -15,7 +15,8 @@ Rules, all enforced here and not on the screen:
 - On a published checklist the Admin can still add steps and edit their text, but delete or move only steps that are
   pending with no evidence or comments.
 - Every write, the engineer's and the Admin's, is refused with 409 project_locked unless the project is in progress.
-  Reads stay allowed.
+  Reads stay allowed. An engineer's write also needs a CURRENT assignment (403 otherwise): an engineer the project was
+  handed over from can read it but not change it.
 - Structure changes (add, edit, reorder, delete, reset) belong to `manage_checklist`, which only an
   Admin has.
 """
@@ -57,6 +58,7 @@ from app.schemas.common import (
     StepPatch,
 )
 from app.services import audit
+from app.services.access import assigned_project_ids, sees_all_projects
 from app.services.notifications import notify
 from app.services.permissions import can, require
 from app.services.sop import resolve
@@ -115,6 +117,28 @@ async def lock_open_project(session: AsyncSession, project: Project) -> None:
     made at the same moment either finishes first (and is seen here) or waits for this write."""
     await session.refresh(project, with_for_update=True)
     project_open(project)
+
+
+async def _must_be_assigned(session: AsyncSession, user: User, project: Project) -> None:
+    """An engineer changes only a project they are assigned to NOW. Being able to see it is not enough: a handed-over
+    engineer sees it, view only."""
+    if await sees_all_projects(session, user):
+        return
+    if project.id not in await assigned_project_ids(session, user):
+        raise forbidden(
+            "This project is view only for you.",
+            reason="It is no longer assigned to you, so you can read it but not change it.",
+        )
+
+
+async def _engineer_write(session: AsyncSession, user: User, project: Project, action: str, message: str) -> None:
+    """The one check every non-Admin step action starts with: the role may do it (403), the user is assigned to this
+    project now (403), and the project, read again under its row lock, is in progress (409). The assignment is checked
+    again under the lock, so a handover made at the same moment is seen."""
+    await require(session, user, action, message)
+    await _must_be_assigned(session, user, project)
+    await lock_open_project(session, project)
+    await _must_be_assigned(session, user, project)
 
 
 # reads
@@ -229,6 +253,9 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                     start_date=s.start_date,
                     end_date=s.end_date,
                     progress=100 if s.state == COMPLETE else s.progress,
+                    completed_by_id=s.completed_by,
+                    completed_by_name=names.get(s.completed_by, "") if s.completed_by else None,
+                    completed_at=s.completed_at,
                     evidence=evidence.get(s.id, []),
                     comments=comments.get(s.id, []),
                 )
@@ -392,8 +419,7 @@ async def _note(session: AsyncSession, user: User, project: Project, step: Check
 
 async def complete(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
     """Marks a pending step done (it then awaits evidence), or finishes an awaiting step that has evidence."""
-    await require(session, user, "complete_step", "Your role cannot complete checklist steps.")
-    project_open(project)
+    await _engineer_write(session, user, project, "complete_step", "Your role cannot complete checklist steps.")
     steps, index = await _step(session, project, step_id, published_only=True)
     step = steps[index]
     _require_unlocked(steps, index)
@@ -414,8 +440,7 @@ async def complete(session: AsyncSession, user: User, project: Project, step_id:
 async def untick(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
     """Takes a step that awaits evidence back to pending, removing its evidence. A complete step cannot be taken back
     by an engineer."""
-    await require(session, user, "complete_step", "Your role cannot change checklist steps.")
-    project_open(project)
+    await _engineer_write(session, user, project, "complete_step", "Your role cannot change checklist steps.")
     steps, index = await _step(session, project, step_id, published_only=True)
     step = steps[index]
     if step.state == COMPLETE:
@@ -436,8 +461,7 @@ async def add_evidence(
     name: str,
     content_b64: str,
 ) -> None:
-    await require(session, user, "upload_evidence", "Your role cannot upload evidence.")
-    project_open(project)
+    await _engineer_write(session, user, project, "upload_evidence", "Your role cannot upload evidence.")
     steps, index = await _step(session, project, step_id, published_only=True)
     step = steps[index]
     _require_unlocked(steps, index)
@@ -495,8 +519,7 @@ def _too_large(settings: Settings) -> AppError:
 async def remove_evidence(
     session: AsyncSession, user: User, project: Project, step_id: uuid.UUID, evidence_id: uuid.UUID
 ) -> None:
-    await require(session, user, "upload_evidence", "Your role cannot remove evidence.")
-    project_open(project)
+    await _engineer_write(session, user, project, "upload_evidence", "Your role cannot remove evidence.")
     steps, index = await _step(session, project, step_id, published_only=True)
     step = steps[index]
     row = (
@@ -516,8 +539,7 @@ async def remove_evidence(
 
 
 async def add_comment(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID, body: str) -> None:
-    await require(session, user, "comment_step", "Your role cannot comment on checklist steps.")
-    project_open(project)
+    await _engineer_write(session, user, project, "comment_step", "Your role cannot comment on checklist steps.")
     steps, index = await _step(session, project, step_id, published_only=True)
     _require_unlocked(steps, index)
     body = body.strip()
