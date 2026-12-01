@@ -64,7 +64,11 @@ export default function MyWorkPage() {
                 </span>
                 <span className="work-row-meta">
                   <span>{progressText(p)}</span>
-                  <small>{p.handedOver ? `Handed over ${formatTimestamp(p.handedOverAt)}, view only` : `Assigned ${formatTimestamp(p.assignedAt)}`}</small>
+                  <small>
+                    {p.handedOver
+                      ? `Handed over ${formatTimestamp(p.handedOverAt)}, view only`
+                      : `Assigned ${formatTimestamp(p.assignedAt)}`}
+                  </small>
                 </span>
                 <CaretRightIcon className="work-row-go" size={16} aria-hidden="true" />
               </Link>
