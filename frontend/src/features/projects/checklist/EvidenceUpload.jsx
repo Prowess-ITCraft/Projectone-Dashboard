@@ -55,7 +55,8 @@ export function EvidenceUpload({ step, limits, busy, onAdd }) {
         onChange={pick}
       />
       <small>
-        {step.evidence.length} of {limits.maxFiles} files. {limits.acceptedText}, up to {megabytes(limits.maxBytes)} each.
+        {step.evidence.length} of {limits.maxFiles} files. {limits.acceptedText}, up to {megabytes(limits.maxBytes)} each. HEIC photos are
+        saved as JPG.
       </small>
     </div>
   );

@@ -114,7 +114,7 @@ describe('the engineer checklist', () => {
     const first = await itemOf('Rack the server');
     expect(within(first).getByRole('button', { name: 'Complete' })).toBeDisabled();
     expect(first).toHaveTextContent('Add at least one evidence file to complete this step.');
-    expect(first).toHaveTextContent('0 of 5 files. JPG, PNG, HEIC or PDF, up to 10 MB each.');
+    expect(first).toHaveTextContent('0 of 5 files. JPG, PNG, HEIC or PDF, up to 10 MB each. HEIC photos are saved as JPG.');
 
     fireEvent.change(within(first).getByTestId('evidence-device'), { target: { files: [png(), png('two.png')] } });
     expect(await screen.findByRole('button', { name: 'View two.png' })).toBeInTheDocument();

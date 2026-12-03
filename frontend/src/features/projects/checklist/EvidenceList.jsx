@@ -4,7 +4,8 @@ import { useApi } from '@/data/api';
 import { useAction } from '@/lib/useAction';
 import { formatTimestamp } from '../labels';
 
-/* The types the server's inline view route accepts; a browser cannot show HEIC */
+/* The types the server's inline view route accepts; a browser cannot show HEIC. New HEIC uploads are
+   stored as JPEG; this is about files stored before that. */
 const VIEWABLE = new Set(['image/jpeg', 'image/png', 'application/pdf']);
 
 function Viewer({ projectId, item, canDownload, onClose }) {
