@@ -72,7 +72,7 @@ Tests need no Docker: without `TEST_DATABASE_URL` they start an embedded Postgre
 | `POST .../checklist/steps/{id}/skip` | assigned engineer | Skip an optional, not started step with a reason (10+ characters); it counts as done |
 | `GET .../checklist/evidence/{id}/view` | Admin, or an assigned or handed-over engineer (engineers: published checklists only) | Open evidence in the page (images, PDF) |
 | `GET .../checklist/evidence/{id}/content` | Admin | Download evidence (the only way to get a file stored as HEIC before uploads were converted to JPG) |
-| `POST /projects/{id}/lookups/domain/preview` | Admin (`manage_lookup`) | Read the filled .xlsx lookup sheet; saves nothing |
+| `POST /projects/{id}/lookups/domain/preview` | Admin (`manage_lookup`) | Read the filled lookup sheet (.xlsx or .csv); saves nothing |
 | `POST /projects/{id}/lookups/domain` | Admin, project in progress | Save the sheet as the next version and alert the assigned engineers |
 | `GET /projects/{id}/lookups/domain` | Admin, assigned or handed-over engineer | The current table and its views, or none |
 | `GET, POST /projects/{id}/checklists` | Admin or assigned engineer; POST Admin | The project's checklists; POST drafts one for a module from the published SOP |

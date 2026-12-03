@@ -131,18 +131,18 @@ export function LookupTableCard({ project }) {
             </Notice>
           )}
           {data && !lookup && !pending && (
-            <p className="note">No lookup table yet. Upload the filled Excel sheet (.xlsx, up to 5 MB) as it is.</p>
+            <p className="note">No lookup table yet. Upload the filled sheet as it is: Excel (.xlsx) or CSV (.csv), up to 5 MB.</p>
           )}
           {data && mayUpload && !pending && (
             <div className="action-row">
               <button type="button" className="btn ghost sm" disabled={Boolean(why) || state.busy} onClick={() => input.current?.click()}>
                 <UploadSimpleIcon size={15} aria-hidden="true" />
-                {state.busy ? 'Reading the file' : lookup ? 'Replace' : 'Upload (.xlsx)'}
+                {state.busy ? 'Reading the file' : lookup ? 'Replace' : 'Upload (.xlsx or .csv)'}
               </button>
               <input
                 ref={input}
                 type="file"
-                accept=".xlsx"
+                accept=".xlsx,.csv"
                 className="sr-only"
                 tabIndex={-1}
                 aria-label="Choose the lookup sheet"

@@ -61,16 +61,28 @@ describe("the Admin's lookup table card", () => {
   it('refuses a wrong file before sending it, and shows the message of the server', async () => {
     const { api } = await adminCard();
     await pick(sheet('domain.xls'));
-    expect(await screen.findByText(/Only an \.xlsx file is accepted/)).toBeInTheDocument();
+    expect(await screen.findByText(/Only \.xlsx and \.csv files are accepted/)).toBeInTheDocument();
     expect(called(api, 'previewLookup')).toHaveLength(0);
     api.server.failNext = { message: 'Could not find the header row (User Name, Department)', status: 400 };
     await pick(sheet());
     expect(await screen.findByText('Could not find the header row (User Name, Department)')).toBeInTheDocument();
   });
 
+  it('takes a CSV: it says so, previews it and saves it', async () => {
+    const { api } = await adminCard();
+    expect(await screen.findByText(/Excel \(\.xlsx\) or CSV \(\.csv\)/)).toBeInTheDocument();
+    expect(screen.getByLabelText('Choose the lookup sheet')).toHaveAttribute('accept', '.xlsx,.csv');
+    await pick(sheet('domain.CSV'));
+    const preview = await screen.findByRole('region', { name: 'Preview of the lookup table' });
+    expect(preview).toHaveTextContent('2 users, 1 department, 1 location section.');
+    fireEvent.click(within(preview).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(/Version 1, uploaded by Asha/)).toBeInTheDocument();
+    expect(called(api, 'saveLookup')[0].at(-1)).toBe('domain.CSV');
+  });
+
   it('is disabled with the reason when the project is not in progress', async () => {
     await adminCard('on_hold');
-    expect(await screen.findByRole('button', { name: 'Upload (.xlsx)' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: 'Upload (.xlsx or .csv)' })).toBeDisabled();
     expect(screen.getByText(/on hold/i)).toBeInTheDocument();
   });
 });
@@ -125,7 +137,7 @@ describe('the lookup beside the checklist steps', () => {
     expect(within(rights).getByRole('cell', { name: 'rights row' })).toBeInTheDocument();
     expect(within(rights).queryByRole('textbox')).not.toBeInTheDocument();
     expect(within(rights).queryByRole('button')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Upload \(\.xlsx\)|Replace/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Upload \(|Replace/ })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole('button', { name: 'View full sheet' })[0]);
     expect(within(screen.getByRole('dialog')).getByRole('cell', { name: 'full row' })).toBeInTheDocument();

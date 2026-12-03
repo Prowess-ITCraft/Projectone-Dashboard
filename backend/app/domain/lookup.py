@@ -1,11 +1,12 @@
-"""The customer's lookup sheet ("domain"): reading the filled .xlsx as it is, and the views of it that steps show.
+"""The customer's lookup sheet ("domain"): reading the filled .xlsx or .csv, and the views of it that steps show.
 
 Pure functions, no database. The header row is found by its labels, so the sheet may start anywhere. Values are kept
 as written: only spaces are tidied and Yes/No is shown in one style (the original text is kept in `raw`). Nothing is
 spell-corrected, and a doubtful value is a warning, never a refusal. Formulas are never evaluated: the value saved in
-the file is read. Nothing here logs, because the content is customer data.
+the file is read. Both kinds of file give the same result. Nothing here logs, because the content is customer data.
 """
 
+import csv
 import io
 import re
 import zipfile
@@ -69,7 +70,12 @@ def _key(text: str) -> str:
 _HEADERS = {_key(label): field for field, label in FIELDS}
 
 
-def _check_file(name: str, content: bytes) -> None:
+_MACROS = "Files with macros are not accepted. Save the sheet as .xlsx or .csv."
+_NOT_TEXT = "This file is not readable text. Save the sheet as CSV (UTF-8) and upload it again."
+
+
+def _check_file(name: str, content: bytes) -> str:
+    """ "xlsx" or "csv", decided by the extension and the content together; anything else is refused."""
     lower = name.strip().lower()
     if lower.endswith(".xls") or content[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1":
         raise LookupFileError(
@@ -77,11 +83,18 @@ def _check_file(name: str, content: bytes) -> None:
             "Old .xls and password-protected files are not accepted. Save the sheet as .xlsx without a password.",
         )
     if lower.endswith((".xlsm", ".xltm", ".xlam", ".xlsb")):
-        raise LookupFileError("macros_not_allowed", "Files with macros are not accepted. Save the sheet as .xlsx.")
-    if not lower.endswith(".xlsx"):
-        raise LookupFileError("unsupported_file", "Only an .xlsx file is accepted.")
+        raise LookupFileError("macros_not_allowed", _MACROS)
+    kind = next((k for k in ("xlsx", "csv") if lower.endswith(f".{k}")), None)
+    if kind is None:
+        raise LookupFileError("unsupported_file", "Only .xlsx and .csv files are accepted.")
     if len(content) > MAX_BYTES:
         raise LookupFileError("file_too_large", "This file is larger than 5 MB.", status=413)
+    if kind == "csv":
+        if content[:2] == b"PK":
+            raise LookupFileError(
+                "unsupported_file", "This is an Excel or zip file named .csv. Save the sheet as CSV and upload that."
+            )
+        return kind
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             parts = archive.infolist()
@@ -93,11 +106,23 @@ def _check_file(name: str, content: bytes) -> None:
             if any(n.lower().endswith("vbaproject.bin") for n in names) or b"macroEnabled" in archive.read(
                 "[Content_Types].xml"
             ):
-                raise LookupFileError(
-                    "macros_not_allowed", "Files with macros are not accepted. Save the sheet as .xlsx."
-                )
+                raise LookupFileError("macros_not_allowed", _MACROS)
     except zipfile.BadZipFile as exc:
         raise LookupFileError("unsupported_file", "This is not an .xlsx file.") from exc
+    return kind
+
+
+def _decode(content: bytes) -> str:
+    """UTF-8 with or without a byte order mark, else cp1252 (what Excel on Windows writes)."""
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            text = content.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+        if any(c < " " and c not in "\t\r\n" for c in text):  # null and other bytes that no sheet has
+            break
+        return text
+    raise LookupFileError("invalid_file", _NOT_TEXT)
 
 
 def _header_of(cells: list[str]) -> dict[str, int] | None:
@@ -176,9 +201,26 @@ def _read_sheet(rows: Iterable[tuple[object, ...]]) -> dict[str, Any] | None:
     }
 
 
-def parse(name: str, content: bytes) -> dict[str, Any]:
-    """The table of an uploaded sheet. Raises LookupFileError with a message the Admin can act on."""
-    _check_file(name, content)
+def _parse_csv(content: bytes) -> dict[str, Any] | None:
+    """The delimiter is the one under which a header row appears: comma, semicolon or tab. Cells are only ever text,
+    whatever they start with."""
+    text = _decode(content)
+    broken = False
+    for delimiter in (",", ";", "\t"):
+        reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
+        try:
+            table = _read_sheet(tuple(row[:_MAX_COLUMNS]) for row in reader)
+        except csv.Error:  # a cell too long to be one, as with an unclosed quote
+            broken = True
+            continue
+        if table is not None:
+            return table
+    if broken:
+        raise LookupFileError("invalid_file", "The file could not be read. It may be damaged.")
+    return None
+
+
+def _parse_xlsx(content: bytes) -> dict[str, Any] | None:
     try:
         book = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
         try:
@@ -193,7 +235,16 @@ def parse(name: str, content: bytes) -> dict[str, Any]:
         raise
     except Exception:  # a damaged file fails in many ways; the cause can quote content, so it is dropped
         raise LookupFileError("invalid_file", "The file could not be read. It may be damaged.") from None
-    raise LookupFileError("header_not_found", "Could not find the header row (User Name, Department)", status=400)
+    return None
+
+
+def parse(name: str, content: bytes) -> tuple[str, dict[str, Any]]:
+    """The kind of file ("xlsx" or "csv") and its table. Raises LookupFileError with a message the Admin can act on."""
+    kind = _check_file(name, content)
+    table = _parse_csv(content) if kind == "csv" else _parse_xlsx(content)
+    if table is None:
+        raise LookupFileError("header_not_found", "Could not find the header row (User Name, Department)", status=400)
+    return kind, table
 
 
 def departments_of(table: dict[str, Any]) -> list[str]:

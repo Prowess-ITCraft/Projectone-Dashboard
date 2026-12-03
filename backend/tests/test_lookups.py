@@ -29,6 +29,8 @@ VIEWS_BY_TITLE = {
     "User mapping: file and folder permissions": "rights",
     "Group policies creation: fine-tune user policies": "policies",
 }
+CSV_SAMPLE = (Path(__file__).parent / "data" / "domain_lookup_sample.csv").read_bytes()
+CSV_BODY = {"name": "Domain sheet.csv", "content": base64.b64encode(CSV_SAMPLE).decode()}
 PNG = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"0" * 64).decode()
 
 
@@ -202,6 +204,24 @@ async def test_a_new_upload_is_a_new_version_and_the_old_one_is_kept(office: Off
     assert all(content == SAMPLE for content in stored)  # the original, as uploaded
 
 
+async def test_a_csv_upload_gives_the_same_table_and_either_type_makes_the_next_version(office: Office) -> None:
+    assert (await office.admin.post(office.url("/preview"), json=CSV_BODY)).status_code == 200
+    assert (await office.upload()).status_code == 201
+    from_excel = (await office.eng["first"].get(office.url())).json()["lookup"]
+    assert (await office.upload(CSV_BODY)).json()["version"] == 2
+    from_csv = (await office.eng["first"].get(office.url())).json()["lookup"]
+    assert (from_csv["version"], from_csv["file_name"]) == (2, "Domain sheet.csv")
+    for key in ("views", "counts", "customer_name", "location"):
+        assert from_csv[key] == from_excel[key]
+    assert (await office.upload()).json()["version"] == 3
+    async with office.database.sessions() as session:
+        files = (await session.execute(select(StoredFile.media_type, StoredFile.content))).all()
+        entries = (await session.execute(select(AuditLog).where(AuditLog.action == "lookup_uploaded"))).scalars()
+        kinds = sorted((e.details or {})["fileType"] for e in entries)
+    assert ("text/csv", CSV_SAMPLE) in [tuple(f) for f in files]
+    assert kinds == ["csv", "xlsx", "xlsx"]
+
+
 async def test_the_audit_entry_and_the_logs_hold_nothing_from_the_table(
     office: Office, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -211,6 +231,7 @@ async def test_the_audit_entry_and_the_logs_hold_nothing_from_the_table(
         entry = (await session.execute(select(AuditLog).where(AuditLog.action == "lookup_uploaded"))).scalar_one()
     assert entry.details is not None and entry.details["version"] == 1
     assert entry.details["fileName"] == "Domain sheet.xlsx" and entry.details["counts"]["users"] == 47
+    assert entry.details["fileType"] == "xlsx"
     assert entry.details["actor"]["name"] == "Boss"
     written = json.dumps([entry.details, entry.before, entry.after, entry.subject_label, entry.reason])
     for secret in ("User1", "Accounts", "Disscuss", "XXXXX"):

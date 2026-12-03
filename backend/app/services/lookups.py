@@ -26,7 +26,10 @@ from app.services.notifications import notify
 from app.services.permissions import can, require
 
 DOMAIN = "domain"
-XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+MEDIA_TYPES = {
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "csv": "text/csv",
+}
 
 
 async def _need_admin(session: AsyncSession, user: User) -> None:
@@ -37,7 +40,7 @@ def _clean_name(name: str) -> str:
     return "".join(c for c in name if c.isprintable() and c not in "/\\").strip()[:200] or "lookup"
 
 
-async def _read(name: str, content_b64: str) -> tuple[bytes, dict[str, Any]]:
+async def _read(name: str, content_b64: str) -> tuple[bytes, str, dict[str, Any]]:
     # the encoded text is about a third larger than the file; refuse an oversized one before decoding it
     if len(content_b64) > sheets.MAX_BYTES * 4 // 3 + 8:
         raise AppError("file_too_large", "This file is larger than 5 MB.", status=413)
@@ -47,7 +50,8 @@ async def _read(name: str, content_b64: str) -> tuple[bytes, dict[str, Any]]:
         raise AppError("invalid_file", "The file could not be read.", status=400) from exc
     try:
         # reading a large sheet takes a while, so not on the event loop
-        return content, await asyncio.to_thread(sheets.parse, name, content)
+        kind, table = await asyncio.to_thread(sheets.parse, name, content)
+        return content, kind, table
     except sheets.LookupFileError as exc:
         raise AppError(exc.code, exc.message, status=exc.status) from None
 
@@ -65,7 +69,7 @@ def _table_out(table: dict[str, Any], warnings: list[dict[str, str]]) -> dict[st
 async def preview(session: AsyncSession, user: User, name: str, content_b64: str) -> LookupTableOut:
     """What saving this file would give. Nothing is stored."""
     await _need_admin(session, user)
-    _, table = await _read(name, content_b64)
+    _, _, table = await _read(name, content_b64)
     return LookupTableOut.model_validate(_table_out(table, sheets.warnings(table)))
 
 
@@ -103,7 +107,7 @@ async def current(session: AsyncSession, user: User, project: Project) -> Lookup
 async def save(session: AsyncSession, user: User, project: Project, name: str, content_b64: str) -> LookupOut:
     """Reads the uploaded file again (a preview is never trusted) and stores it as the next version."""
     await _need_admin(session, user)
-    content, table = await _read(name, content_b64)
+    content, kind, table = await _read(name, content_b64)
     # the project row lock also means two uploads cannot take the same version number
     await lock_open_project(session, project)
     before = await _latest(session, project.id)
@@ -113,7 +117,7 @@ async def save(session: AsyncSession, user: User, project: Project, name: str, c
         id=uuid.uuid4(),
         project_id=project.id,
         name=name,
-        media_type=XLSX,
+        media_type=MEDIA_TYPES[kind],
         size=len(content),
         sha256=hashlib.sha256(content).hexdigest(),
         content=content,
@@ -145,6 +149,7 @@ async def save(session: AsyncSession, user: User, project: Project, name: str, c
             "projectId": str(project.id),
             "actor": audit.actor_details(user),
             "fileName": name,
+            "fileType": kind,
             "version": version,
             "counts": {**sheets.counts(table), "warnings": len(warnings)},
         },
