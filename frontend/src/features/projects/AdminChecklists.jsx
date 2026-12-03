@@ -42,10 +42,6 @@ export default function AdminChecklists({ snapshot }) {
     },
     [project.id],
   );
-  // only the "optional" tag depends on this, so a failure leaves the tag out and nothing else
-  const versions = [...new Set((data?.steps ?? []).map((s) => s.sopVersionId).filter(Boolean))].sort();
-  const optional = useApiQuery((api) => (versions.length ? api.getOptionalSopStepIds(versions) : Promise.resolve([])), [versions.join()]);
-
   useAutoRefresh(reload);
   const lookup = useStepLookup(project.id, data?.steps);
 
@@ -53,7 +49,6 @@ export default function AdminChecklists({ snapshot }) {
   if (!data) return <ErrorState title="The checklists could not be loaded" message={error?.message} onRetry={reload} />;
 
   const why = lockedByStatus(project);
-  const optionalIds = new Set(optional.data ?? []);
   const blocks = blocksOf(modules, lines, data.checklists);
 
   return (
@@ -69,7 +64,6 @@ export default function AdminChecklists({ snapshot }) {
             module={module}
             checklist={checklist}
             steps={checklist ? data.steps.filter((s) => s.checklistId === checklist.id) : []}
-            optional={optionalIds}
             why={why}
             lookup={lookup}
           />

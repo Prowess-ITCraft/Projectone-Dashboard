@@ -4,6 +4,7 @@ import { useApi } from '@/data/api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CHECKLIST_PHASES, progressOf } from './constants';
 import { EngineerStep } from './EngineerStep';
+import { SkipDialog } from './SkipDialog';
 import { useWrite } from './useWrite';
 
 const untouched = (s) => s.state === 'pending' && !s.progress && !s.evidence.length && !s.comments.length;
@@ -27,6 +28,7 @@ export function EngineerBlock({ projectId, name, steps, limits, actorId, allowed
   const [write, state] = useWrite();
   const [confirm, setConfirm] = useState(null); // { kind: 'delete' | 'undo', step }
   const [dragged, setDragged] = useState(null);
+  const [skipping, setSkipping] = useState(null); // the step being skipped
   const { total, done, pct } = progressOf(steps);
   const current = steps.find((s) => s.state !== 'complete');
   const may = Object.fromEntries(Object.entries(allowed).map(([action, yes]) => [action, yes && !viewOnly]));
@@ -81,11 +83,16 @@ export function EngineerBlock({ projectId, name, steps, limits, actorId, allowed
 
   const actionsFor = (step) => ({
     // the server takes evidence only for a step marked done, so the first upload marks it
-    addEvidence: (files) =>
+    addEvidence: (files, slot) =>
       write(async () => {
         if (step.state === 'pending') await api.completeStep(projectId, step.id);
-        for (const file of files) await api.addEvidence(projectId, step.id, file);
+        for (const file of files) await api.addEvidence(projectId, step.id, file, slot);
       }),
+    saveName: async (name) => (await write(() => api.saveServerName(projectId, step.id, name))) === 'ok',
+    skip: () => {
+      state.clear();
+      setSkipping(step);
+    },
     removeEvidence: (item) => write(() => api.removeEvidence(projectId, step.id, item.id)),
     addComment: async (body) => (await write(() => api.addStepComment(projectId, step.id, body))) === 'ok',
     complete: () =>
@@ -97,6 +104,10 @@ export function EngineerBlock({ projectId, name, steps, limits, actorId, allowed
     undo: () => ask('undo', step),
   });
 
+  const skip = async (reason) => {
+    // a refusal (403, 409) closes the form and shows in the block; anything else keeps it open to try again
+    if ((await write(() => api.skipStep(projectId, skipping.id, reason))) !== 'failed') setSkipping(null);
+  };
   const answer = async () => {
     const { kind, step } = confirm;
     await write(() => (kind === 'delete' ? api.deleteStep(projectId, step.id) : api.untickStep(projectId, step.id)));
@@ -108,7 +119,7 @@ export function EngineerBlock({ projectId, name, steps, limits, actorId, allowed
       <Card title={name} hint={<span className="num">{`${done} of ${total} steps done`}</span>}>
         <div className="stack">
           <progress className="ck-bar" max={100} value={pct} aria-label={`Progress of ${name}`} />
-          {state.error && (
+          {state.error && !skipping && (
             <Notice
               tone="error"
               actions={
@@ -155,6 +166,9 @@ export function EngineerBlock({ projectId, name, steps, limits, actorId, allowed
           })}
         </div>
       </Card>
+      {skipping && !viewOnly && (
+        <SkipDialog step={skipping} busy={state.busy} error={state.error} onSkip={skip} onClose={() => setSkipping(null)} />
+      )}
       {confirm && !viewOnly && (
         <ConfirmDialog
           open

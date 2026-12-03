@@ -19,6 +19,7 @@ async function setup({ status = 'in_progress' } = {}) {
     sopStepId: 'sop-1',
     sopVersionId: 'v1',
     evidenceHint: 'Photo of the rack',
+    settings: { optional: true },
   });
   api.addStep(project.id, {
     checklistId: draft.id,
@@ -41,7 +42,6 @@ async function setup({ status = 'in_progress' } = {}) {
     comments: [{ id: 'c1', body: 'Used RAID 5', authorName: 'Ravi', createdAt: 0 }],
   });
   api.addStep(project.id, { checklistId: live.id, title: 'Create shares' });
-  api.server.optional = ['sop-1'];
   const snapshot = { project: { ...project, status }, modules: MODULES, lines: [] };
   return { api, project, draft, live, snapshot };
 }

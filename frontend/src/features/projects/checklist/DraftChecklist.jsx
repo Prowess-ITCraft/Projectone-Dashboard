@@ -23,7 +23,7 @@ function movedOrder(steps, id, targetId) {
   A draft checklist: the Admin adds, edits, deletes and reorders steps (by dragging, or with the Move up and Move down
   buttons), then publishes or discards it. `why` is set when the project is not in progress.
 */
-export function DraftChecklist({ projectId, name, checklist, steps, optional, why, write, state, lookup }) {
+export function DraftChecklist({ projectId, name, checklist, steps, why, write, state, lookup }) {
   const api = useApi();
   const [editing, setEditing] = useState(null); // 'new' or a step
   const [confirm, setConfirm] = useState(null); // { kind: 'publish' | 'discard' | 'delete', step }
@@ -102,7 +102,7 @@ export function DraftChecklist({ projectId, name, checklist, steps, optional, wh
                     }}
                   >
                     <span className="ck-num num">{i + 1}</span>
-                    <StepInfo step={step} optional={optional.has(step.sopStepId)} />
+                    <StepInfo step={step} />
                     <div className="ck-actions">
                       <button
                         type="button"

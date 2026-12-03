@@ -15,7 +15,6 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
     lines,
     sops,
     checklists: {},
-    optional: [],
     passwords: { ...passwords },
     me,
     handedOver: new Set(),
@@ -243,6 +242,10 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
       if (checklistOf(projectId).steps.find((x) => x.id === stepId).locked) fail('This step is locked.', 'step_locked', 409);
       if (step.state === 'pending') step.state = 'awaiting_evidence';
       else if (step.state === 'awaiting_evidence') {
+        if (step.settings?.asksServerName && !step.serverName)
+          fail('Save the server name before completing this step.', 'server_name_required', 409);
+        if ((step.settings?.evidenceSlots ?? []).some((slot) => !step.evidence.some((e) => e.slot === slot.key)))
+          fail('Add a file for every evidence field.', 'evidence_required', 409);
         if (step.evidenceRequired !== false && !step.evidence.length)
           fail('Upload at least one evidence file to complete this step.', 'evidence_required', 409);
         step.state = 'complete';
@@ -258,8 +261,24 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
       step.evidence = [];
       return changed(null);
     },
-    async addEvidence(projectId, stepId, file) {
-      record('addEvidence', projectId, stepId, file.name);
+    async saveServerName(projectId, stepId, name) {
+      record('saveServerName', projectId, stepId, name);
+      find(projectId, stepId).serverName = name;
+      return changed(null);
+    },
+    async skipStep(projectId, stepId, reason) {
+      record('skipStep', projectId, stepId, reason);
+      Object.assign(find(projectId, stepId), {
+        state: 'complete',
+        progress: 100,
+        skipReason: reason,
+        skippedAt: Date.now(),
+        skippedByName: state.me?.name ?? '',
+      });
+      return changed(null);
+    },
+    async addEvidence(projectId, stepId, file, slot) {
+      record('addEvidence', projectId, stepId, file.name, slot);
       const step = find(projectId, stepId);
       step.evidence.push({
         id: id('ev'),
@@ -269,6 +288,7 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
         uploadedByName: state.me?.name ?? '',
         uploadedAt: Date.now(),
         canRemove: true,
+        slot: slot ?? null,
       });
       return changed(null);
     },
@@ -316,7 +336,6 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
       api.changed();
     },
     listChecklists: async (projectId) => (state.checklists[projectId] ?? []).map((c) => ({ ...c })),
-    getOptionalSopStepIds: async () => state.optional,
     addChecklist(projectId, checklist) {
       const made = { id: id('cl'), moduleRef: null, moduleType: null, workType: 'new', status: 'draft', ...checklist };
       (state.checklists[projectId] ??= []).push(made);

@@ -47,6 +47,7 @@ const toEvidence = (e) => ({
   uploadedByName: e.uploaded_by_name,
   uploadedAt: Date.parse(e.uploaded_at),
   canRemove: e.can_remove,
+  slot: e.slot ?? null,
 });
 const toComment = (c) => ({ id: c.id, body: c.body, authorName: c.author_name, createdAt: Date.parse(c.created_at) });
 const toStep = (s) => ({
@@ -69,6 +70,20 @@ const toStep = (s) => ({
   sopVersionId: s.sop_version_id ?? null,
   sopStepId: s.sop_step_id ?? null,
   lookup: s.lookup ?? null,
+  settings: s.settings
+    ? {
+        optional: s.settings.optional,
+        canSkip: s.settings.can_skip,
+        asksServerName: s.settings.asks_server_name,
+        serverNameSuggestion: s.settings.server_name_suggestion,
+        evidenceSlots: s.settings.evidence_slots,
+        subPoints: s.settings.sub_points,
+      }
+    : null,
+  serverName: s.server_name ?? null,
+  skippedByName: s.skipped_by_name ?? null,
+  skippedAt: s.skipped_at ? Date.parse(s.skipped_at) : null,
+  skipReason: s.skip_reason ?? null,
   addedByName: s.added_by_name ?? null,
   addedAt: s.added_at ? Date.parse(s.added_at) : null,
   addReason: s.add_reason ?? null,
@@ -137,28 +152,6 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
     return result;
   };
 
-  /* The SOP steps marked optional, among the given SOP versions. The flag lives only on the SOP step, so the Admin's SOP
-     routes are read: each set's versions, then the steps of the wanted ones. A published version never changes. */
-  const optionalByVersion = new Map();
-  async function getOptionalSopStepIds(versionIds) {
-    const missing = new Set(versionIds.filter((v) => !optionalByVersion.has(v)));
-    if (missing.size) {
-      for (const set of await client.get('/sop-sets')) {
-        for (const version of await client.get(`/sop-sets/${set.id}/versions`)) {
-          if (!missing.has(version.id)) continue;
-          const steps = await client.get(`/sop-sets/${set.id}/versions/${version.id}/steps`);
-          optionalByVersion.set(
-            version.id,
-            steps.filter((s) => s.params?.optional === true).map((s) => s.id),
-          );
-          missing.delete(version.id);
-        }
-        if (!missing.size) break;
-      }
-    }
-    return versionIds.flatMap((v) => optionalByVersion.get(v) ?? []);
-  }
-
   const checklistsPath = (projectId) => `/projects/${projectId}/checklists`;
   const stepPath = (projectId, stepId) => `/projects/${projectId}/checklist/steps/${stepId}`;
   const lookupPath = (projectId) => `/projects/${projectId}/lookups/domain`;
@@ -199,7 +192,6 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
     reassignProject: (projectId, fromId, toId) => changed(client.post(`/projects/${projectId}/reassign`, { from: fromId, to: toId })),
     getEvidenceViewBlob: async (projectId, evidenceId) =>
       (await client.raw(`/projects/${projectId}/checklist/evidence/${evidenceId}/view`)).blob(),
-    getOptionalSopStepIds,
 
     /* The customer lookup sheet of a project. A preview stores nothing. */
     getLookup: async (projectId) => toLookup((await client.get(lookupPath(projectId))).lookup),
@@ -287,10 +279,16 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
     getChecklist: async (projectId) => toChecklist(await client.get(`/projects/${projectId}/checklist`)),
     completeStep: (projectId, stepId) => changed(client.post(`/projects/${projectId}/checklist/steps/${stepId}/complete`)),
     untickStep: (projectId, stepId) => changed(client.post(`/projects/${projectId}/checklist/steps/${stepId}/untick`)),
-    addEvidence: async (projectId, stepId, file) =>
+    addEvidence: async (projectId, stepId, file, slot) =>
       changed(
-        client.post(`/projects/${projectId}/checklist/steps/${stepId}/evidence`, { name: file.name, content: await fileToBase64(file) }),
+        client.post(`/projects/${projectId}/checklist/steps/${stepId}/evidence`, {
+          name: file.name,
+          content: await fileToBase64(file),
+          slot,
+        }),
       ),
+    saveServerName: (projectId, stepId, name) => changed(client.put(`${stepPath(projectId, stepId)}/server-name`, { name })),
+    skipStep: (projectId, stepId, reason) => changed(client.post(`${stepPath(projectId, stepId)}/skip`, { reason })),
     removeEvidence: (projectId, stepId, evidenceId) =>
       changed(client.delete(`/projects/${projectId}/checklist/steps/${stepId}/evidence/${evidenceId}`)),
     addStepComment: (projectId, stepId, body) =>
