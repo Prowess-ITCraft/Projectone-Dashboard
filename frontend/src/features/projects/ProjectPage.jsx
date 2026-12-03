@@ -11,6 +11,7 @@ import AdminChecklists from './AdminChecklists';
 import { useEngineers } from './useEngineers';
 import { formatDate } from './labels';
 import OverviewTab from './OverviewTab';
+import { ReassignEngineer } from './ReassignEngineer';
 import DocumentsTab from './DocumentsTab';
 import LinesTab from './LinesTab';
 import EngineerProjectPage from './EngineerProjectPage';
@@ -66,6 +67,7 @@ function AdminProjectPage() {
           assigned={team.byProject.get(project.id) ?? []}
           engineers={team.engineers}
         />
+        <ReassignEngineer project={project} assigned={team.byProject.get(project.id) ?? []} engineers={team.engineers} />
       </div>
       <TabNav items={tabs} label="Project sections" />
 
