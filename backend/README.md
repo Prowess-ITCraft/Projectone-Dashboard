@@ -70,6 +70,9 @@ Tests need no Docker: without `TEST_DATABASE_URL` they start an embedded Postgre
 | `GET /projects/{id}/checklist` | Admin or assigned engineer | The steps of every checklist the caller may see (an engineer: published only), each with its checklist, module and status |
 | `GET .../checklist/evidence/{id}/view` | Admin, or an assigned or handed-over engineer (engineers: published checklists only) | Open evidence in the page (images, PDF) |
 | `GET .../checklist/evidence/{id}/content` | Admin | Download evidence (the only way to get a file stored as HEIC before uploads were converted to JPG) |
+| `POST /projects/{id}/lookups/domain/preview` | Admin (`manage_lookup`) | Read the filled .xlsx lookup sheet; saves nothing |
+| `POST /projects/{id}/lookups/domain` | Admin, project in progress | Save the sheet as the next version and alert the assigned engineers |
+| `GET /projects/{id}/lookups/domain` | Admin, assigned or handed-over engineer | The current table and its views, or none |
 | `GET, POST /projects/{id}/checklists` | Admin or assigned engineer; POST Admin | The project's checklists; POST drafts one for a module from the published SOP |
 | `POST .../checklists/{id}/publish`, `DELETE .../checklists/{id}`, `POST .../checklists/{id}/steps`, `PUT .../checklists/{id}/order` | Admin | Publish a draft (alerts the assigned engineers), discard a draft, add a step, reorder (ADR 0008) |
 | `/store/...`          | signed in, by permission and assignment | The record store the frontend data layer saves through |
@@ -98,3 +101,8 @@ tests/           pytest, one database copy per test
 ```
 
 Rules for contributors are in `docs/RULES.md`; short facts in `docs/MEMORY.md`; what is next in `docs/TASKS.md`.
+
+## Lookup sheet
+
+The customer's filled "domain" sheet is uploaded per project and never creates or changes a checklist step. A step shows a view of it when the step of the same title in the newest published version of its SOP set has `params.lookup`; this is read each time the checklist is read. Run `scripts/seed_sop.py` after `alembic upgrade head` to add version 2 of the server set, which carries those params. The script adds a version only when the file's version is higher than the newest stored one.
+

@@ -324,3 +324,44 @@ async def publish(session: AsyncSession, user: User, version_id: uuid.UUID) -> S
     await session.flush()
     await _note(session, user, "sop_published", sop_set, sop_set.name, {"version": version.version})
     return version
+
+
+def _title_key(title: str) -> str:
+    return title.strip().casefold()
+
+
+async def step_lookups(
+    session: AsyncSession, version_ids: set[uuid.UUID]
+) -> dict[tuple[uuid.UUID, str], dict[str, str]]:
+    """The lookup view of checklist steps, read from the NEWEST published version of each step's SOP set, whatever
+    version the checklist was copied from. Keyed by (the copied version, the step title trimmed and lower case); use
+    `lookup_of`. One query for the steps of each set."""
+    if not version_ids:
+        return {}
+    rows = await session.execute(select(SopVersion.id, SopVersion.sop_set_id).where(SopVersion.id.in_(version_ids)))
+    set_of = {version_id: set_id for version_id, set_id in rows.all()}
+    by_set: dict[uuid.UUID, dict[str, dict[str, str]]] = {}
+    for set_id in set(set_of.values()):
+        newest = (
+            select(SopVersion.id)
+            .where(SopVersion.sop_set_id == set_id, SopVersion.status == PUBLISHED)
+            .order_by(SopVersion.version.desc())
+            .limit(1)
+            .scalar_subquery()
+        )
+        steps = await session.execute(select(SopStep.title, SopStep.params).where(SopStep.version_id == newest))
+        found: dict[str, dict[str, str]] = {}
+        for title, params in steps.all():
+            lookup = params.get("lookup")
+            if isinstance(lookup, dict) and lookup.get("table") and lookup.get("view"):
+                found[_title_key(title)] = {"table": str(lookup["table"]), "view": str(lookup["view"])}
+        by_set[set_id] = found
+    return {
+        (version_id, title): lookup for version_id, set_id in set_of.items() for title, lookup in by_set[set_id].items()
+    }
+
+
+def lookup_of(
+    lookups: dict[tuple[uuid.UUID, str], dict[str, str]], version_id: uuid.UUID | None, title: str
+) -> dict[str, str] | None:
+    return None if version_id is None else lookups.get((version_id, _title_key(title)))

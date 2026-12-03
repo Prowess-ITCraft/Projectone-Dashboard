@@ -413,11 +413,12 @@ EXPECTED_PARAMS = {
     6: {"evidence_slots": ["System / BIOS screenshot", "RAID screenshot", "RPS photo"]},
     13: {"fields": ["server_name"], "default_template": "{customer_name} Server", "editable": True},
     15: {"optional": True},
-    22: {"lookup_table": "domain"},
-    23: {"lookup_table": "domain"},
-    24: {"lookup_table": "domain"},
-    25: {"lookup_table": "domain"},
-    26: {"lookup_table": "domain"},
+    22: {"lookup_table": "domain", "lookup": {"table": "domain", "view": "departments"}},
+    23: {"lookup_table": "domain", "lookup": {"table": "domain", "view": "users"}},
+    24: {"lookup_table": "domain", "lookup": {"table": "domain", "view": "groups"}},
+    25: {"lookup_table": "domain", "lookup": {"table": "domain", "view": "folders"}},
+    26: {"lookup_table": "domain", "lookup": {"table": "domain", "view": "rights"}},
+    27: {"lookup": {"table": "domain", "view": "policies"}},
     28: {"optional": True},
 }
 
@@ -435,7 +436,7 @@ async def test_the_seed_loads_the_server_set_with_its_phases_and_params(database
         server = (await session.execute(select(SopSet).where(SopSet.module_type == "server"))).scalar_one()
         assert (server.key, server.work_type) == ("server-installation-new", "new")
         version = (await session.execute(select(SopVersion).where(SopVersion.sop_set_id == server.id))).scalar_one()
-        assert (version.version, version.status) == (1, "published")
+        assert (version.version, version.status) == (2, "published")
         steps = await sop.steps_of(session, version.id)
     assert len(steps) == 33
     assert [s.phase for s in steps] == ["installation"] * 10 + ["configuration"] * 23

@@ -175,7 +175,14 @@ def test_the_frozen_matrix_in_the_migration_equals_the_application_matrix() -> N
     spec9.loader.exec_module(module9)
     assert tuple(module5.NEW_ENGINEER) + tuple(module9.ENGINEER_ADDED) == role_matrix.ENGINEER_ACTIONS
     # 0006 (27 Nov 2026) added manage_sop for Admin only; engineers got nothing new
-    assert set(module.ADMIN) | {"manage_checklist", "manage_sop"} == set(role_matrix.ADMIN_ACTIONS)
+    # 0010 (customer lookup sheets) added manage_lookup for Admin only
+    later10 = Path(BACKEND) / "migrations" / "versions" / "0010_project_lookups.py"
+    spec10 = importlib.util.spec_from_file_location("migration_0010", later10)
+    assert spec10 and spec10.loader
+    module10 = importlib.util.module_from_spec(spec10)
+    spec10.loader.exec_module(module10)
+    added = {"manage_checklist", "manage_sop", *module10.ADMIN_ADDED}
+    assert set(module.ADMIN) | added == set(role_matrix.ADMIN_ACTIONS)
 
 
 async def _assignment_columns(url: str) -> set[str]:
@@ -302,4 +309,27 @@ async def test_migration_0009_keeps_existing_steps_standard_and_undoes_cleanly(a
             ).scalar_one()
         await engine.dispose()
         assert left == 0
+        await migrate(url)
+
+
+async def test_migration_0010_adds_the_lookups_and_undoes_them(admin_url: str) -> None:
+    async def state(url: str) -> tuple[bool, list[str]]:
+        engine = create_async_engine(url)
+        async with engine.connect() as conn:
+            table = (await conn.execute(text("SELECT to_regclass('public.project_lookups')"))).scalar_one()
+            roles = (
+                (await conn.execute(text("SELECT role_key FROM role_actions WHERE action = 'manage_lookup'")))
+                .scalars()
+                .all()
+            )
+        await engine.dispose()
+        return table is not None, list(roles)
+
+    async with scratch_database(admin_url, None) as url:
+        await migrate(url, "0009")
+        assert await state(url) == (False, [])
+        await migrate(url, "0010")
+        assert await state(url) == (True, ["admin"])
+        await migrate(url, "0009", down=True)
+        assert await state(url) == (False, [])
         await migrate(url)

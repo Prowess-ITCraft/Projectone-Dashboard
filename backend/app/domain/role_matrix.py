@@ -28,6 +28,7 @@ ADMIN_ACTIONS: tuple[str, ...] = (
     "classify",
     "manage_checklist",
     "manage_sop",
+    "manage_lookup",
     "create_project",
     "confirm_classification",
     "confirm_intake",

@@ -128,6 +128,13 @@ class CommentOut(BaseModel):
     created_at: datetime
 
 
+class StepLookupOut(BaseModel):
+    """Which view of which lookup table a step shows. The table itself is read from the lookups route."""
+
+    table: str
+    view: str
+
+
 class ChecklistStepOut(BaseModel):
     id: uuid.UUID
     checklist_id: uuid.UUID
@@ -158,6 +165,7 @@ class ChecklistStepOut(BaseModel):
     completed_at: datetime | None = None
     evidence: list[EvidenceOut]
     comments: list[CommentOut]
+    lookup: StepLookupOut | None = None
 
 
 class EvidenceLimitsOut(BaseModel):
@@ -236,6 +244,48 @@ class StepOrderIn(BaseModel):
 class EvidenceIn(BaseModel):
     name: str = Field(min_length=1, max_length=300)
     content: str = Field(min_length=1)
+
+
+class LookupIn(BaseModel):
+    name: str = Field(min_length=1, max_length=300)
+    content: str = Field(min_length=1)
+
+
+class LookupViewOut(BaseModel):
+    columns: list[str]
+    rows: list[list[str]]
+
+
+class LookupWarningOut(BaseModel):
+    code: str
+    message: str
+
+
+class LookupCountsOut(BaseModel):
+    users: int
+    departments: int
+    locations: int
+
+
+class LookupTableOut(BaseModel):
+    """A parsed lookup sheet. `warnings` is empty for anyone who cannot upload."""
+
+    customer_name: str
+    location: str
+    counts: LookupCountsOut
+    warnings: list[LookupWarningOut]
+    views: dict[str, LookupViewOut]
+
+
+class LookupOut(LookupTableOut):
+    version: int
+    file_name: str
+    uploaded_by_name: str
+    uploaded_at: datetime
+
+
+class CurrentLookupOut(BaseModel):
+    lookup: LookupOut | None
 
 
 class CommentIn(BaseModel):

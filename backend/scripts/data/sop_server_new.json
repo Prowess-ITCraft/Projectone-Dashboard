@@ -3,7 +3,7 @@
   "name": "Server installation and configuration",
   "module_type": "server",
   "work_type": "new",
-  "version": 1,
+  "version": 2,
   "steps": [
     {
       "phase": "installation",
@@ -154,7 +154,8 @@
       "evidence_required": true,
       "evidence_hint": "Screenshot of the OU structure",
       "params": {
-        "lookup_table": "domain"
+        "lookup_table": "domain",
+        "lookup": { "table": "domain", "view": "departments" }
       }
     },
     {
@@ -163,7 +164,8 @@
       "evidence_required": true,
       "evidence_hint": "Screenshot of the created departments and users",
       "params": {
-        "lookup_table": "domain"
+        "lookup_table": "domain",
+        "lookup": { "table": "domain", "view": "users" }
       }
     },
     {
@@ -172,7 +174,8 @@
       "evidence_required": true,
       "evidence_hint": "Screenshot of the groups",
       "params": {
-        "lookup_table": "domain"
+        "lookup_table": "domain",
+        "lookup": { "table": "domain", "view": "groups" }
       }
     },
     {
@@ -181,7 +184,8 @@
       "evidence_required": true,
       "evidence_hint": "Screenshot of the folder structure",
       "params": {
-        "lookup_table": "domain"
+        "lookup_table": "domain",
+        "lookup": { "table": "domain", "view": "folders" }
       }
     },
     {
@@ -190,14 +194,18 @@
       "evidence_required": true,
       "evidence_hint": "Screenshot of the folder permissions",
       "params": {
-        "lookup_table": "domain"
+        "lookup_table": "domain",
+        "lookup": { "table": "domain", "view": "rights" }
       }
     },
     {
       "phase": "configuration",
       "title": "Group policies creation: fine-tune user policies",
       "evidence_required": true,
-      "evidence_hint": "Screenshot of the group policies"
+      "evidence_hint": "Screenshot of the group policies",
+      "params": {
+        "lookup": { "table": "domain", "view": "policies" }
+      }
     },
     {
       "phase": "configuration",

@@ -9,8 +9,9 @@ Run from the backend folder after `alembic upgrade head`:
 
 Settings (from the environment or backend/.env): DATABASE_URL, the database to seed.
 
-Running it again changes nothing: a set whose key already exists is left exactly as it is, so an Admin's later edits
-and newer versions are never overwritten.
+Running it again changes nothing. When a set already exists and the file has a HIGHER version than the newest stored
+one, that version is added as published; otherwise nothing is done. Stored versions, an Admin's edits and project
+checklists are never changed.
 """
 
 import asyncio
@@ -21,7 +22,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 BACKEND = Path(__file__).resolve().parent.parent
@@ -54,18 +55,24 @@ def load_env(path: Path) -> None:
 
 
 async def seed_set(session: AsyncSession, definition: dict[str, Any]) -> bool:
-    """Creates the set, its published version and its steps. Returns False, touching nothing, if the key exists."""
-    exists = (await session.execute(select(SopSet.id).where(SopSet.key == definition["key"]))).first()
-    if exists is not None:
-        return False
-    sop_set = SopSet(
-        key=definition["key"],
-        name=definition["name"],
-        module_type=definition["module_type"],
-        work_type=definition["work_type"],
-    )
-    session.add(sop_set)
-    await session.flush()
+    """Creates the set, or adds a higher version to an existing one, published, with its steps. Returns False,
+    touching nothing, when the file's version is not higher than the newest stored one."""
+    sop_set = (await session.execute(select(SopSet).where(SopSet.key == definition["key"]))).scalar_one_or_none()
+    if sop_set is None:
+        sop_set = SopSet(
+            key=definition["key"],
+            name=definition["name"],
+            module_type=definition["module_type"],
+            work_type=definition["work_type"],
+        )
+        session.add(sop_set)
+        await session.flush()
+    else:
+        newest = (
+            await session.execute(select(func.max(SopVersion.version)).where(SopVersion.sop_set_id == sop_set.id))
+        ).scalar_one()
+        if newest is not None and definition["version"] <= newest:
+            return False
     version = SopVersion(
         sop_set_id=sop_set.id, version=definition["version"], status="published", published_at=datetime.now(UTC)
     )
@@ -115,7 +122,7 @@ def main() -> int:
     definitions = [load_definition(DEFINITIONS / name) for name in DEFAULT_FILES]
     results = asyncio.run(seed(os.environ.get("DATABASE_URL") or get_settings().database_url, definitions))
     for key, created in results:
-        print(f"{'created' if created else 'exists '}  {key}")
+        print(f"{'added ' if created else 'exists'}  {key}")
     return 0
 
 

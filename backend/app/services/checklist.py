@@ -62,13 +62,14 @@ from app.schemas.common import (
     EvidenceLimitsOut,
     EvidenceOut,
     StepIn,
+    StepLookupOut,
     StepPatch,
 )
 from app.services import audit
 from app.services.access import assigned_project_ids, sees_all_projects
 from app.services.notifications import notify
 from app.services.permissions import can, require
-from app.services.sop import resolve
+from app.services.sop import lookup_of, resolve, step_lookups
 
 PHASES = ("installation", "configuration")
 PHASE_LABELS = {"installation": "Installation", "configuration": "Configuration"}
@@ -194,6 +195,12 @@ async def list_checklists(session: AsyncSession, user: User, project: Project) -
     return out
 
 
+def _step_lookup(lookups: dict[tuple[uuid.UUID, str], dict[str, str]], step: ChecklistStep) -> StepLookupOut | None:
+    """Never for a step an engineer added."""
+    found = None if step.added_by else lookup_of(lookups, step.sop_version_id, step.title)
+    return StepLookupOut.model_validate(found) if found else None
+
+
 async def load(session: AsyncSession, user: User, project: Project, settings: Settings) -> ChecklistOut:
     groups = await _visible(session, user, project)
     steps = [step for _, group in groups for step in group]
@@ -236,6 +243,8 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                     created_at=c.created_at,
                 )
             )
+    # read live, never copied into the checklist; a step an engineer added has none
+    lookups = await step_lookups(session, {s.sop_version_id for s in steps if s.sop_version_id and not s.added_by})
     out: list[ChecklistStepOut] = []
     for owner, group in groups:
         for i, s in enumerate(group):
@@ -271,6 +280,7 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                     completed_at=s.completed_at,
                     evidence=evidence.get(s.id, []),
                     comments=comments.get(s.id, []),
+                    lookup=_step_lookup(lookups, s),
                 )
             )
     return ChecklistOut(limits=limits(settings), steps=out)

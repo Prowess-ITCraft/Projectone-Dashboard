@@ -144,6 +144,26 @@ class ProjectAssignment(Base):
     handed_over_to: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
 
 
+class ProjectLookup(Base):
+    """One uploaded lookup sheet of a project: the original file and the table read from it. The current table is the
+    highest version; older versions are kept and never shown."""
+
+    __tablename__ = "project_lookups"
+    __table_args__ = (
+        Index("uq_project_lookups_project_id_kind_version", "project_id", "kind", "version", unique=True),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(40), default="domain", server_default="domain")
+    version: Mapped[int] = mapped_column(Integer)
+    file_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("stored_files.id"))
+    parsed: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    warnings: Mapped[list[dict[str, str]]] = mapped_column(JSONB)
+    uploaded_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class Notification(Base):
     """An in-app alert for one user. No email or text message is sent."""
 
