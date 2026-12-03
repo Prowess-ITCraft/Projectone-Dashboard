@@ -69,7 +69,7 @@ Tests need no Docker: without `TEST_DATABASE_URL` they start an embedded Postgre
 | `GET /notifications`, `POST /notifications/{id}/read`, `/read-all` | signed in | The user's alerts |
 | `GET /projects/{id}/checklist` | Admin or assigned engineer | The steps of every checklist the caller may see (an engineer: published only), each with its checklist, module and status |
 | `GET .../checklist/evidence/{id}/view` | Admin, or an assigned or handed-over engineer (engineers: published checklists only) | Open evidence in the page (images, PDF) |
-| `GET .../checklist/evidence/{id}/content` | Admin | Download evidence (the only way to get a HEIC file) |
+| `GET .../checklist/evidence/{id}/content` | Admin | Download evidence (the only way to get a file stored as HEIC before uploads were converted to JPG) |
 | `GET, POST /projects/{id}/checklists` | Admin or assigned engineer; POST Admin | The project's checklists; POST drafts one for a module from the published SOP |
 | `POST .../checklists/{id}/publish`, `DELETE .../checklists/{id}`, `POST .../checklists/{id}/steps`, `PUT .../checklists/{id}/order` | Admin | Publish a draft (alerts the assigned engineers), discard a draft, add a step, reorder (ADR 0008) |
 | `/store/...`          | signed in, by permission and assignment | The record store the frontend data layer saves through |

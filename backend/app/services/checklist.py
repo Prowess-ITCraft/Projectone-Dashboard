@@ -26,6 +26,7 @@ Rules, all enforced here and not on the screen:
   Admin has.
 """
 
+import asyncio
 import base64
 import binascii
 import csv
@@ -478,6 +479,28 @@ async def untick(session: AsyncSession, user: User, project: Project, step_id: u
         await session.flush()
 
 
+async def _converted(settings: Settings, content: bytes) -> bytes:
+    """A HEIC upload as the JPEG to store, within the same size limit as the original."""
+    try:
+        # decoding takes a while, so not on the event loop
+        jpeg = await asyncio.to_thread(kinds.heic_to_jpeg, content, settings.evidence_max_megapixels * 1_000_000)
+    except kinds.TooManyPixels as exc:
+        raise AppError(
+            "image_too_large",
+            f"The photo is too large: at most {settings.evidence_max_megapixels} megapixels.",
+            status=400,
+        ) from exc
+    except kinds.BrokenImage as exc:
+        raise AppError("invalid_image", "The HEIC photo could not be read. It may be damaged.", status=415) from exc
+    if len(jpeg) > settings.evidence_max_bytes:
+        raise AppError(
+            "file_too_large",
+            f"As a JPG this photo is larger than {settings.evidence_max_mb} MB. Save a smaller copy and add that.",
+            status=413,
+        )
+    return jpeg
+
+
 async def add_evidence(
     session: AsyncSession,
     user: User,
@@ -520,11 +543,15 @@ async def add_evidence(
             f"Only {kinds.ACCEPTED_TEXT} files are accepted, and the file must be what it says it is.",
             status=415,
         )
+    media_type = kind.media_type
+    if kind.key == "heic":
+        content = await _converted(settings, content)
+        name, media_type = kinds.jpg_name(name), kinds.KINDS["jpeg"].media_type
     file = StoredFile(
         id=uuid.uuid4(),
         project_id=project.id,
         name=name,
-        media_type=kind.media_type,
+        media_type=media_type,
         size=len(content),
         sha256=hashlib.sha256(content).hexdigest(),
         content=content,

@@ -1,11 +1,18 @@
 """What a checklist evidence file may be, decided from its content and not from what it is called.
 
 A file is accepted only when its first bytes are a JPEG, PNG, HEIC or PDF signature AND its extension is one that
-kind uses, so a renamed program or a PDF called `photo.jpg` is refused. The size and count limits are settings
-(`evidence_max_mb`, `evidence_max_files`), the one place to change them.
+kind uses, so a renamed program or a PDF called `photo.jpg` is refused. The size, count and pixel limits are settings
+(`evidence_max_mb`, `evidence_max_files`, `evidence_max_megapixels`), the one place to change them.
+
+Browsers cannot show HEIC, so a HEIC upload is stored as a JPEG (`heic_to_jpeg`).
 """
 
+import io
 from dataclasses import dataclass
+
+import pillow_heif
+
+JPEG_QUALITY = 90
 
 
 @dataclass(frozen=True)
@@ -39,6 +46,36 @@ def sniff(content: bytes) -> str | None:
     if content[4:8] == b"ftyp" and content[8:12] in _HEIC_BRANDS:
         return "heic"
     return None
+
+
+class TooManyPixels(Exception):
+    """The image is larger, in pixels, than may be decoded."""
+
+
+class BrokenImage(Exception):
+    """The file claims to be HEIC but cannot be read."""
+
+
+def heic_to_jpeg(content: bytes, max_pixels: int) -> bytes:
+    """The main picture of a HEIC file as a JPEG, keeping its EXIF data (date, GPS) and colour profile. The size is
+    read from the header and checked before the picture is decoded."""
+    try:
+        image = pillow_heif.open_heif(io.BytesIO(content))
+        width, height = image.size
+        if width * height > max_pixels:
+            raise TooManyPixels
+        extras = {key: image.info[key] for key in ("exif", "icc_profile") if image.info.get(key)}
+        out = io.BytesIO()
+        image.to_pillow().convert("RGB").save(out, "JPEG", quality=JPEG_QUALITY, **extras)
+    except TooManyPixels:
+        raise
+    except Exception as exc:  # the decoder raises many types for a damaged file
+        raise BrokenImage from exc
+    return out.getvalue()
+
+
+def jpg_name(name: str) -> str:
+    return name.rsplit(".", 1)[0] + ".jpg"
 
 
 def extension_of(name: str) -> str:

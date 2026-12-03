@@ -144,8 +144,9 @@ async def evidence_content(
 async def evidence_view(
     project_id: uuid.UUID, evidence_id: uuid.UUID, user: CurrentUser, session: SessionDep
 ) -> Response:
-    """Opens an image or a PDF in the page without saving it: always `inline`, with the file's own content type. A HEIC
-    file cannot be shown by a browser, so it is refused here; only an Admin can get it, from `/content`."""
+    """Opens an image or a PDF in the page without saving it: always `inline`, with the file's own content type. HEIC
+    uploads are stored as JPEG; a file stored as HEIC before that cannot be shown by a browser, so it is refused here
+    and only an Admin can get it, from `/content`."""
     project = await visible_project(session, user, project_id)
     file = await checklist.evidence_file(session, user, project, evidence_id)
     if file.media_type not in VIEWABLE:
