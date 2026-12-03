@@ -178,20 +178,4 @@ describe('the engineer checklist', () => {
     }
     expect(screen.queryByText(/New Installation|Existing Reconfiguration/)).not.toBeInTheDocument();
   });
-
-  it('shows an Admin the evidence and comments read only', async () => {
-    const ctx = await setup([
-      {
-        title: 'Rack the server',
-        state: 'awaiting_evidence',
-        evidence: [{ id: 'ev1', name: 'a.png', mediaType: 'image/png', size: 4, uploadedByName: 'Ravi', uploadedAt: 0, canRemove: false }],
-        comments: [{ id: 'c1', body: 'Rack is full', authorName: 'Ravi', createdAt: 0 }],
-      },
-    ]);
-    renderApp(<App />, { path: `/projects/${ctx.project.id}/checklist`, api: ctx.api });
-    expect(await screen.findByText('Rack is full')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Open a.png' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Take photo|Finish step|Add comment|Remove a.png/ })).not.toBeInTheDocument();
-    expect(within(await rowOf('Rack the server')).getByRole('checkbox')).toBeDisabled();
-  });
 });

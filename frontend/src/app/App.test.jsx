@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import App from './App.jsx';
 import { ADMIN, ENGINEER, makeApi, renderApp } from '@/test/providers.jsx';
+import { NO_COMPONENTS } from '@/features/projects/AdminChecklists.jsx';
 import { NO_STEPS } from '@/features/projects/ChecklistTab.jsx';
 
 const renderAt = (path) => renderApp(<App />, { path });
@@ -79,7 +80,7 @@ describe('project tabs', () => {
     for (const [tab, text] of [
       ['Order lines', /There are no order lines yet/],
       ['Overview', /Choose a file or drop it here/],
-      ['Checklist', new RegExp(NO_STEPS.slice(0, 30))],
+      ['Checklist', new RegExp(NO_COMPONENTS.slice(0, 30))],
     ]) {
       fireEvent.click(screen.getByRole('link', { name: new RegExp(`^${tab}`) }));
       expect(await screen.findByText(text, {}, { timeout: 3000 })).toBeInTheDocument();

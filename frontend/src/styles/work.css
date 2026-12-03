@@ -161,6 +161,77 @@
     font-size: var(--fs-label);
   }
 
+  /* the Admin's checklists: one list per phase; actions wrap under the text on a narrow screen */
+  .ck-phase {
+    margin: 0 0 var(--space-8);
+    font-weight: var(--fw-medium);
+  }
+  .ck-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .ck-step {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--space-8) var(--space-12);
+    padding: var(--space-12) 0;
+    border-top: 1px solid var(--line);
+  }
+  .ck-step[draggable='true'] {
+    cursor: grab;
+  }
+  .ck-step.dragging {
+    opacity: 0.55;
+  }
+  .ck-info {
+    overflow-wrap: anywhere;
+  }
+  .ck-info p {
+    margin: 0;
+  }
+  .ck-text {
+    white-space: pre-line;
+  }
+  .ck-hint,
+  .ck-progress,
+  .ck-generate .note {
+    color: var(--mut);
+    font-size: var(--fs-label);
+  }
+  .ck-added {
+    margin-top: var(--space-4);
+    padding: var(--space-4) var(--space-8);
+    border-radius: var(--rad-xs);
+    background: var(--warn-bg);
+  }
+  .ck-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-6);
+  }
+  .ck-progress,
+  .ck-detail {
+    grid-column: 2 / -1;
+    margin: 0;
+  }
+  .ck-image {
+    display: block;
+    max-width: 100%;
+    margin: 0 auto;
+  }
+  @media (max-width: 720px) {
+    .ck-step {
+      grid-template-columns: auto minmax(0, 1fr);
+    }
+    .ck-actions {
+      grid-column: 2;
+      justify-content: flex-start;
+    }
+  }
+
   /* users */
   .temp-password {
     padding: var(--space-2) var(--space-6);
