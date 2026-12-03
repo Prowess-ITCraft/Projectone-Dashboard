@@ -63,6 +63,8 @@ const toStep = (s) => ({
   progress: s.progress,
   instructions: s.instructions ?? '',
   checklistId: s.checklist_id,
+  evidenceRequired: s.evidence_required,
+  addedById: s.added_by_id ?? null,
   evidenceHint: s.evidence_hint ?? '',
   sopVersionId: s.sop_version_id ?? null,
   sopStepId: s.sop_step_id ?? null,
@@ -179,6 +181,19 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
     getEvidenceViewBlob: async (projectId, evidenceId) =>
       (await client.raw(`/projects/${projectId}/checklist/evidence/${evidenceId}/view`)).blob(),
     getOptionalSopStepIds,
+
+    /* An engineer's own extra steps; deleting one uses deleteStep above */
+    addOwnStep: (projectId, checklistId, { title, instructions, reason, afterStepId }) =>
+      changed(
+        client.post(`${checklistsPath(projectId)}/${checklistId}/added-steps`, {
+          title,
+          instructions,
+          reason,
+          after_step_id: afterStepId,
+        }),
+      ),
+    moveStep: (projectId, stepId, afterStepId) =>
+      changed(client.put(`${stepPath(projectId, stepId)}/position`, { after_step_id: afterStepId })),
 
     onAuthProblem(listener) {
       authListeners.add(listener);

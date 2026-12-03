@@ -18,6 +18,7 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
     optional: [],
     passwords: { ...passwords },
     me,
+    handedOver: new Set(),
     calls: [],
   };
   const authListeners = new Set();
@@ -47,8 +48,11 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
     );
     return {
       limits: LIMITS,
-      steps: order.map((s, i) => {
-        const locked = i > 0 && order[i - 1].state !== 'complete';
+      steps: order.map((s) => {
+        // the lock chain runs inside one checklist
+        const own = order.filter((x) => x.checklistId === s.checklistId);
+        const i = own.indexOf(s);
+        const locked = i > 0 && own[i - 1].state !== 'complete';
         return { ...s, done: s.state === 'complete', locked, lockedReason: locked ? `Complete step ${i} first` : null };
       }),
     };
@@ -60,6 +64,17 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
       state.failNext = null;
       fail(message, code, status);
     }
+  };
+  /* Puts a step after another one of its checklist (null: the very start), joining that step's phase */
+  const place = (projectId, step, afterStepId) => {
+    const order = checklistOf(projectId).steps.filter((s) => s.checklistId === step.checklistId && s.id !== step.id);
+    const index = afterStepId ? order.findIndex((s) => s.id === afterStepId) + 1 : 0;
+    step.phase = afterStepId ? order[index - 1].phase : 'installation';
+    const ids = order.map((s) => s.id);
+    ids.splice(index, 0, step.id);
+    ids.forEach((stepId, i) => {
+      find(projectId, stepId).position = i + 1;
+    });
   };
   const nameOf = (userId) => state.users.find((u) => u.id === userId)?.name ?? '';
 
@@ -164,6 +179,9 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
     /* An engineer's view and the checklist, answering as the server does (its rules are tested on the server) */
     async listMyProjects() {
       const mine = state.assignments.filter((a) => state.me && a.engineerId === state.me.id).sort((a, b) => b.assignedAt - a.assignedAt);
+      for (const projectId of state.handedOver) {
+        if (!mine.some((a) => a.projectId === projectId)) mine.push({ projectId, assignedAt: 0 });
+      }
       return Promise.all(
         mine.map(async (a) => {
           const { project, customer } = await api.getProject(a.projectId);
@@ -173,6 +191,7 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
             number: project.number,
             customerName: customer?.name ?? '',
             assignedAt: a.assignedAt,
+            handedOver: state.handedOver.has(project.id),
             stepCount: steps.length,
             stepsDone: steps.filter((x) => x.state === 'complete').length,
           };
@@ -207,19 +226,20 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
       return list.at(-1);
     },
     async completeStep(projectId, stepId) {
-      state.calls.push(['completeStep', projectId, stepId]);
+      record('completeStep', projectId, stepId);
       const step = find(projectId, stepId);
       if (checklistOf(projectId).steps.find((x) => x.id === stepId).locked) fail('This step is locked.', 'step_locked', 409);
       if (step.state === 'pending') step.state = 'awaiting_evidence';
       else if (step.state === 'awaiting_evidence') {
-        if (!step.evidence.length) fail('Upload at least one evidence file to complete this step.', 'evidence_required', 409);
+        if (step.evidenceRequired !== false && !step.evidence.length)
+          fail('Upload at least one evidence file to complete this step.', 'evidence_required', 409);
         step.state = 'complete';
         step.progress = 100;
       }
       return changed(null);
     },
     async untickStep(projectId, stepId) {
-      state.calls.push(['untickStep', projectId, stepId]);
+      record('untickStep', projectId, stepId);
       const step = find(projectId, stepId);
       if (step.state === 'complete') fail('A complete step cannot be undone.', 'forbidden', 403);
       step.state = 'pending';
@@ -227,7 +247,7 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
       return changed(null);
     },
     async addEvidence(projectId, stepId, file) {
-      state.calls.push(['addEvidence', projectId, stepId, file.name]);
+      record('addEvidence', projectId, stepId, file.name);
       const step = find(projectId, stepId);
       step.evidence.push({
         id: id('ev'),
@@ -247,7 +267,7 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
       return changed(null);
     },
     async addStepComment(projectId, stepId, body) {
-      state.calls.push(['addStepComment', projectId, stepId, body]);
+      record('addStepComment', projectId, stepId, body);
       find(projectId, stepId).comments.push({ id: id('c'), body, authorName: state.me?.name ?? '', createdAt: Date.now() });
       return changed(null);
     },
@@ -300,6 +320,25 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
     async deleteStep(projectId, stepId) {
       record('deleteStep', projectId, stepId);
       state.steps[projectId] = state.steps[projectId].filter((s) => s.id !== stepId);
+      return changed(null);
+    },
+    async addOwnStep(projectId, checklistId, { title, instructions, reason, afterStepId }) {
+      record('addOwnStep', projectId, checklistId, { title, instructions, reason, afterStepId });
+      const made = api.addStep(projectId, {
+        checklistId,
+        title,
+        instructions,
+        addReason: reason,
+        addedById: state.me?.id,
+        addedByName: state.me?.name ?? '',
+        addedAt: Date.now(),
+      });
+      place(projectId, made, afterStepId);
+      return changed(null);
+    },
+    async moveStep(projectId, stepId, afterStepId) {
+      record('moveStep', projectId, stepId, afterStepId);
+      place(projectId, find(projectId, stepId), afterStepId);
       return changed(null);
     },
     async reorderSteps(projectId, checklistId, stepIds) {
