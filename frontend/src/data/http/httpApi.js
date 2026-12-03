@@ -1,5 +1,5 @@
 import { createLocalApi } from '@/data/local/localApi';
-import { createClient } from './client';
+import { ApiError, createClient } from './client';
 import { createRemoteStorage } from './remoteStorage';
 
 /* The API's snake_case records as the camelCase the screens use */
@@ -62,6 +62,10 @@ const toStep = (s) => ({
   endDate: s.end_date,
   progress: s.progress,
   instructions: s.instructions ?? '',
+  checklistId: s.checklist_id,
+  evidenceHint: s.evidence_hint ?? '',
+  sopVersionId: s.sop_version_id ?? null,
+  sopStepId: s.sop_step_id ?? null,
   addedByName: s.added_by_name ?? null,
   addedAt: s.added_at ? Date.parse(s.added_at) : null,
   addReason: s.add_reason ?? null,
@@ -72,6 +76,17 @@ const toStep = (s) => ({
 });
 const toLimits = (l) => ({ maxBytes: l.max_bytes, maxFiles: l.max_files, accepted: l.accepted, acceptedText: l.accepted_text });
 const toChecklist = (c) => ({ limits: toLimits(c.limits), steps: c.steps.map(toStep) });
+
+const toSummary = (c) => ({
+  id: c.id,
+  moduleRef: c.module_ref,
+  moduleType: c.module_type,
+  workType: c.work_type,
+  status: c.status,
+  stepCount: c.step_count,
+  stepsDone: c.steps_done,
+  publishedAt: c.published_at ? Date.parse(c.published_at) : null,
+});
 
 async function fileToBase64(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -103,7 +118,68 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
     return result;
   };
 
+  /* The SOP steps marked optional, among the given SOP versions. The flag lives only on the SOP step, so the Admin's SOP
+     routes are read: each set's versions, then the steps of the wanted ones. A published version never changes. */
+  const optionalByVersion = new Map();
+  async function getOptionalSopStepIds(versionIds) {
+    const missing = new Set(versionIds.filter((v) => !optionalByVersion.has(v)));
+    if (missing.size) {
+      for (const set of await client.get('/sop-sets')) {
+        for (const version of await client.get(`/sop-sets/${set.id}/versions`)) {
+          if (!missing.has(version.id)) continue;
+          const steps = await client.get(`/sop-sets/${set.id}/versions/${version.id}/steps`);
+          optionalByVersion.set(
+            version.id,
+            steps.filter((s) => s.params?.optional === true).map((s) => s.id),
+          );
+          missing.delete(version.id);
+        }
+        if (!missing.size) break;
+      }
+    }
+    return versionIds.flatMap((v) => optionalByVersion.get(v) ?? []);
+  }
+
+  const checklistsPath = (projectId) => `/projects/${projectId}/checklists`;
+  const stepPath = (projectId, stepId) => `/projects/${projectId}/checklist/steps/${stepId}`;
+
   return Object.assign(api, {
+    /* Reads everything again, after the server refused a change because the screen was out of date */
+    refresh() {
+      storage.forget();
+      api.changed();
+    },
+
+    /* The Admin's checklist controls (one checklist per module) */
+    listChecklists: async (projectId) => (await client.get(checklistsPath(projectId))).map(toSummary),
+    generateChecklist: (projectId, { moduleRef, moduleType, workType }) =>
+      changed(client.post(checklistsPath(projectId), { module_ref: moduleRef, module_type: moduleType, work_type: workType })),
+    publishChecklist: (projectId, checklistId) => changed(client.post(`${checklistsPath(projectId)}/${checklistId}/publish`)),
+    discardChecklist: (projectId, checklistId) => changed(client.delete(`${checklistsPath(projectId)}/${checklistId}`)),
+    // the add route takes no instructions, so they are saved with a second call
+    addChecklistStep: async (projectId, checklistId, { phase, title, instructions }) => {
+      const made = await changed(client.post(`${checklistsPath(projectId)}/${checklistId}/steps`, { phase, title }));
+      if (!instructions) return;
+      try {
+        await changed(client.patch(stepPath(projectId, made.id), { instructions }));
+      } catch {
+        // the step exists now, so the form must close: trying again from it would add the step twice
+        throw new ApiError('The step was added, but its instructions were not saved. Edit the step to add them.', {
+          status: 409,
+          code: 'instructions_not_saved',
+        });
+      }
+    },
+    updateStep: (projectId, stepId, changes) => changed(client.patch(stepPath(projectId, stepId), changes)),
+    deleteStep: (projectId, stepId) => changed(client.delete(stepPath(projectId, stepId))),
+    reorderSteps: (projectId, checklistId, stepIds) =>
+      changed(client.put(`${checklistsPath(projectId)}/${checklistId}/order`, { step_ids: stepIds })),
+    resetStep: (projectId, stepId) => changed(client.post(`${stepPath(projectId, stepId)}/reset`)),
+    reassignProject: (projectId, fromId, toId) => changed(client.post(`/projects/${projectId}/reassign`, { from: fromId, to: toId })),
+    getEvidenceViewBlob: async (projectId, evidenceId) =>
+      (await client.raw(`/projects/${projectId}/checklist/evidence/${evidenceId}/view`)).blob(),
+    getOptionalSopStepIds,
+
     onAuthProblem(listener) {
       authListeners.add(listener);
       return () => authListeners.delete(listener);

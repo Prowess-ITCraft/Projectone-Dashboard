@@ -6,13 +6,16 @@
 let seq = 0;
 const id = (prefix) => `${prefix}-${++seq}`;
 
-export function withServer(api, { users = [], me = null, notifications = [], steps = {}, lines = {}, passwords = {} } = {}) {
+export function withServer(api, { users = [], me = null, notifications = [], steps = {}, lines = {}, passwords = {}, sops = {} } = {}) {
   const state = {
     users: users.map((u) => ({ active: true, mustChangePassword: false, lastLoginAt: null, createdAt: 0, ...u })),
     assignments: [],
     notifications: notifications.map((n) => ({ read: false, createdAt: 0, ...n })),
     steps,
     lines,
+    sops,
+    checklists: {},
+    optional: [],
     passwords: { ...passwords },
     me,
     calls: [],
@@ -49,6 +52,14 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
         return { ...s, done: s.state === 'complete', locked, lockedReason: locked ? `Complete step ${i} first` : null };
       }),
     };
+  };
+  const record = (...call) => {
+    state.calls.push(call);
+    if (state.failNext) {
+      const { message, code, status } = state.failNext;
+      state.failNext = null;
+      fail(message, code, status);
+    }
   };
   const nameOf = (userId) => state.users.find((u) => u.id === userId)?.name ?? '';
 
@@ -241,6 +252,74 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
       return changed(null);
     },
     getEvidenceBlob: async () => new Blob(['x'], { type: 'image/png' }),
+    getEvidenceViewBlob: async (projectId, evidenceId) => {
+      state.calls.push(['getEvidenceViewBlob', projectId, evidenceId]);
+      return new Blob(['x'], { type: 'image/png' });
+    },
+
+    /* The Admin's checklist controls. `sops` maps a work type to its steps; `server.failNext` refuses the next write. */
+    refresh: () => {
+      state.calls.push(['refresh']);
+      api.changed();
+    },
+    listChecklists: async (projectId) => (state.checklists[projectId] ?? []).map((c) => ({ ...c })),
+    getOptionalSopStepIds: async () => state.optional,
+    addChecklist(projectId, checklist) {
+      const made = { id: id('cl'), moduleRef: null, moduleType: null, workType: 'new', status: 'draft', ...checklist };
+      (state.checklists[projectId] ??= []).push(made);
+      return made;
+    },
+    async generateChecklist(projectId, { moduleRef, moduleType, workType }) {
+      record('generateChecklist', projectId, moduleRef, workType);
+      if (!state.sops[workType]) fail('No published SOP matches this module and work type.', 'sop_not_found', 404);
+      const made = api.addChecklist(projectId, { moduleRef, moduleType, workType });
+      state.sops[workType].forEach((s) => api.addStep(projectId, { checklistId: made.id, ...s }));
+      return changed(null);
+    },
+    async publishChecklist(projectId, checklistId) {
+      record('publishChecklist', projectId, checklistId);
+      state.checklists[projectId].find((c) => c.id === checklistId).status = 'published';
+      return changed(null);
+    },
+    async discardChecklist(projectId, checklistId) {
+      record('discardChecklist', projectId, checklistId);
+      state.checklists[projectId] = state.checklists[projectId].filter((c) => c.id !== checklistId);
+      state.steps[projectId] = (state.steps[projectId] ?? []).filter((s) => s.checklistId !== checklistId);
+      return changed(null);
+    },
+    async addChecklistStep(projectId, checklistId, step) {
+      record('addChecklistStep', projectId, checklistId, step);
+      api.addStep(projectId, { checklistId, ...step });
+      return changed(null);
+    },
+    async updateStep(projectId, stepId, changes) {
+      record('updateStep', projectId, stepId, changes);
+      Object.assign(find(projectId, stepId), changes);
+      return changed(null);
+    },
+    async deleteStep(projectId, stepId) {
+      record('deleteStep', projectId, stepId);
+      state.steps[projectId] = state.steps[projectId].filter((s) => s.id !== stepId);
+      return changed(null);
+    },
+    async reorderSteps(projectId, checklistId, stepIds) {
+      record('reorderSteps', projectId, checklistId, stepIds);
+      stepIds.forEach((stepId, i) => {
+        find(projectId, stepId).position = i + 1;
+      });
+      return changed(null);
+    },
+    async resetStep(projectId, stepId) {
+      record('resetStep', projectId, stepId);
+      Object.assign(find(projectId, stepId), { state: 'pending', progress: 0, evidence: [] });
+      return changed(null);
+    },
+    async reassignProject(projectId, fromId, toId) {
+      record('reassignProject', projectId, fromId, toId);
+      state.assignments = state.assignments.filter((a) => !(a.projectId === projectId && a.engineerId === fromId));
+      api.assign(projectId, toId);
+      return changed(null);
+    },
   });
   return api;
 }
