@@ -66,6 +66,7 @@ describe('assigning engineers', () => {
     expect(await screen.findByText(/Engineers updated on .* \(1 added, 1 removed\)/)).toBeInTheDocument();
   });
 
+  // it opens the modal three times, which can pass the default 5 seconds when every test file runs at once
   it('closes the modal with Escape, the backdrop or Cancel without changing anything', async () => {
     const api = makeApi({ users: [ADMIN_ACCOUNT, ...ENGINEERS] });
     const [project] = await withProjects(api, ['Alpha Ltd']);
@@ -85,7 +86,7 @@ describe('assigning engineers', () => {
       expect(opener).toHaveFocus();
     }
     expect(api.server.calls.some((c) => c[0] === 'setProjectEngineers')).toBe(false);
-  });
+  }, 20_000);
 
   it('removes one engineer from the project page', async () => {
     const api = makeApi({ users: [ADMIN_ACCOUNT, ...ENGINEERS] });
