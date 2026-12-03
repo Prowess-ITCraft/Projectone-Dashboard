@@ -62,7 +62,7 @@ async def test_evidence_cannot_be_added_or_removed(world: World, database: Datab
     assert_locked(await world.evidence(0, "second.png"))
     assert_locked(await world.eng.delete(world.url(f"/steps/{world.steps[0]}/evidence/{evidence_id}")))
     assert [e["id"] for e in (await world.checklist())[0]["evidence"]] == [evidence_id]
-    assert (await world.eng.get(world.url(f"/evidence/{evidence_id}/content"))).status_code == 200
+    assert (await world.eng.get(world.url(f"/evidence/{evidence_id}/view"))).status_code == 200
 
 
 @pytest.mark.parametrize("status", LOCKED)

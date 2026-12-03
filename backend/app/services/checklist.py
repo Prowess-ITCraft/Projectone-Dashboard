@@ -293,6 +293,14 @@ async def evidence_file(session: AsyncSession, user: User, project: Project, evi
     return file
 
 
+async def evidence_download(session: AsyncSession, user: User, project: Project, evidence_id: uuid.UUID) -> StoredFile:
+    """An evidence file to save. Only an Admin may: an engineer, handed over or not, reads evidence in the page."""
+    # looked up first, so a draft's evidence stays "not found" for an engineer
+    file = await evidence_file(session, user, project, evidence_id)
+    await require(session, user, "manage_checklist", "Only an Admin can download evidence.")
+    return file
+
+
 def _csv_cell(value: object) -> str:
     text = "" if value is None else str(value)
     # a cell starting with one of these would be run as a formula by a spreadsheet

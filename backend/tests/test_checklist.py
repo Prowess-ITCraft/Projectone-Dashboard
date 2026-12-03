@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 import pytest
+from sqlalchemy import update
 
 from app.db import Database
 from app.models import ProjectChecklist
@@ -305,12 +306,30 @@ async def test_wrong_type_or_size_is_rejected(world: World, database: Database) 
     assert sixth.status_code == 409 and sixth.json()["code"] == "too_many_files"
 
 
+async def test_only_an_admin_downloads_evidence_and_an_engineer_views_it(world: World, database: Database) -> None:
+    await world.tick(0)
+    await world.evidence(0, "rack.png", PNG)
+    evidence_id = (await world.checklist())[0]["evidence"][0]["id"]
+    view = world.url(f"/evidence/{evidence_id}/view")
+    content = world.url(f"/evidence/{evidence_id}/content")
+
+    assert (await world.eng.get(content)).status_code == 403
+    assert (await world.eng.get(view)).status_code == 200
+    assert (await world.admin.get(content)).status_code == 200
+    assert (await world.admin.get(view)).status_code == 200
+
+    async with database.sessions() as session, session.begin():
+        await session.execute(update(ProjectChecklist).values(status="draft"))
+    assert (await world.eng.get(view)).status_code == 404  # draft evidence is never shown to an engineer
+    assert (await world.eng.get(content)).status_code == 404
+
+
 async def test_evidence_records_who_and_when_and_can_be_opened(world: World) -> None:
     await world.tick(0)
     await world.evidence(0, "rack.png", PNG)
     item = (await world.checklist())[0]["evidence"][0]
     assert item["uploaded_by_name"] == "Eng One" and item["uploaded_at"] and item["can_remove"]
-    opened = await world.eng.get(world.url(f"/evidence/{item['id']}/content"))
+    opened = await world.eng.get(world.url(f"/evidence/{item['id']}/view"))
     assert opened.status_code == 200 and opened.content == PNG
     assert opened.headers["content-type"] == "image/png" and opened.headers["x-content-type-options"] == "nosniff"
     assert (await world.other.get(world.url(f"/evidence/{item['id']}/content"))).status_code == 404
@@ -450,7 +469,7 @@ async def test_there_is_no_way_to_complete_a_step_without_evidence(world: World)
     assert [s["state"] for s in await world.checklist(world.admin)] == ["pending"] * 3
 
 
-async def test_evidence_opens_in_the_page_and_the_download_is_kept(world: World) -> None:
+async def test_evidence_opens_in_the_page_and_the_admin_can_download_it(world: World) -> None:
     await world.tick(0)
     for name, content in (("rack.png", PNG), ("scan.pdf", PDF), ("photo.jpg", JPEG), ("phone.heic", HEIC)):
         assert (await world.evidence(0, name, content)).status_code == 204
@@ -465,12 +484,12 @@ async def test_evidence_opens_in_the_page_and_the_download_is_kept(world: World)
         assert shown.headers["content-type"] == media_type
         assert shown.headers["content-disposition"].startswith("inline;")
         assert shown.headers["x-content-type-options"] == "nosniff"
-        same = await world.eng.get(world.url(f"/evidence/{items[name]['id']}/content"))  # the existing option stays
+        same = await world.admin.get(world.url(f"/evidence/{items[name]['id']}/content"))
         assert same.status_code == 200 and same.content == content and same.headers["content-type"] == media_type
     heic = items["phone.heic"]["id"]
     refused = await world.eng.get(world.url(f"/evidence/{heic}/view"))
     assert refused.status_code == 415 and refused.json()["code"] == "not_viewable"
-    saved = await world.eng.get(world.url(f"/evidence/{heic}/content"))  # a browser cannot show HEIC: it downloads
+    saved = await world.admin.get(world.url(f"/evidence/{heic}/content"))  # a browser cannot show HEIC: it downloads
     assert saved.status_code == 200 and saved.headers["content-disposition"].startswith("attachment;")
     assert (await world.admin.get(world.url(f"/evidence/{items['rack.png']['id']}/view"))).status_code == 200
     assert (await world.other.get(world.url(f"/evidence/{items['rack.png']['id']}/view"))).status_code == 404
