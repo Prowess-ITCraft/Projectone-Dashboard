@@ -19,6 +19,8 @@ from app.schemas.common import (
     GenerateChecklistIn,
     GenerateChecklistOut,
     MoveStepIn,
+    ServerNameIn,
+    SkipIn,
     StepIn,
     StepOrderIn,
     StepPatch,
@@ -168,6 +170,24 @@ async def complete_step(project_id: uuid.UUID, step_id: uuid.UUID, user: Current
     return Response(status_code=204)
 
 
+@router.put("/steps/{step_id}/server-name", status_code=204)
+async def save_server_name(
+    project_id: uuid.UUID, step_id: uuid.UUID, body: ServerNameIn, user: CurrentUser, session: SessionDep
+) -> Response:
+    project = await visible_project(session, user, project_id)
+    await checklist.save_server_name(session, user, project, step_id, body.name)
+    return Response(status_code=204)
+
+
+@router.post("/steps/{step_id}/skip", status_code=204)
+async def skip_step(
+    project_id: uuid.UUID, step_id: uuid.UUID, body: SkipIn, user: CurrentUser, session: SessionDep
+) -> Response:
+    """An assigned engineer skips an optional step that has not been started, with a reason."""
+    await checklist.skip(session, user, await visible_project(session, user, project_id), step_id, body.reason)
+    return Response(status_code=204)
+
+
 @router.post("/steps/{step_id}/untick", status_code=204)
 async def untick_step(project_id: uuid.UUID, step_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> Response:
     await checklist.untick(session, user, await visible_project(session, user, project_id), step_id)
@@ -184,7 +204,7 @@ async def add_evidence(
     settings: SettingsDep,
 ) -> Response:
     project = await visible_project(session, user, project_id)
-    await checklist.add_evidence(session, user, settings, project, step_id, body.name, body.content)
+    await checklist.add_evidence(session, user, settings, project, step_id, body.name, body.content, body.slot)
     return Response(status_code=204)
 
 

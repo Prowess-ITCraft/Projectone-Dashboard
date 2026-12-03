@@ -118,6 +118,7 @@ class EvidenceOut(BaseModel):
     uploaded_by_name: str
     uploaded_at: datetime
     can_remove: bool
+    slot: str | None = None
 
 
 class CommentOut(BaseModel):
@@ -133,6 +134,22 @@ class StepLookupOut(BaseModel):
 
     table: str
     view: str
+
+
+class EvidenceSlotOut(BaseModel):
+    key: str
+    label: str
+
+
+class StepSettingsOut(BaseModel):
+    """What a step asks for beyond the ordinary, read live from the newest published SOP."""
+
+    optional: bool = False
+    can_skip: bool = False
+    asks_server_name: bool = False
+    server_name_suggestion: str = ""
+    evidence_slots: list[EvidenceSlotOut] = []
+    sub_points: list[str] = []
 
 
 class ChecklistStepOut(BaseModel):
@@ -166,6 +183,11 @@ class ChecklistStepOut(BaseModel):
     evidence: list[EvidenceOut]
     comments: list[CommentOut]
     lookup: StepLookupOut | None = None
+    settings: StepSettingsOut | None = None
+    server_name: str | None = None
+    skipped_by_name: str | None = None
+    skipped_at: datetime | None = None
+    skip_reason: str | None = None
 
 
 class EvidenceLimitsOut(BaseModel):
@@ -244,6 +266,15 @@ class StepOrderIn(BaseModel):
 class EvidenceIn(BaseModel):
     name: str = Field(min_length=1, max_length=300)
     content: str = Field(min_length=1)
+    slot: str | None = Field(default=None, max_length=40)
+
+
+class ServerNameIn(BaseModel):
+    name: str = Field(max_length=400)  # the real limit, with its own message, is in the service
+
+
+class SkipIn(BaseModel):
+    reason: str = Field(default="", max_length=1000)
 
 
 class LookupIn(BaseModel):

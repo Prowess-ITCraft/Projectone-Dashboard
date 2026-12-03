@@ -410,16 +410,33 @@ async def test_the_seed_script_loads_the_general_set_once_and_can_run_again(data
 
 SERVER_FILE = "sop_server_new.json"
 EXPECTED_PARAMS = {
-    6: {"evidence_slots": ["System / BIOS screenshot", "RAID screenshot", "RPS photo"]},
-    13: {"fields": ["server_name"], "default_template": "{customer_name} Server", "editable": True},
-    15: {"optional": True},
+    6: {
+        "evidence_slots": ["System / BIOS screenshot", "RAID screenshot", "RPS photo"],
+        "slots": [
+            {"key": "components", "label": "Components initialization check (must match the order 100%)"},
+            {"key": "raid", "label": "RAID"},
+            {"key": "rps", "label": "RPS (Redundant Power Supply)"},
+        ],
+    },
+    10: {
+        "sub_points": [
+            "Motherboard driver update: network card, display driver, host controller, host storage",
+            "Windows update",
+        ]
+    },
+    13: {
+        "fields": ["server_name"],
+        "default_template": "{customer_name} Server",
+        "editable": True,
+        "required_fields": ["server_name"],
+    },
+    15: {"optional": True, "skip_with_reason": True},
     22: {"lookup_table": "domain", "lookup": {"table": "domain", "view": "departments"}},
     23: {"lookup_table": "domain", "lookup": {"table": "domain", "view": "users"}},
     24: {"lookup_table": "domain", "lookup": {"table": "domain", "view": "groups"}},
     25: {"lookup_table": "domain", "lookup": {"table": "domain", "view": "folders"}},
     26: {"lookup_table": "domain", "lookup": {"table": "domain", "view": "rights"}},
     27: {"lookup": {"table": "domain", "view": "policies"}},
-    28: {"optional": True},
 }
 
 
@@ -436,7 +453,7 @@ async def test_the_seed_loads_the_server_set_with_its_phases_and_params(database
         server = (await session.execute(select(SopSet).where(SopSet.module_type == "server"))).scalar_one()
         assert (server.key, server.work_type) == ("server-installation-new", "new")
         version = (await session.execute(select(SopVersion).where(SopVersion.sop_set_id == server.id))).scalar_one()
-        assert (version.version, version.status) == (2, "published")
+        assert (version.version, version.status) == (3, "published")
         steps = await sop.steps_of(session, version.id)
     assert len(steps) == 33
     assert [s.phase for s in steps] == ["installation"] * 10 + ["configuration"] * 23

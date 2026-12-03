@@ -3,7 +3,7 @@
   "name": "Server installation and configuration",
   "module_type": "server",
   "work_type": "new",
-  "version": 2,
+  "version": 3,
   "steps": [
     {
       "phase": "installation",
@@ -41,6 +41,11 @@
       "evidence_required": true,
       "evidence_hint": "Three images: system / BIOS screenshot, RAID screenshot, RPS photo, matching the order",
       "params": {
+        "slots": [
+          { "key": "components", "label": "Components initialization check (must match the order 100%)" },
+          { "key": "raid", "label": "RAID" },
+          { "key": "rps", "label": "RPS (Redundant Power Supply)" }
+        ],
         "evidence_slots": [
           "System / BIOS screenshot",
           "RAID screenshot",
@@ -70,7 +75,13 @@
       "phase": "installation",
       "title": "Drivers update, then Windows update (motherboard driver: network card, display driver, host controller, host storage)",
       "evidence_required": true,
-      "evidence_hint": "Screenshot of Device Manager with no warnings, and of Windows Update"
+      "evidence_hint": "Screenshot of Device Manager with no warnings, and of Windows Update",
+      "params": {
+        "sub_points": [
+          "Motherboard driver update: network card, display driver, host controller, host storage",
+          "Windows update"
+        ]
+      }
     },
     {
       "phase": "configuration",
@@ -90,6 +101,7 @@
       "evidence_required": true,
       "evidence_hint": "Screenshot of the server name in System properties",
       "params": {
+        "required_fields": ["server_name"],
         "fields": [
           "server_name"
         ],
@@ -109,6 +121,7 @@
       "evidence_required": true,
       "evidence_hint": "Screenshot of the selected features",
       "params": {
+        "skip_with_reason": true,
         "optional": true
       }
     },
@@ -211,10 +224,7 @@
       "phase": "configuration",
       "title": "Network teaming",
       "evidence_required": true,
-      "evidence_hint": "Screenshot of the NIC team",
-      "params": {
-        "optional": true
-      }
+      "evidence_hint": "Screenshot of the NIC team"
     },
     {
       "phase": "configuration",

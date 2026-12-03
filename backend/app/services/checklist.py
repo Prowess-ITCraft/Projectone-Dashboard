@@ -35,17 +35,20 @@ import io
 import re
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
 from app.domain import evidence as kinds
+from app.domain import step_settings
 from app.errors import AppError, forbidden, not_found
 from app.models import (
     ChecklistComment,
     ChecklistEvidence,
     ChecklistStep,
+    Customer,
     Project,
     ProjectAssignment,
     ProjectChecklist,
@@ -64,12 +67,13 @@ from app.schemas.common import (
     StepIn,
     StepLookupOut,
     StepPatch,
+    StepSettingsOut,
 )
 from app.services import audit
 from app.services.access import assigned_project_ids, sees_all_projects
 from app.services.notifications import notify
 from app.services.permissions import can, require
-from app.services.sop import lookup_of, resolve, step_lookups
+from app.services.sop import live_params, params_of, resolve
 
 PHASES = ("installation", "configuration")
 PHASE_LABELS = {"installation": "Installation", "configuration": "Configuration"}
@@ -195,10 +199,17 @@ async def list_checklists(session: AsyncSession, user: User, project: Project) -
     return out
 
 
-def _step_lookup(lookups: dict[tuple[uuid.UUID, str], dict[str, str]], step: ChecklistStep) -> StepLookupOut | None:
-    """Never for a step an engineer added."""
-    found = None if step.added_by else lookup_of(lookups, step.sop_version_id, step.title)
-    return StepLookupOut.model_validate(found) if found else None
+async def _params_of_step(session: AsyncSession, step: ChecklistStep) -> dict[str, Any]:
+    """The live SOP params of one step. A step an engineer added has none."""
+    if step.added_by or step.sop_version_id is None:
+        return {}
+    live = await live_params(session, {step.sop_version_id})
+    return params_of(live, step.sop_version_id, step.title)
+
+
+async def _customer_name(session: AsyncSession, project: Project) -> str:
+    customer = await session.get(Customer, project.customer_id)
+    return customer.name if customer else ""
 
 
 async def load(session: AsyncSession, user: User, project: Project, settings: Settings) -> ChecklistOut:
@@ -226,6 +237,7 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                     uploaded_by_name=names.get(ev.uploaded_by, ""),
                     uploaded_at=ev.uploaded_at,
                     can_remove=ev.uploaded_by == user.id and by_id[ev.step_id].state == AWAITING,
+                    slot=ev.slot,
                 )
             )
     comments: dict[uuid.UUID, list[CommentOut]] = {}
@@ -244,11 +256,15 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                 )
             )
     # read live, never copied into the checklist; a step an engineer added has none
-    lookups = await step_lookups(session, {s.sop_version_id for s in steps if s.sop_version_id and not s.added_by})
+    live = await live_params(session, {s.sop_version_id for s in steps if s.sop_version_id and not s.added_by})
+    customer_name = await _customer_name(session, project)
     out: list[ChecklistStepOut] = []
     for owner, group in groups:
         for i, s in enumerate(group):
             locked, reason = _lock_of(group, i)
+            params = {} if s.added_by else params_of(live, s.sop_version_id, s.title)
+            lookup = step_settings.lookup_of(params)
+            settings_out = step_settings.settings(params, customer_name)
             out.append(
                 ChecklistStepOut(
                     id=s.id,
@@ -280,7 +296,12 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                     completed_at=s.completed_at,
                     evidence=evidence.get(s.id, []),
                     comments=comments.get(s.id, []),
-                    lookup=_step_lookup(lookups, s),
+                    lookup=StepLookupOut.model_validate(lookup) if lookup else None,
+                    settings=StepSettingsOut.model_validate(settings_out) if settings_out else None,
+                    server_name=s.server_name,
+                    skipped_by_name=names.get(s.skipped_by, "") if s.skipped_by else None,
+                    skipped_at=s.skipped_at,
+                    skip_reason=s.skip_reason,
                 )
             )
     return ChecklistOut(limits=limits(settings), steps=out)
@@ -331,7 +352,7 @@ async def export_csv(session: AsyncSession, user: User, project: Project, settin
             PHASE_LABELS[s.phase],
             counts[s.phase],
             s.title,
-            s.state,
+            "skipped" if s.skipped_at else s.state,
             s.start_date,
             s.end_date,
             s.progress,
@@ -386,8 +407,9 @@ async def _own_checklist(session: AsyncSession, project: Project, checklist_id: 
 
 
 async def _in_use(session: AsyncSession, step: ChecklistStep) -> bool:
-    """Whether engineers' work hangs on the step: it has moved on from pending, or has evidence or comments."""
-    if step.state != PENDING:
+    """Whether engineers' work hangs on the step: it has moved on from pending, or has a server name, evidence or
+    comments."""
+    if step.state != PENDING or step.server_name:
         return True
     if await _count_evidence(session, step.id):
         return True
@@ -454,6 +476,67 @@ def _where(step: ChecklistStep) -> dict[str, object]:
     return {"phase": step.phase, "position": step.position}
 
 
+async def _require_entries(session: AsyncSession, step: ChecklistStep) -> None:
+    """What the step's settings ask for before it can be finished: a saved server name, a file in every slot."""
+    params = await _params_of_step(session, step)
+    if step_settings.asks_server_name(params) and not step.server_name:
+        raise AppError("server_name_required", "Save the server name before completing this step.", status=409)
+    slots = step_settings.slots_of(params)
+    if slots:
+        used = set(
+            (await session.execute(select(ChecklistEvidence.slot).where(ChecklistEvidence.step_id == step.id)))
+            .scalars()
+            .all()
+        )
+        missing = [s["label"] for s in slots if s["key"] not in used]
+        if missing:
+            raise AppError("evidence_required", f"Add a file for: {'; '.join(missing)}.", status=409)
+
+
+async def save_server_name(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID, name: str) -> None:
+    """The currently assigned engineer saves the name on a step that asks for one, until it is completed."""
+    await _engineer_write(session, user, project, "complete_step", "Your role cannot fill in checklist steps.")
+    steps, index = await _step(session, project, step_id, published_only=True)
+    step = steps[index]
+    _require_unlocked(steps, index)
+    if step.state == COMPLETE:
+        raise AppError("step_complete", "This step is already complete.", status=409)
+    if not step_settings.asks_server_name(await _params_of_step(session, step)):
+        raise AppError("no_server_name", "This step does not ask for a server name.", status=409)
+    name = name.strip()
+    problem = step_settings.name_problem(name)
+    if problem:
+        raise AppError("invalid_server_name", problem, status=400)
+    step.server_name = name
+    await _note(session, user, project, step, "server_name_saved")
+    await session.flush()
+
+
+async def skip(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID, reason: str) -> None:
+    """Skips an optional step that has not been started, with a reason. It then counts as done. There is no undo for
+    the engineer."""
+    await _engineer_write(session, user, project, "complete_step", "Your role cannot skip checklist steps.")
+    steps, index = await _step(session, project, step_id, published_only=True)
+    step = steps[index]
+    if not step_settings.can_skip(await _params_of_step(session, step)):
+        raise AppError("not_skippable", "Only an optional step can be skipped.", status=409)
+    if step.state != PENDING:
+        raise AppError("step_started", "A step can be skipped only before it is started.", status=409)
+    waiting = next((i for i, s in enumerate(steps[:index]) if s.state != COMPLETE), None)
+    if waiting is not None:
+        raise AppError("step_locked", f"Finish step {waiting + 1} first.", status=409)
+    reason = reason.strip()
+    if len(reason) < MIN_REASON:
+        raise AppError(
+            "reason_required", f"Give a reason of at least {MIN_REASON} characters for skipping.", status=400
+        )
+    step.state, step.done, step.progress = COMPLETE, True, 100
+    step.skipped_at, step.skipped_by, step.skip_reason = datetime.now(UTC), user.id, reason
+    # the reason itself is kept on the step only, never in the log
+    await _note(session, user, project, step, "step_skipped", reasonLength=len(reason))
+    await session.flush()
+
+
 async def complete(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
     """Marks a pending step done (it then awaits evidence), or finishes an awaiting step that has evidence."""
     await _engineer_write(session, user, project, "complete_step", "Your role cannot complete checklist steps.")
@@ -466,6 +549,7 @@ async def complete(session: AsyncSession, user: User, project: Project, step_id:
         step.state = AWAITING
         await _note(session, user, project, step, "checklist_step_marked_done")
     else:
+        await _require_entries(session, step)
         if step.evidence_required and await _count_evidence(session, step.id) < 1:
             raise AppError("evidence_required", "Upload at least one evidence file to complete this step.", status=409)
         step.state, step.done, step.progress = COMPLETE, True, 100
@@ -519,6 +603,7 @@ async def add_evidence(
     step_id: uuid.UUID,
     name: str,
     content_b64: str,
+    slot: str | None = None,
 ) -> None:
     await _engineer_write(session, user, project, "upload_evidence", "Your role cannot upload evidence.")
     steps, index = await _step(session, project, step_id, published_only=True)
@@ -530,6 +615,11 @@ async def add_evidence(
             "Evidence can only be added while a step is marked done and awaiting evidence.",
             status=409,
         )
+    slots = [s["key"] for s in step_settings.slots_of(await _params_of_step(session, step))]
+    if slots and slot not in slots:
+        raise AppError("unknown_slot", "Choose which evidence field this file belongs to.", status=400)
+    if not slots and slot is not None:
+        raise AppError("unknown_slot", "This step has no separate evidence fields.", status=400)
     # the encoded text is about a third larger than the file; refuse an oversized one before decoding it
     if len(content_b64) > settings.evidence_max_bytes * 4 // 3 + 8:
         raise _too_large(settings)
@@ -569,7 +659,14 @@ async def add_evidence(
     session.add(file)
     await session.flush()
     session.add(
-        ChecklistEvidence(id=uuid.uuid4(), step_id=step.id, project_id=project.id, file_id=file.id, uploaded_by=user.id)
+        ChecklistEvidence(
+            id=uuid.uuid4(),
+            step_id=step.id,
+            project_id=project.id,
+            file_id=file.id,
+            uploaded_by=user.id,
+            slot=slot,
+        )
     )
     await _note(session, user, project, step, "checklist_evidence_added")
     await session.flush()
@@ -817,6 +914,8 @@ async def reset_step(session: AsyncSession, user: User, project: Project, step_i
         )
     await _drop_evidence(session, step.id)
     step.state, step.done, step.completed_at, step.completed_by = PENDING, False, None, None
+    step.skipped_at, step.skipped_by, step.skip_reason = None, None, None  # the saved server name is kept
+    step.progress = 0
     await _note(session, user, project, step, "checklist_step_reset")
     await session.flush()
 

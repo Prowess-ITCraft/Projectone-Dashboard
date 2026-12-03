@@ -68,6 +68,8 @@ Tests need no Docker: without `TEST_DATABASE_URL` they start an embedded Postgre
 | `GET /assignments`, `GET, PUT /projects/{id}/assignments`, `DELETE /projects/{id}/assignments/{engineer}` | Admin; engineers read their own | Engineers on projects |
 | `GET /notifications`, `POST /notifications/{id}/read`, `/read-all` | signed in | The user's alerts |
 | `GET /projects/{id}/checklist` | Admin or assigned engineer | The steps of every checklist the caller may see (an engineer: published only), each with its checklist, module and status |
+| `PUT .../checklist/steps/{id}/server-name` | assigned engineer | Save the server name on a step that asks for one, until it is completed |
+| `POST .../checklist/steps/{id}/skip` | assigned engineer | Skip an optional, not started step with a reason (10+ characters); it counts as done |
 | `GET .../checklist/evidence/{id}/view` | Admin, or an assigned or handed-over engineer (engineers: published checklists only) | Open evidence in the page (images, PDF) |
 | `GET .../checklist/evidence/{id}/content` | Admin | Download evidence (the only way to get a file stored as HEIC before uploads were converted to JPG) |
 | `POST /projects/{id}/lookups/domain/preview` | Admin (`manage_lookup`) | Read the filled .xlsx lookup sheet; saves nothing |
@@ -105,4 +107,8 @@ Rules for contributors are in `docs/RULES.md`; short facts in `docs/MEMORY.md`; 
 ## Lookup sheet
 
 The customer's filled "domain" sheet is uploaded per project and never creates or changes a checklist step. A step shows a view of it when the step of the same title in the newest published version of its SOP set has `params.lookup`; this is read each time the checklist is read. Run `scripts/seed_sop.py` after `alembic upgrade head` to add version 2 of the server set, which carries those params. The script adds a version only when the file's version is higher than the newest stored one.
+
+## Step settings
+
+The server name box, the separate evidence fields (`slot` on an evidence upload), sub-points, Skip and the lookup views come from the params of the step with the same title in the newest published version of the SOP set, read each time (`app/domain/step_settings.py` lists the keys). Version 3 of the server set carries them. What engineers enter is stored on the checklist step and evidence rows. A skipped step has the state `complete` plus who, when and why.
 

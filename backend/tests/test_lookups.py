@@ -41,14 +41,22 @@ def _seed_module() -> Any:
 
 
 def server_definition(version: int) -> dict[str, Any]:
-    """The server set as shipped (version 2), or as version 1 was: without the lookup params."""
+    """The server set as shipped (version 3), or an older version: 2 without the params of version 3, 1 also without
+    the lookup params."""
     path = Path(BACKEND) / "scripts" / "data" / "sop_server_new.json"
     data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-    assert data["version"] == 2
-    if version == 1:
-        data = copy.deepcopy(data) | {"version": 1}
-        for step in data["steps"]:
-            step.get("params", {}).pop("lookup", None)
+    assert data["version"] == 3
+    if version == 3:
+        return data
+    data = copy.deepcopy(data) | {"version": version}
+    for step in data["steps"]:
+        params = step.get("params", {})
+        for key in ("slots", "sub_points", "required_fields", "skip_with_reason"):
+            params.pop(key, None)
+        if step["title"] == "Network teaming":
+            step["params"] = {"optional": True}
+        if version == 1:
+            params.pop("lookup", None)
     return data
 
 
@@ -88,9 +96,14 @@ class Office:
 
     async def finish(self, step: str) -> None:
         url = f"/projects/{self.project}/checklist/steps/{step}"
+        asked = next(s for s in await self.steps() if s["id"] == step)["settings"] or {}
+        if asked.get("asks_server_name"):
+            saved = await self.eng["first"].put(f"{url}/server-name", json={"name": "Server one"})
+            assert saved.status_code == 204, saved.text
         assert (await self.eng["first"].post(f"{url}/complete")).status_code == 204
-        evidence = {"name": "a.png", "content": PNG}
-        assert (await self.eng["first"].post(f"{url}/evidence", json=evidence)).status_code == 204
+        for slot in [s["key"] for s in asked.get("evidence_slots", [])] or [None]:
+            evidence = {"name": "a.png", "content": PNG} | ({"slot": slot} if slot else {})
+            assert (await self.eng["first"].post(f"{url}/evidence", json=evidence)).status_code == 204
         assert (await self.eng["first"].post(f"{url}/complete")).status_code == 204
 
     async def set_status(self, status: str) -> None:

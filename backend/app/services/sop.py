@@ -330,17 +330,17 @@ def _title_key(title: str) -> str:
     return title.strip().casefold()
 
 
-async def step_lookups(
+async def live_params(
     session: AsyncSession, version_ids: set[uuid.UUID]
-) -> dict[tuple[uuid.UUID, str], dict[str, str]]:
-    """The lookup view of checklist steps, read from the NEWEST published version of each step's SOP set, whatever
-    version the checklist was copied from. Keyed by (the copied version, the step title trimmed and lower case); use
-    `lookup_of`. One query for the steps of each set."""
+) -> dict[tuple[uuid.UUID, str], dict[str, Any]]:
+    """The params of checklist steps as they are NOW: from the step of the same title (trimmed, any case) in the newest
+    published version of the step's SOP set, whatever version the checklist was copied from. Keyed by (the copied
+    version, the title); use `params_of`. One query for the steps of each set."""
     if not version_ids:
         return {}
     rows = await session.execute(select(SopVersion.id, SopVersion.sop_set_id).where(SopVersion.id.in_(version_ids)))
     set_of = {version_id: set_id for version_id, set_id in rows.all()}
-    by_set: dict[uuid.UUID, dict[str, dict[str, str]]] = {}
+    by_set: dict[uuid.UUID, dict[str, dict[str, Any]]] = {}
     for set_id in set(set_of.values()):
         newest = (
             select(SopVersion.id)
@@ -350,18 +350,13 @@ async def step_lookups(
             .scalar_subquery()
         )
         steps = await session.execute(select(SopStep.title, SopStep.params).where(SopStep.version_id == newest))
-        found: dict[str, dict[str, str]] = {}
-        for title, params in steps.all():
-            lookup = params.get("lookup")
-            if isinstance(lookup, dict) and lookup.get("table") and lookup.get("view"):
-                found[_title_key(title)] = {"table": str(lookup["table"]), "view": str(lookup["view"])}
-        by_set[set_id] = found
+        by_set[set_id] = {_title_key(title): params for title, params in steps.all() if params}
     return {
-        (version_id, title): lookup for version_id, set_id in set_of.items() for title, lookup in by_set[set_id].items()
+        (version_id, title): params for version_id, set_id in set_of.items() for title, params in by_set[set_id].items()
     }
 
 
-def lookup_of(
-    lookups: dict[tuple[uuid.UUID, str], dict[str, str]], version_id: uuid.UUID | None, title: str
-) -> dict[str, str] | None:
-    return None if version_id is None else lookups.get((version_id, _title_key(title)))
+def params_of(
+    live: dict[tuple[uuid.UUID, str], dict[str, Any]], version_id: uuid.UUID | None, title: str
+) -> dict[str, Any]:
+    return {} if version_id is None else live.get((version_id, _title_key(title)), {})

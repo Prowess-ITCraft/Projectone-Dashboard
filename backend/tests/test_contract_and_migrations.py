@@ -333,3 +333,36 @@ async def test_migration_0010_adds_the_lookups_and_undoes_them(admin_url: str) -
         await migrate(url, "0009", down=True)
         assert await state(url) == (False, [])
         await migrate(url)
+
+
+async def test_migration_0011_adds_the_engineer_values_and_undoes_them(admin_url: str) -> None:
+    async def columns(url: str) -> set[str]:
+        engine = create_async_engine(url)
+        async with engine.connect() as conn:
+            found = (
+                await conn.execute(
+                    text(
+                        "SELECT table_name || '.' || column_name FROM information_schema.columns "
+                        "WHERE table_name IN ('checklist_steps', 'checklist_evidence')"
+                    )
+                )
+            ).scalars()
+            names = set(found)
+        await engine.dispose()
+        return names
+
+    added = {
+        "checklist_steps.server_name",
+        "checklist_steps.skipped_at",
+        "checklist_steps.skipped_by",
+        "checklist_steps.skip_reason",
+        "checklist_evidence.slot",
+    }
+    async with scratch_database(admin_url, None) as url:
+        await migrate(url, "0010")
+        assert not added & await columns(url)
+        await migrate(url, "0011")
+        assert added <= await columns(url)
+        await migrate(url, "0010", down=True)
+        assert not added & await columns(url)
+        await migrate(url)
