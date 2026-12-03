@@ -1,0 +1,63 @@
+import { useRef, useState } from 'react';
+import { CameraIcon, UploadSimpleIcon } from '@phosphor-icons/react';
+import { Notice } from '@/components';
+import { ACCEPT, evidenceProblem, megabytes } from './evidenceRules';
+
+/* The upload buttons of one step, with the limits and how many files are there. Every file is checked before any is
+   sent. */
+export function EvidenceUpload({ step, limits, busy, onAdd }) {
+  const camera = useRef(null);
+  const device = useRef(null);
+  const [problem, setProblem] = useState('');
+
+  const pick = (e) => {
+    const files = [...(e.target.files ?? [])];
+    e.target.value = '';
+    const why = files.map((file, i) => evidenceProblem(file, limits, step.evidence.length, i)).find(Boolean);
+    setProblem(why ?? '');
+    if (!why && files.length) onAdd(files);
+  };
+
+  return (
+    <div className="ev-add">
+      {problem && <Notice tone="error">{problem}</Notice>}
+      <div className="action-row">
+        <button type="button" className="btn ghost sm" disabled={busy} onClick={() => camera.current?.click()}>
+          <CameraIcon size={16} aria-hidden="true" />
+          Take photo
+        </button>
+        <button type="button" className="btn ghost sm" disabled={busy} onClick={() => device.current?.click()}>
+          <UploadSimpleIcon size={16} aria-hidden="true" />
+          Upload files
+        </button>
+      </div>
+      {/* "capture" opens the camera on a phone; on a computer it is an ordinary file picker */}
+      <input
+        ref={camera}
+        data-testid="evidence-camera"
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="sr-only"
+        tabIndex={-1}
+        aria-label={`Take a photo for ${step.title}`}
+        onChange={pick}
+      />
+      <input
+        ref={device}
+        data-testid="evidence-device"
+        type="file"
+        accept={ACCEPT}
+        multiple
+        className="sr-only"
+        tabIndex={-1}
+        aria-label={`Upload evidence for ${step.title}`}
+        onChange={pick}
+      />
+      <small>
+        {step.evidence.length} of {limits.maxFiles} files. {limits.acceptedText}, up to {megabytes(limits.maxBytes)} each. HEIC photos are
+        saved as JPG.
+      </small>
+    </div>
+  );
+}

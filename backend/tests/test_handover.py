@@ -190,7 +190,7 @@ async def test_the_first_engineer_can_read_everything_published_but_write_nothin
     assert [c["status"] for c in listed] == ["published"]
     view = await first.get(team.url(f"/evidence/{evidence_id}/view"))
     assert view.status_code == 200 and view.headers["content-disposition"].startswith("inline")
-    assert (await first.get(team.url(f"/evidence/{evidence_id}/content"))).status_code == 200
+    assert (await first.get(team.url(f"/evidence/{evidence_id}/content"))).status_code == 403
     mine = (await first.get("/my/projects")).json()
     assert [(p["number"], p["handed_over"]) for p in mine] == [("PRJ-2026-0042", True)]
     assert mine[0]["handed_over_at"] is not None

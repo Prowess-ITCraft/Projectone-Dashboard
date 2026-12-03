@@ -133,9 +133,9 @@ def _evidence_response(file: StoredFile, disposition: str) -> Response:
 async def evidence_content(
     project_id: uuid.UUID, evidence_id: uuid.UUID, user: CurrentUser, session: SessionDep
 ) -> Response:
-    """The existing way to open or save a file: shown in the page where a browser can, downloaded otherwise (HEIC)."""
+    """Admin only, for saving a file: shown in the page where a browser can, downloaded otherwise (HEIC)."""
     project = await visible_project(session, user, project_id)
-    file = await checklist.evidence_file(session, user, project, evidence_id)
+    file = await checklist.evidence_download(session, user, project, evidence_id)
     # browsers cannot show HEIC, so it downloads
     return _evidence_response(file, "attachment" if file.media_type == "image/heic" else "inline")
 
@@ -144,8 +144,9 @@ async def evidence_content(
 async def evidence_view(
     project_id: uuid.UUID, evidence_id: uuid.UUID, user: CurrentUser, session: SessionDep
 ) -> Response:
-    """Opens an image or a PDF in the page without saving it: always `inline`, with the file's own content type. A HEIC
-    file cannot be shown by a browser, so it is refused here and stays available from `/content`."""
+    """Opens an image or a PDF in the page without saving it: always `inline`, with the file's own content type. HEIC
+    uploads are stored as JPEG; a file stored as HEIC before that cannot be shown by a browser, so it is refused here
+    and only an Admin can get it, from `/content`."""
     project = await visible_project(session, user, project_id)
     file = await checklist.evidence_file(session, user, project, evidence_id)
     if file.media_type not in VIEWABLE:
@@ -153,7 +154,7 @@ async def evidence_view(
             "not_viewable",
             "This file cannot be shown in the page.",
             status=415,
-            reason="Browsers cannot display HEIC files. Download it instead.",
+            reason="Browsers cannot display HEIC files.",
         )
     return _evidence_response(file, "inline")
 

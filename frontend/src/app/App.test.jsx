@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import App from './App.jsx';
 import { ADMIN, ENGINEER, makeApi, renderApp } from '@/test/providers.jsx';
+import { NO_COMPONENTS } from '@/features/projects/AdminChecklists.jsx';
 import { NO_STEPS } from '@/features/projects/ChecklistTab.jsx';
 
 const renderAt = (path) => renderApp(<App />, { path });
@@ -79,7 +80,7 @@ describe('project tabs', () => {
     for (const [tab, text] of [
       ['Order lines', /There are no order lines yet/],
       ['Overview', /Choose a file or drop it here/],
-      ['Checklist', new RegExp(NO_STEPS.slice(0, 30))],
+      ['Checklist', new RegExp(NO_COMPONENTS.slice(0, 30))],
     ]) {
       fireEvent.click(screen.getByRole('link', { name: new RegExp(`^${tab}`) }));
       expect(await screen.findByText(text, {}, { timeout: 3000 })).toBeInTheDocument();
@@ -139,20 +140,11 @@ describe('an engineer', () => {
     expect(screen.queryByRole('heading', { name: 'Users' })).not.toBeInTheDocument();
   });
 
-  it('sees an empty checklist with its phases, columns and 0 of 0 on an assigned project', async () => {
+  it('sees that there is no published checklist yet on an assigned project', async () => {
     const api = makeApi();
     const project = await api.createProject({ customer: { name: 'Site Co' }, entryPath: 'new_infra', actor: ADMIN });
     asEngineer(`/projects/${project.id}/checklist`, api);
     expect(await screen.findByText(NO_STEPS)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Installation steps' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Configuration steps' })).toBeInTheDocument();
-    expect(screen.getAllByText('0 of 0 completed')).toHaveLength(2);
-    expect(
-      screen
-        .getAllByRole('columnheader')
-        .map((c) => c.textContent)
-        .slice(0, 7),
-    ).toEqual(['SN', 'Done', 'Task', 'Start date', 'End date', 'Progress', 'Comments']);
     expect(screen.queryByText(/Dell R740/)).not.toBeInTheDocument();
     expect(document.querySelector('.back')).toHaveAttribute('href', '/my-work');
   });

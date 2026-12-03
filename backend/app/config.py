@@ -30,6 +30,8 @@ class Settings(BaseSettings):
     # Checklist evidence limits: the one place to change them (the screens read them from the API)
     evidence_max_mb: int = 10
     evidence_max_files: int = 5
+    # HEIC photos are decoded to be turned into JPEG, so their size in pixels is limited too
+    evidence_max_megapixels: int = 50
 
     @field_validator("cors_origins", mode="before")
     @classmethod

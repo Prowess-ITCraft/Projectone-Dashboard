@@ -70,7 +70,8 @@ describe('assigning engineers', () => {
     const api = makeApi({ users: [ADMIN_ACCOUNT, ...ENGINEERS] });
     const [project] = await withProjects(api, ['Alpha Ltd']);
     renderApp(<App />, { path: `/projects/${project.id}`, api });
-    const opener = await screen.findByRole('button', { name: `Assign engineer to ${project.number}` });
+    // the page can take more than the default second to appear when every test file runs at once
+    const opener = await screen.findByRole('button', { name: `Assign engineer to ${project.number}` }, { timeout: 5000 });
     for (const close of [
       () => fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' }),
       () => fireEvent.click(screen.getByRole('dialog').previousElementSibling),

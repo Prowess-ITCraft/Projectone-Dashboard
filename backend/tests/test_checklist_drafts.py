@@ -589,7 +589,7 @@ async def test_an_engineer_can_open_evidence_of_a_published_checklist_only(desk:
         opened = await desk.admin.get(url)
         assert opened.status_code == 200 and opened.content == PNG
     assert (await desk.admin.post(desk.cl(f"/{draft}/publish"))).status_code == 204
-    for tail in ("content", "view"):
-        assert (
-            await desk.eng.get(f"/projects/{desk.project}/checklist/evidence/{evidence_id}/{tail}")
-        ).status_code == 200
+    # once published an engineer reads it in the page; downloading stays with the Admin
+    for tail, status in (("content", 403), ("view", 200)):
+        url = f"/projects/{desk.project}/checklist/evidence/{evidence_id}/{tail}"
+        assert (await desk.eng.get(url)).status_code == status

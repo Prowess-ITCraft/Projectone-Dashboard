@@ -3,21 +3,38 @@
 Steps here are temporary test data made through the Admin route; the app itself ships no sample steps."""
 
 import base64
+import io
+import os
 import uuid
 from datetime import UTC, datetime
 from typing import Any
 
 import httpx
+import pillow_heif
 import pytest
+from PIL import Image
+from sqlalchemy import func, select, update
 
 from app.db import Database
-from app.models import ProjectChecklist
+from app.models import ProjectChecklist, StoredFile
 from tests.conftest import Clients
 from tests.test_accounts_and_access import create_project, make_user, signed_in
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"0" * 64
 JPEG = b"\xff\xd8\xff\xe0" + b"0" * 64
-HEIC = b"\x00\x00\x00\x18ftypheic" + b"0" * 64
+DAMAGED_HEIC = b"\x00\x00\x00\x18ftypheic" + b"0" * 64
+
+
+def heic(size: tuple[int, int] = (64, 48), *, exif: bytes | None = None, noise: bool = False) -> bytes:
+    """A real HEIC picture, made here."""
+    picture = (
+        Image.frombytes("RGB", size, os.urandom(size[0] * size[1] * 3)) if noise else Image.new("RGB", size, "teal")
+    )
+    out = io.BytesIO()
+    pillow_heif.from_pillow(picture).save(out, quality=50, **({"exif": exif} if exif else {}))
+    return out.getvalue()
+
+
 PDF = b"%PDF-1.4\n" + b"0" * 64
 
 
@@ -291,18 +308,118 @@ async def test_wrong_type_or_size_is_rejected(world: World, database: Database) 
         world.url(f"/steps/{world.steps[0]}/evidence"), json={"name": "a.png", "content": "not base64!!"}
     )
     assert bad.status_code == 400
-    for name, content in (("a.jpg", JPEG), ("b.JPEG", JPEG), ("c.png", PNG), ("d.heic", HEIC), ("e.pdf", PDF)):
+    for name, content in (("a.jpg", JPEG), ("b.JPEG", JPEG), ("c.png", PNG), ("d.heic", heic()), ("e.pdf", PDF)):
         assert (await world.evidence(0, name, content)).status_code == 204
     types = {e["name"]: e["media_type"] for e in (await world.checklist())[0]["evidence"]}
     assert types == {
         "a.jpg": "image/jpeg",
         "b.JPEG": "image/jpeg",
         "c.png": "image/png",
-        "d.heic": "image/heic",
+        "d.jpg": "image/jpeg",
         "e.pdf": "application/pdf",
     }
     sixth = await world.evidence(0, "f.png", PNG)
     assert sixth.status_code == 409 and sixth.json()["code"] == "too_many_files"
+
+
+async def test_a_heic_photo_is_stored_and_shown_as_a_jpeg(world: World) -> None:
+    exif = Image.Exif()
+    exif[0x0132] = "2026:01:02 03:04:05"  # date and time
+    exif[0x8825] = {1: "N", 2: (18.0, 31.0, 0.0)}  # GPS latitude
+    await world.tick(0)
+    assert (await world.evidence(0, "Rack photo.HEIC", heic(exif=exif.tobytes()))).status_code == 204
+    assert (await world.evidence(0, "second.heif", heic())).status_code == 204
+    items = {e["name"]: e for e in (await world.checklist())[0]["evidence"]}
+    assert set(items) == {"Rack photo.jpg", "second.jpg"}
+    item = items["Rack photo.jpg"]
+    assert item["media_type"] == "image/jpeg"
+
+    shown = await world.eng.get(world.url(f"/evidence/{item['id']}/view"))
+    assert shown.status_code == 200 and shown.headers["content-type"] == "image/jpeg"
+    assert shown.headers["content-disposition"].startswith("inline;")
+    assert item["size"] == len(shown.content)
+    picture = Image.open(io.BytesIO(shown.content))
+    assert picture.format == "JPEG" and picture.size == (64, 48)
+    kept = picture.getexif()
+    assert kept[0x0132] == "2026:01:02 03:04:05" and kept.get_ifd(0x8825)[1] == "N"
+
+
+@pytest.mark.parametrize(
+    ("name", "content", "code"),
+    [
+        ("damaged.heic", DAMAGED_HEIC, "invalid_image"),
+        ("cut.heic", heic()[:120], "invalid_image"),
+        ("notes.heic", b"just some text, not a picture", "unsupported_file"),
+        ("picture.heic", PNG, "unsupported_file"),
+    ],
+)
+async def test_a_bad_heic_is_refused_and_nothing_is_stored(
+    world: World, database: Database, name: str, content: bytes, code: str
+) -> None:
+    await world.tick(0)
+    refused = await world.evidence(0, name, content)
+    assert refused.status_code == 415 and refused.json()["code"] == code
+    assert (await world.checklist())[0]["evidence"] == []
+    async with database.sessions() as session:
+        assert await session.scalar(select(func.count()).select_from(StoredFile)) == 0
+
+
+@pytest.mark.parametrize(
+    ("limits", "content", "status", "code"),
+    [
+        # more pixels than may be decoded
+        ({"evidence_max_megapixels": 1}, heic((1200, 1000)), 400, "image_too_large"),
+        # the upload itself is over the size limit
+        ({"evidence_max_mb": 0}, heic(), 413, "file_too_large"),
+        # the upload is within the limit but the JPEG made from it is not
+        ({"evidence_max_mb": 1}, heic((1200, 1200), noise=True), 413, "file_too_large"),
+        # a step already has as many files as it may
+        ({"evidence_max_files": 0}, heic(), 409, "too_many_files"),
+    ],
+)
+async def test_a_heic_over_the_limits_is_refused(
+    world: World, monkeypatch: pytest.MonkeyPatch, limits: dict[str, int], content: bytes, status: int, code: str
+) -> None:
+    await world.tick(0)
+    if limits == {"evidence_max_mb": 1}:
+        assert len(content) <= 1024 * 1024
+    settings = world.eng._transport.app.state.settings  # type: ignore[attr-defined]  # the app the engineer calls
+    for key, value in limits.items():
+        monkeypatch.setattr(settings, key, value)
+    refused = await world.evidence(0, "big.heic", content)
+    assert refused.status_code == status and refused.json()["code"] == code, refused.text
+    monkeypatch.undo()
+    assert (await world.checklist())[0]["evidence"] == []
+
+
+async def test_a_file_stored_as_heic_before_is_still_not_viewable(world: World, database: Database) -> None:
+    await world.tick(0)
+    await world.evidence(0, "old.png", PNG)
+    evidence_id = (await world.checklist())[0]["evidence"][0]["id"]
+    async with database.sessions() as session, session.begin():
+        await session.execute(update(StoredFile).values(name="old.heic", media_type="image/heic"))
+    refused = await world.eng.get(world.url(f"/evidence/{evidence_id}/view"))
+    assert refused.status_code == 415 and refused.json()["code"] == "not_viewable"
+    saved = await world.admin.get(world.url(f"/evidence/{evidence_id}/content"))
+    assert saved.status_code == 200 and saved.headers["content-disposition"].startswith("attachment;")
+
+
+async def test_only_an_admin_downloads_evidence_and_an_engineer_views_it(world: World, database: Database) -> None:
+    await world.tick(0)
+    await world.evidence(0, "rack.png", PNG)
+    evidence_id = (await world.checklist())[0]["evidence"][0]["id"]
+    view = world.url(f"/evidence/{evidence_id}/view")
+    content = world.url(f"/evidence/{evidence_id}/content")
+
+    assert (await world.eng.get(content)).status_code == 403
+    assert (await world.eng.get(view)).status_code == 200
+    assert (await world.admin.get(content)).status_code == 200
+    assert (await world.admin.get(view)).status_code == 200
+
+    async with database.sessions() as session, session.begin():
+        await session.execute(update(ProjectChecklist).values(status="draft"))
+    assert (await world.eng.get(view)).status_code == 404  # draft evidence is never shown to an engineer
+    assert (await world.eng.get(content)).status_code == 404
 
 
 async def test_evidence_records_who_and_when_and_can_be_opened(world: World) -> None:
@@ -310,7 +427,7 @@ async def test_evidence_records_who_and_when_and_can_be_opened(world: World) -> 
     await world.evidence(0, "rack.png", PNG)
     item = (await world.checklist())[0]["evidence"][0]
     assert item["uploaded_by_name"] == "Eng One" and item["uploaded_at"] and item["can_remove"]
-    opened = await world.eng.get(world.url(f"/evidence/{item['id']}/content"))
+    opened = await world.eng.get(world.url(f"/evidence/{item['id']}/view"))
     assert opened.status_code == 200 and opened.content == PNG
     assert opened.headers["content-type"] == "image/png" and opened.headers["x-content-type-options"] == "nosniff"
     assert (await world.other.get(world.url(f"/evidence/{item['id']}/content"))).status_code == 404
@@ -450,9 +567,9 @@ async def test_there_is_no_way_to_complete_a_step_without_evidence(world: World)
     assert [s["state"] for s in await world.checklist(world.admin)] == ["pending"] * 3
 
 
-async def test_evidence_opens_in_the_page_and_the_download_is_kept(world: World) -> None:
+async def test_evidence_opens_in_the_page_and_the_admin_can_download_it(world: World) -> None:
     await world.tick(0)
-    for name, content in (("rack.png", PNG), ("scan.pdf", PDF), ("photo.jpg", JPEG), ("phone.heic", HEIC)):
+    for name, content in (("rack.png", PNG), ("scan.pdf", PDF), ("photo.jpg", JPEG)):
         assert (await world.evidence(0, name, content)).status_code == 204
     items = {e["name"]: e for e in (await world.checklist())[0]["evidence"]}
     for name, media_type, content in (
@@ -465,13 +582,8 @@ async def test_evidence_opens_in_the_page_and_the_download_is_kept(world: World)
         assert shown.headers["content-type"] == media_type
         assert shown.headers["content-disposition"].startswith("inline;")
         assert shown.headers["x-content-type-options"] == "nosniff"
-        same = await world.eng.get(world.url(f"/evidence/{items[name]['id']}/content"))  # the existing option stays
+        same = await world.admin.get(world.url(f"/evidence/{items[name]['id']}/content"))
         assert same.status_code == 200 and same.content == content and same.headers["content-type"] == media_type
-    heic = items["phone.heic"]["id"]
-    refused = await world.eng.get(world.url(f"/evidence/{heic}/view"))
-    assert refused.status_code == 415 and refused.json()["code"] == "not_viewable"
-    saved = await world.eng.get(world.url(f"/evidence/{heic}/content"))  # a browser cannot show HEIC: it downloads
-    assert saved.status_code == 200 and saved.headers["content-disposition"].startswith("attachment;")
     assert (await world.admin.get(world.url(f"/evidence/{items['rack.png']['id']}/view"))).status_code == 200
     assert (await world.other.get(world.url(f"/evidence/{items['rack.png']['id']}/view"))).status_code == 404
     assert (await world.eng.get(world.url(f"/evidence/{uuid.uuid4()}/view"))).status_code == 404

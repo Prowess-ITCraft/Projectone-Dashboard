@@ -7,10 +7,11 @@ import { entryPathLabel, PROJECT_STATUS, statusOf } from '@/domain/projects';
 import { can } from '@/domain/permissions';
 import { PrismSuiteBadge } from '@/features/customers/PrismSuiteBadge';
 import { ProjectEngineers } from './AssignEngineers';
-import ChecklistTab from './ChecklistTab';
+import AdminChecklists from './AdminChecklists';
 import { useEngineers } from './useEngineers';
 import { formatDate } from './labels';
 import OverviewTab from './OverviewTab';
+import { ReassignEngineer } from './ReassignEngineer';
 import DocumentsTab from './DocumentsTab';
 import LinesTab from './LinesTab';
 import EngineerProjectPage from './EngineerProjectPage';
@@ -66,6 +67,7 @@ function AdminProjectPage() {
           assigned={team.byProject.get(project.id) ?? []}
           engineers={team.engineers}
         />
+        <ReassignEngineer project={project} assigned={team.byProject.get(project.id) ?? []} engineers={team.engineers} />
       </div>
       <TabNav items={tabs} label="Project sections" />
 
@@ -73,7 +75,7 @@ function AdminProjectPage() {
         <Route index element={<OverviewTab snapshot={data} />} />
         <Route path="documents" element={<DocumentsTab snapshot={data} />} />
         <Route path="lines" element={<LinesTab snapshot={data} />} />
-        <Route path="checklist" element={<ChecklistTab snapshot={data} />} />
+        <Route path="checklist" element={<AdminChecklists snapshot={data} />} />
         <Route path="*" element={<Navigate to={base} replace />} />
       </Routes>
     </>
