@@ -1,10 +1,9 @@
-import { useEffect } from 'react';
 import { EmptyState, ErrorState, LoadingState, Notice } from '@/components';
 import { useApiQuery } from '@/data/api';
 import { moduleLabel } from '@/domain/modules';
 import { lockedByStatus } from '@/domain/projects';
-import { CHECKLIST_REFRESH_MS } from './ChecklistTab';
 import { ChecklistBlock } from './checklist/ChecklistBlock';
+import { useAutoRefresh } from './checklist/useAutoRefresh';
 
 export const NO_COMPONENTS = 'No components yet. Checklists appear here once the order lines are classified and confirmed.';
 
@@ -46,16 +45,7 @@ export default function AdminChecklists({ snapshot }) {
   const versions = [...new Set((data?.steps ?? []).map((s) => s.sopVersionId).filter(Boolean))].sort();
   const optional = useApiQuery((api) => (versions.length ? api.getOptionalSopStepIds(versions) : Promise.resolve([])), [versions.join()]);
 
-  /* Engineers work in their own sessions, so ask again every few seconds and when the tab comes back to the front */
-  useEffect(() => {
-    const again = () => document.visibilityState === 'visible' && reload();
-    const timer = setInterval(again, CHECKLIST_REFRESH_MS);
-    document.addEventListener('visibilitychange', again);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener('visibilitychange', again);
-    };
-  }, [reload]);
+  useAutoRefresh(reload);
 
   if (loading) return <LoadingState label="Loading the checklists" />;
   if (!data) return <ErrorState title="The checklists could not be loaded" message={error?.message} onRetry={reload} />;

@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { EmptyState, StatusBadge } from '@/components';
 import { useApi } from '@/data/api';
-import { CHECKLIST_PHASES, STEP_STATES } from '../ChecklistTab';
 import { formatTimestamp } from '../labels';
 import { StepComments } from '../StepComments';
 import { ConfirmDialog } from './ConfirmDialog';
+import { CHECKLIST_PHASES, progressOf, STEP_STATES } from './constants';
 import { EvidenceList } from './EvidenceList';
 import { StepDialog } from './StepDialog';
 import { StepInfo } from './StepInfo';
@@ -22,7 +22,7 @@ export function PublishedChecklist({ projectId, name, checklist, steps, optional
   const [opened, setOpened] = useState({});
   const off = Boolean(why) || state.busy;
   const title = why ?? undefined;
-  const done = steps.filter((s) => s.state === 'complete').length;
+  const { total, done, inProgress, pending, pct } = progressOf(steps);
 
   const open = (setter, value) => {
     state.clear();
@@ -41,7 +41,7 @@ export function PublishedChecklist({ projectId, name, checklist, steps, optional
 
   return (
     <div className="stack">
-      <p className="note num">{`${done} of ${steps.length} steps completed`}</p>
+      <p className="note num">{`${done} of ${total} steps done, ${inProgress} in progress, ${pending} pending (${pct}%)`}</p>
       {CHECKLIST_PHASES.map(([phase, label]) => {
         const rows = steps.filter((s) => s.phase === phase);
         return (

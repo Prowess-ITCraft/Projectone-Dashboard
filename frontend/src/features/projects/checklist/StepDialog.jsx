@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Dialog, FormField, Notice } from '@/components';
-import { CHECKLIST_PHASES } from '../ChecklistTab';
+import { CHECKLIST_PHASES } from './constants';
 
 /*
   Adds a step (no `step`) or edits one. The phase can be chosen when adding and, with `canMove`, when editing: changing

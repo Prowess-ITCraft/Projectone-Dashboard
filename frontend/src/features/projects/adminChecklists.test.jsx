@@ -188,7 +188,7 @@ describe("the Admin's checklists", () => {
     const ctx = await setup();
     show(ctx);
     const live = await block('NAS');
-    expect(within(live).getByText('1 of 2 steps completed')).toBeInTheDocument();
+    expect(within(live).getByText('1 of 2 steps done, 0 in progress, 1 pending (50%)')).toBeInTheDocument();
     expect(within(live).getByText(/100% done\. Completed by Ravi/)).toBeInTheDocument();
     expect(within(live).queryByRole('button', { name: 'Reset Create shares' })).not.toBeInTheDocument();
     expect(within(live).queryByRole('button', { name: /^(Delete|Move)/ })).not.toBeInTheDocument();
@@ -204,7 +204,7 @@ describe("the Admin's checklists", () => {
     click(live, 'Reset Create volume');
     expect(called(ctx, 'resetStep')).toHaveLength(0);
     answer('Reset step');
-    await waitFor(() => expect(within(live).getByText('0 of 2 steps completed')).toBeInTheDocument());
+    await waitFor(() => expect(within(live).getByText('0 of 2 steps done, 0 in progress, 2 pending (0%)')).toBeInTheDocument());
   });
 
   it('disables every write button, with the reason, when the project is not in progress', async () => {

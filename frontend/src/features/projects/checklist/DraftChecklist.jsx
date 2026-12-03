@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { EmptyState } from '@/components';
 import { useApi } from '@/data/api';
-import { CHECKLIST_PHASES } from '../ChecklistTab';
 import { ConfirmDialog } from './ConfirmDialog';
+import { CHECKLIST_PHASES } from './constants';
 import { StepDialog } from './StepDialog';
 import { StepInfo } from './StepInfo';
 
