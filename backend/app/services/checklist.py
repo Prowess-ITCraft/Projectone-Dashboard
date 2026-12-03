@@ -476,11 +476,11 @@ def _where(step: ChecklistStep) -> dict[str, object]:
     return {"phase": step.phase, "position": step.position}
 
 
-async def _require_entries(session: AsyncSession, step: ChecklistStep) -> None:
-    """What the step's settings ask for before it can be finished: a saved server name, a file in every slot."""
+async def _require_entries(session: AsyncSession, user: User, project: Project, step: ChecklistStep) -> None:
+    """What the step's settings ask for before it can be finished: a file in every slot, and a server name. When no
+    name was saved, the suggested one is worked out here from the project's customer and stored; the browser sends no
+    name with a completion."""
     params = await _params_of_step(session, step)
-    if step_settings.asks_server_name(params) and not step.server_name:
-        raise AppError("server_name_required", "Save the server name before completing this step.", status=409)
     slots = step_settings.slots_of(params)
     if slots:
         used = set(
@@ -491,6 +491,18 @@ async def _require_entries(session: AsyncSession, step: ChecklistStep) -> None:
         missing = [s["label"] for s in slots if s["key"] not in used]
         if missing:
             raise AppError("evidence_required", f"Add a file for: {'; '.join(missing)}.", status=409)
+    if step_settings.asks_server_name(params) and not step.server_name:
+        suggested = step_settings.suggested_name(params, await _customer_name(session, project))
+        if not suggested:
+            raise AppError(
+                "server_name_required",
+                "This project has no customer name. Type a server name and save it, then complete the step.",
+                status=409,
+            )
+        if step.evidence_required and await _count_evidence(session, step.id) < 1:
+            return  # the completion is refused for the missing evidence, so nothing is stored
+        step.server_name = suggested
+        await _note(session, user, project, step, "server_name_saved", source="suggested")
 
 
 async def save_server_name(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID, name: str) -> None:
@@ -508,7 +520,7 @@ async def save_server_name(session: AsyncSession, user: User, project: Project, 
     if problem:
         raise AppError("invalid_server_name", problem, status=400)
     step.server_name = name
-    await _note(session, user, project, step, "server_name_saved")
+    await _note(session, user, project, step, "server_name_saved", source="typed")
     await session.flush()
 
 
@@ -549,7 +561,7 @@ async def complete(session: AsyncSession, user: User, project: Project, step_id:
         step.state = AWAITING
         await _note(session, user, project, step, "checklist_step_marked_done")
     else:
-        await _require_entries(session, step)
+        await _require_entries(session, user, project, step)
         if step.evidence_required and await _count_evidence(session, step.id) < 1:
             raise AppError("evidence_required", "Upload at least one evidence file to complete this step.", status=409)
         step.state, step.done, step.progress = COMPLETE, True, 100

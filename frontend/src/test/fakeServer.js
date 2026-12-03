@@ -242,8 +242,11 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
       if (checklistOf(projectId).steps.find((x) => x.id === stepId).locked) fail('This step is locked.', 'step_locked', 409);
       if (step.state === 'pending') step.state = 'awaiting_evidence';
       else if (step.state === 'awaiting_evidence') {
-        if (step.settings?.asksServerName && !step.serverName)
-          fail('Save the server name before completing this step.', 'server_name_required', 409);
+        if (step.settings?.asksServerName && !step.serverName) {
+          if (!step.settings.serverNameSuggestion)
+            fail('This project has no customer name. Type a server name and save it.', 'server_name_required', 409);
+          step.serverName = step.settings.serverNameSuggestion;
+        }
         if ((step.settings?.evidenceSlots ?? []).some((slot) => !step.evidence.some((e) => e.slot === slot.key)))
           fail('Add a file for every evidence field.', 'evidence_required', 409);
         if (step.evidenceRequired !== false && !step.evidence.length)

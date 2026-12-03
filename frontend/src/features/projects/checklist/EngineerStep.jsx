@@ -7,7 +7,7 @@ import { StepComments } from '../StepComments';
 import { STEP_STATES } from './constants';
 import { EvidenceList } from './EvidenceList';
 import { EvidenceUpload } from './EvidenceUpload';
-import { ServerName } from './ServerName';
+import { ServerName, unsavedName, usedName } from './ServerName';
 import { StepInfo } from './StepInfo';
 import { isSkipped, StepValues } from './StepValues';
 
@@ -20,6 +20,7 @@ const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 */
 export function EngineerStep({ projectId, step, number, current, lockedText, limits, may, own, busy, actions, drag, lookup }) {
   const [opened, setOpened] = useState(null);
+  const [draftName, setDraftName] = useState(null); // what is typed in the server name box
   const complete = step.state === 'complete';
   const awaiting = step.state === 'awaiting_evidence';
   const locked = !complete && step.locked;
@@ -34,7 +35,8 @@ export function EngineerStep({ projectId, step, number, current, lockedText, lim
   const namable = may.complete && active && asksName;
   // what still stands between the engineer and Complete
   const needs = [
-    asksName && !step.serverName && 'Save the server name to complete this step.',
+    asksName && !usedName(step) && 'Save a server name to complete this step.',
+    namable && unsavedName(step, draftName) && 'Save the name you typed before completing this step.',
     missing.length > 0 && `Add a file for: ${missing.map((slot) => slot.label).join('; ')}.`,
     !slots.length && step.evidenceRequired !== false && !step.evidence.length && 'Add at least one evidence file to complete this step.',
   ].filter(Boolean);
@@ -98,7 +100,7 @@ export function EngineerStep({ projectId, step, number, current, lockedText, lim
       )}
 
       {step.lookup && <LookupPanel step={step} source={lookup} />}
-      {namable && <ServerName step={step} busy={busy} onSave={actions.saveName} />}
+      {namable && <ServerName step={step} draft={draftName} onDraft={setDraftName} busy={busy} onSave={actions.saveName} />}
 
       {shown && hasDetail && (
         <div className="ck-detail step-panels">

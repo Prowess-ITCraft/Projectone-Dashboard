@@ -51,26 +51,42 @@ async function open(steps, options) {
 const complete = () => screen.getByRole('button', { name: 'Complete' });
 
 describe('the server name step', () => {
-  it('suggests a name, needs it saved before Complete, and keeps what was typed', async () => {
-    const { api } = await open([{ title: 'Define server name', settings: NAMED, state: 'awaiting_evidence', evidence: [file('e1')] }]);
-    const box = screen.getByLabelText('Server name');
-    expect(box).toHaveValue('Site Co Server');
-    expect(complete()).toBeDisabled();
-    expect(screen.getByText('Save the server name to complete this step.')).toBeInTheDocument();
+  const step = (extra) => ({ title: 'Define server name', settings: NAMED, state: 'awaiting_evidence', evidence: [file('e1')], ...extra });
 
+  it('uses the suggested name without a Save', async () => {
+    const { api } = await open([step()]);
+    expect(screen.getByLabelText('Server name')).toHaveValue('Site Co Server');
+    expect(screen.getByText('This suggested name is used automatically unless you change it and save.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save name' })).toBeDisabled();
+    expect(complete()).toBeEnabled();
+    fireEvent.click(complete());
+    expect(await screen.findByText('Site Co Server')).toBeInTheDocument();
+    expect(called(api, 'saveServerName')).toHaveLength(0);
+    await waitFor(() => expect(screen.queryByLabelText('Server name')).not.toBeInTheDocument()); // read only now
+  });
+
+  it('saves an edited name, and does not complete over a change that is not saved', async () => {
+    const { api } = await open([step()]);
+    const box = screen.getByLabelText('Server name');
     fireEvent.change(box, { target: { value: '   ' } });
     expect(screen.getByText('Give the server a name.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save name' })).toBeDisabled();
     fireEvent.change(box, { target: { value: 'x'.repeat(101) } });
     expect(screen.getByText('Use at most 100 characters.')).toBeInTheDocument();
 
     fireEvent.change(box, { target: { value: '  ACME-DC01 ' } });
+    expect(complete()).toBeDisabled();
+    expect(screen.getByText('Save the name you typed before completing this step.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Save name' }));
     await waitFor(() => expect(complete()).toBeEnabled());
     expect(called(api, 'saveServerName')[0].at(-1)).toBe('ACME-DC01');
     fireEvent.click(complete());
     expect(await screen.findByText('ACME-DC01')).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByLabelText('Server name')).not.toBeInTheDocument()); // read only now
+  });
+
+  it('asks for a name when the project has no customer name', async () => {
+    await open([step({ settings: { ...NAMED, serverNameSuggestion: '' } })]);
+    expect(screen.getByText('This project has no customer name. Type a server name and save it.')).toBeInTheDocument();
+    expect(complete()).toBeDisabled();
   });
 });
 

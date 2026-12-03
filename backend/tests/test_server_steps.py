@@ -8,10 +8,10 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from app.db import Database
-from app.models import AuditLog, ChecklistEvidence, ChecklistStep
+from app.models import AuditLog, ChecklistEvidence, ChecklistStep, Customer
 from tests.conftest import Clients
 from tests.test_checklist import PNG, heic
 from tests.test_lookups import BODY, VIEWS_BY_TITLE, Office, seed, server_definition
@@ -75,14 +75,12 @@ async def work(office: Office) -> Work:
 # the server name
 
 
-async def test_the_server_name_is_suggested_saved_trimmed_and_required(work: Work) -> None:
+async def test_a_typed_server_name_is_saved_trimmed_and_wins_over_the_suggestion(work: Work) -> None:
     step = await work.finish_before(NAME_STEP)
     assert step["settings"]["asks_server_name"] and step["settings"]["server_name_suggestion"] == "Acme Ltd Server"
     assert step["server_name"] is None
     assert (await work.post(step, "complete")).status_code == 204  # marked done, to take evidence
     assert (await work.upload(step)).status_code == 204
-    refused = await work.post(step, "complete")
-    assert refused.status_code == 409 and refused.json()["code"] == "server_name_required"
 
     for bad in ("", "   ", "x" * 101, "two\nlines", "tab\there"):
         answer = await work.name(step, bad)
@@ -99,9 +97,47 @@ async def test_the_server_name_is_suggested_saved_trimmed_and_required(work: Wor
     entries = await work.audit("server_name_saved")
     assert len(entries) == 3
     assert "ACME" not in json.dumps([e.details for e in entries])
-    assert set(entries[0].details or {}) == {"stepId", "actor"}
+    assert {(e.details or {})["source"] for e in entries} == {"typed"}
+    assert set(entries[0].details or {}) == {"stepId", "actor", "source"}
     shown = (await work.office.admin.get(f"/projects/{work.office.project}/checklist")).json()["steps"]
     assert next(s for s in shown if s["title"] == NAME_STEP)["server_name"] == "ACME-DC01"
+
+
+async def test_completing_without_saving_stores_the_suggestion_worked_out_by_the_server(work: Work) -> None:
+    step = await work.finish_before(NAME_STEP)
+    assert (await work.post(step, "complete")).status_code == 204
+    # without evidence the completion is refused and no name is stored
+    assert (await work.post(step, "complete")).json()["code"] == "evidence_required"
+    assert (await work.step(NAME_STEP))["server_name"] is None and await work.audit("server_name_saved") == []
+    assert (await work.upload(step)).status_code == 204
+    # a name sent with the completion is ignored
+    sent = {"server_name": "EVIL", "name": "EVIL"}
+    assert (await work.post(step, "complete", sent)).status_code == 204
+    done = await work.step(NAME_STEP)
+    assert (done["state"], done["server_name"]) == ("complete", "Acme Ltd Server")
+    (entry,) = await work.audit("server_name_saved")
+    assert (entry.details or {})["source"] == "suggested"
+    assert "Acme" not in json.dumps(entry.details)
+
+
+@pytest.mark.parametrize(("customer", "suggested"), [("  ", ""), ("x" * 200, "x" * 100)])
+async def test_the_suggestion_needs_a_customer_name_and_is_kept_within_the_limit(
+    work: Work, database: Database, customer: str, suggested: str
+) -> None:
+    async with database.sessions() as session, session.begin():
+        await session.execute(update(Customer).values(name=customer))
+    step = await work.finish_before(NAME_STEP)
+    assert step["settings"]["server_name_suggestion"] == suggested
+    assert (await work.post(step, "complete")).status_code == 204
+    assert (await work.upload(step)).status_code == 204
+    answer = await work.post(step, "complete")
+    if suggested:
+        assert answer.status_code == 204 and (await work.step(NAME_STEP))["server_name"] == suggested
+        return
+    assert answer.status_code == 409 and "no customer name" in answer.json()["message"]
+    assert (await work.step(NAME_STEP))["state"] == "awaiting_evidence"
+    assert (await work.name(step, "DC01")).status_code == 204
+    assert (await work.post(step, "complete")).status_code == 204
 
 
 async def test_only_the_engineer_assigned_now_saves_a_name_or_skips(work: Work) -> None:

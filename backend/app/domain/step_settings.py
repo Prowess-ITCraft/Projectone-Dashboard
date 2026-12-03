@@ -1,7 +1,7 @@
 """What a checklist step asks for beyond the ordinary, taken from SOP step params. Pure functions.
 
-"required_fields": ["server_name"]      a server name must be saved before the step can be completed
-"default_template": "{customer_name} Server"   the suggestion shown in the name box
+"required_fields": ["server_name"]      the step stores a server name; the suggestion is used unless one is typed
+"default_template": "{customer_name} Server"   the suggested name
 "slots": [{"key": ..., "label": ...}]   separate evidence fields, each needing at least one file
 "optional": true, "skip_with_reason": true     the engineer may skip the step, giving a reason
 "sub_points": ["...", "..."]            shown under the step
@@ -40,18 +40,25 @@ def lookup_of(params: dict[str, Any]) -> dict[str, str] | None:
     return None
 
 
+def suggested_name(params: dict[str, Any], customer_name: str) -> str:
+    """The name used when the engineer types none: the template with the customer's name, trimmed to the limit. Empty
+    when the project has no customer name, because the template alone would name nothing."""
+    customer = "".join(c for c in customer_name if unicodedata.category(c) not in ("Cc", "Cs", "Zl", "Zp")).strip()
+    if not customer:
+        return ""
+    template = str(params.get("default_template") or "{customer_name} Server")
+    return template.replace("{customer_name}", customer).strip()[:SERVER_NAME_MAX].strip()
+
+
 def settings(params: dict[str, Any], customer_name: str) -> dict[str, Any] | None:
     """What the screens need, or None for an ordinary step."""
     asks = asks_server_name(params)
-    template = str(params.get("default_template") or "{customer_name} Server")
     sub_points = params.get("sub_points")
     out: dict[str, Any] = {
         "optional": params.get("optional") is True,
         "can_skip": can_skip(params),
         "asks_server_name": asks,
-        "server_name_suggestion": template.replace("{customer_name}", customer_name).strip()[:SERVER_NAME_MAX]
-        if asks
-        else "",
+        "server_name_suggestion": suggested_name(params, customer_name) if asks else "",
         "evidence_slots": slots_of(params),
         "sub_points": [str(p) for p in sub_points] if isinstance(sub_points, list) else [],
     }
