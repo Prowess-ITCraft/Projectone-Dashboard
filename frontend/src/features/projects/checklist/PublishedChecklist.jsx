@@ -101,7 +101,7 @@ export function PublishedChecklist({ projectId, name, checklist, steps, optional
                       </p>
                       {shown && (
                         <div className="ck-detail step-panels">
-                          <EvidenceList projectId={projectId} step={step} />
+                          <EvidenceList projectId={projectId} step={step} canDownload />
                           <StepComments projectId={projectId} step={step} canAct={false} />
                         </div>
                       )}

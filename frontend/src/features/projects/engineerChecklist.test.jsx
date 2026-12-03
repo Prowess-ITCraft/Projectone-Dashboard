@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import App from '@/app/App.jsx';
 import { ADMIN, ENGINEER, makeApi, renderApp } from '@/test/providers.jsx';
@@ -182,6 +182,20 @@ describe('the engineer checklist', () => {
     expect(screen.queryByRole('button', { name: 'Set back to not started' })).not.toBeInTheDocument();
   });
 
+  it('lets an engineer view evidence but not download it', async () => {
+    const evidence = [{ id: 'e1', name: 'done.png', mediaType: 'image/png', size: 4, uploadedByName: 'Ravi', uploadedAt: 0 }];
+    const ctx = await setup([{ title: 'Rack the server', state: 'awaiting_evidence', evidence }]);
+    // jsdom has no object URLs
+    const { createObjectURL, revokeObjectURL } = URL;
+    onTestFinished(() => void Object.assign(URL, { createObjectURL, revokeObjectURL }));
+    Object.assign(URL, { createObjectURL: () => 'blob:evidence', revokeObjectURL: () => {} });
+    await open(ctx);
+    fireEvent.click(await screen.findByRole('button', { name: 'View done.png' }));
+    expect(await within(screen.getByRole('dialog')).findByRole('img', { name: 'done.png' })).toBeInTheDocument();
+    expect(called(ctx, 'getEvidenceViewBlob')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /Download/ })).not.toBeInTheDocument();
+  });
+
   it('locks the evidence of a completed step but still accepts comments', async () => {
     const evidence = [
       { id: 'e1', name: 'done.png', mediaType: 'image/png', size: 4, uploadedByName: 'Ravi', uploadedAt: 0, canRemove: true },
@@ -298,6 +312,7 @@ describe('the engineer checklist', () => {
     expect(await screen.findByText('Cable is short')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'View done.png' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: WRITES })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Download/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
     expect(document.querySelector('input[type="file"]')).toBeNull();
     expect(document.querySelector('[draggable="true"]')).toBeNull();

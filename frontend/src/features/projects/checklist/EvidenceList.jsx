@@ -7,7 +7,7 @@ import { formatTimestamp } from '../labels';
 /* The types the server's inline view route accepts; a browser cannot show HEIC */
 const VIEWABLE = new Set(['image/jpeg', 'image/png', 'application/pdf']);
 
-function Viewer({ projectId, item, onClose }) {
+function Viewer({ projectId, item, canDownload, onClose }) {
   const api = useApi();
   const [state, setState] = useState({ url: '', error: '' });
   useEffect(() => {
@@ -34,7 +34,7 @@ function Viewer({ projectId, item, onClose }) {
       {state.url &&
         (item.mediaType === 'application/pdf' ? (
           <object className="viewer viewer-tall" data={state.url} type="application/pdf" aria-label={item.name}>
-            <p className="viewer-empty">This browser cannot show the file here. Use Download instead.</p>
+            <p className="viewer-empty">This browser cannot show the file here.{canDownload && ' Use Download instead.'}</p>
           </object>
         ) : (
           <img className="ck-image" src={state.url} alt={item.name} />
@@ -43,8 +43,9 @@ function Viewer({ projectId, item, onClose }) {
   );
 }
 
-/* The evidence of one step: view it in the page or download it. With `onRemove`, the person's own files can be removed. */
-export function EvidenceList({ projectId, step, onRemove, busy: parentBusy = false }) {
+/* The evidence of one step, viewed in the page. `canDownload` (the Admin) adds Download; with `onRemove`, the person's own
+   files can be removed. */
+export function EvidenceList({ projectId, step, canDownload = false, onRemove, busy: parentBusy = false }) {
   const api = useApi();
   const [viewing, setViewing] = useState(null);
   const [run, { busy, error }] = useAction();
@@ -77,15 +78,17 @@ export function EvidenceList({ projectId, step, onRemove, busy: parentBusy = fal
                   View
                 </button>
               )}
-              <button
-                type="button"
-                className="btn ghost sm"
-                disabled={busy}
-                aria-label={`Download ${item.name}`}
-                onClick={() => download(item)}
-              >
-                Download
-              </button>
+              {canDownload && (
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  disabled={busy}
+                  aria-label={`Download ${item.name}`}
+                  onClick={() => download(item)}
+                >
+                  Download
+                </button>
+              )}
               {onRemove && item.canRemove && (
                 <button
                   type="button"
@@ -103,7 +106,7 @@ export function EvidenceList({ projectId, step, onRemove, busy: parentBusy = fal
       ) : (
         <p className="note">No evidence yet.</p>
       )}
-      {viewing && <Viewer projectId={projectId} item={viewing} onClose={() => setViewing(null)} />}
+      {viewing && <Viewer projectId={projectId} item={viewing} canDownload={canDownload} onClose={() => setViewing(null)} />}
     </section>
   );
 }
