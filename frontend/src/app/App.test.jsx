@@ -79,7 +79,7 @@ describe('project tabs', () => {
       expect(screen.queryByRole('link', { name: new RegExp(`^${gone}`) })).not.toBeInTheDocument();
     for (const [tab, text] of [
       ['Order lines', /There are no order lines yet/],
-      ['Overview', /Choose a file or drop it here/],
+      ['Overview', /No lookup table yet/],
       ['Checklist', new RegExp(NO_COMPONENTS.slice(0, 30))],
     ]) {
       fireEvent.click(screen.getByRole('link', { name: new RegExp(`^${tab}`) }));

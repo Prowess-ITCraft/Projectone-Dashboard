@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { CheckCircleIcon, LockIcon } from '@phosphor-icons/react';
 import { StatusBadge } from '@/components';
 import { formatTimestamp } from '../labels';
+import { LookupPanel } from '../lookup/LookupPanel';
 import { StepComments } from '../StepComments';
 import { STEP_STATES } from './constants';
 import { EvidenceList } from './EvidenceList';
@@ -15,7 +16,7 @@ const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   Write controls appear only for what the engineer may do now (`may`); `own` carries the move and delete controls of a
   step he added himself.
 */
-export function EngineerStep({ projectId, step, number, current, lockedText, limits, may, own, busy, actions, drag }) {
+export function EngineerStep({ projectId, step, number, current, lockedText, limits, may, own, busy, actions, drag, lookup }) {
   const [opened, setOpened] = useState(null);
   const complete = step.state === 'complete';
   const awaiting = step.state === 'awaiting_evidence';
@@ -81,6 +82,8 @@ export function EngineerStep({ projectId, step, number, current, lockedText, lim
           <LockIcon size={15} aria-hidden="true" /> {lockedText}
         </p>
       )}
+
+      {step.lookup && <LookupPanel step={step} source={lookup} />}
 
       {shown && hasDetail && (
         <div className="ck-detail step-panels">

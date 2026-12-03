@@ -68,6 +68,7 @@ const toStep = (s) => ({
   evidenceHint: s.evidence_hint ?? '',
   sopVersionId: s.sop_version_id ?? null,
   sopStepId: s.sop_step_id ?? null,
+  lookup: s.lookup ?? null,
   addedByName: s.added_by_name ?? null,
   addedAt: s.added_at ? Date.parse(s.added_at) : null,
   addReason: s.add_reason ?? null,
@@ -89,6 +90,22 @@ const toSummary = (c) => ({
   stepsDone: c.steps_done,
   publishedAt: c.published_at ? Date.parse(c.published_at) : null,
 });
+
+const toLookupTable = (t) => ({
+  customerName: t.customer_name,
+  location: t.location,
+  counts: t.counts,
+  warnings: t.warnings,
+  views: t.views,
+});
+const toLookup = (l) =>
+  l && {
+    ...toLookupTable(l),
+    version: l.version,
+    fileName: l.file_name,
+    uploadedByName: l.uploaded_by_name,
+    uploadedAt: Date.parse(l.uploaded_at),
+  };
 
 async function fileToBase64(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -144,6 +161,8 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
 
   const checklistsPath = (projectId) => `/projects/${projectId}/checklists`;
   const stepPath = (projectId, stepId) => `/projects/${projectId}/checklist/steps/${stepId}`;
+  const lookupPath = (projectId) => `/projects/${projectId}/lookups/domain`;
+  const lookupBody = async (file) => ({ name: file.name, content: await fileToBase64(file) });
 
   return Object.assign(api, {
     /* Reads everything again, after the server refused a change because the screen was out of date */
@@ -181,6 +200,11 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
     getEvidenceViewBlob: async (projectId, evidenceId) =>
       (await client.raw(`/projects/${projectId}/checklist/evidence/${evidenceId}/view`)).blob(),
     getOptionalSopStepIds,
+
+    /* The customer lookup sheet of a project. A preview stores nothing. */
+    getLookup: async (projectId) => toLookup((await client.get(lookupPath(projectId))).lookup),
+    previewLookup: async (projectId, file) => toLookupTable(await client.post(`${lookupPath(projectId)}/preview`, await lookupBody(file))),
+    saveLookup: async (projectId, file) => changed(client.post(lookupPath(projectId), await lookupBody(file))),
 
     /* An engineer's own extra steps; deleting one uses deleteStep above */
     addOwnStep: (projectId, checklistId, { title, instructions, reason, afterStepId }) =>

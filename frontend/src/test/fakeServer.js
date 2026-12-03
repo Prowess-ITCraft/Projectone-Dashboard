@@ -19,9 +19,21 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
     passwords: { ...passwords },
     me,
     handedOver: new Set(),
+    lookups: {}, // projectId -> the saved versions, oldest first
+    lookupWarnings: [{ code: 'error_value', message: 'Designation shows an Excel error such as #N/A on row 24.' }],
     calls: [],
   };
   const authListeners = new Set();
+  const lookupTable = () => {
+    const view = (name) => ({ columns: [`${name} column`, 'Department'], rows: [[`${name} row`, 'Accounts']] });
+    return {
+      customerName: 'Site Co',
+      location: 'Vashi',
+      counts: { users: 2, departments: 1, locations: 1 },
+      warnings: state.lookupWarnings,
+      views: Object.fromEntries(['departments', 'users', 'groups', 'folders', 'rights', 'policies', 'full'].map((v) => [v, view(v)])),
+    };
+  };
   const changed = (value) => {
     api.changed();
     return value;
@@ -270,6 +282,27 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
       record('addStepComment', projectId, stepId, body);
       find(projectId, stepId).comments.push({ id: id('c'), body, authorName: state.me?.name ?? '', createdAt: Date.now() });
       return changed(null);
+    },
+    /* The lookup sheet. The fake "reads" every file as the same small table. */
+    async getLookup(projectId) {
+      state.calls.push(['getLookup', projectId]);
+      return state.lookups[projectId]?.at(-1) ?? null;
+    },
+    async previewLookup(projectId, file) {
+      record('previewLookup', projectId, file.name);
+      return lookupTable();
+    },
+    async saveLookup(projectId, file) {
+      record('saveLookup', projectId, file.name);
+      const versions = (state.lookups[projectId] ??= []);
+      versions.push({
+        ...lookupTable(),
+        version: versions.length + 1,
+        fileName: file.name,
+        uploadedByName: 'Asha',
+        uploadedAt: 0,
+      });
+      return changed(versions.at(-1));
     },
     getEvidenceBlob: async () => new Blob(['x'], { type: 'image/png' }),
     getEvidenceViewBlob: async (projectId, evidenceId) => {

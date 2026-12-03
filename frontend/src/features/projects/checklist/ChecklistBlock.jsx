@@ -63,11 +63,11 @@ function Generate({ projectId, name, module, why, write, state }) {
 }
 
 /* One component of the project and its checklist: none, draft or published */
-export function ChecklistBlock({ projectId, name, module, checklist, steps, optional, why }) {
+export function ChecklistBlock({ projectId, name, module, checklist, steps, optional, why, lookup }) {
   const [write, state] = useWrite();
   const kind = checklist?.status ?? 'none';
   const badge = STATES[kind];
-  const shared = { projectId, name, checklist, steps, optional, why, write, state };
+  const shared = { projectId, name, checklist, steps, optional, why, write, state, lookup };
 
   return (
     <section aria-label={name}>

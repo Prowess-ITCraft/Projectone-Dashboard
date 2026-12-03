@@ -22,7 +22,7 @@ const QUESTIONS = {
   order they are done in. With `viewOnly` there is no write control at all. A refusal (403 or 409) is shown here, so it
   stays on screen after the refresh has taken away the control that caused it.
 */
-export function EngineerBlock({ projectId, name, steps, limits, actorId, allowed, viewOnly }) {
+export function EngineerBlock({ projectId, name, steps, limits, actorId, allowed, viewOnly, lookup }) {
   const api = useApi();
   const [write, state] = useWrite();
   const [confirm, setConfirm] = useState(null); // { kind: 'delete' | 'undo', step }
@@ -145,6 +145,7 @@ export function EngineerBlock({ projectId, name, steps, limits, actorId, allowed
                         busy={state.busy}
                         actions={actionsFor(step)}
                         drag={dragFor(step, own)}
+                        lookup={lookup}
                       />
                     );
                   })}

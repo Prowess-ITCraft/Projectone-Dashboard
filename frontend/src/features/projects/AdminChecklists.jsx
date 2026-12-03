@@ -4,6 +4,7 @@ import { moduleLabel } from '@/domain/modules';
 import { lockedByStatus } from '@/domain/projects';
 import { ChecklistBlock } from './checklist/ChecklistBlock';
 import { useAutoRefresh } from './checklist/useAutoRefresh';
+import { useStepLookup } from './lookup/useStepLookup';
 
 export const NO_COMPONENTS = 'No components yet. Checklists appear here once the order lines are classified and confirmed.';
 
@@ -46,6 +47,7 @@ export default function AdminChecklists({ snapshot }) {
   const optional = useApiQuery((api) => (versions.length ? api.getOptionalSopStepIds(versions) : Promise.resolve([])), [versions.join()]);
 
   useAutoRefresh(reload);
+  const lookup = useStepLookup(project.id, data?.steps);
 
   if (loading) return <LoadingState label="Loading the checklists" />;
   if (!data) return <ErrorState title="The checklists could not be loaded" message={error?.message} onRetry={reload} />;
@@ -69,6 +71,7 @@ export default function AdminChecklists({ snapshot }) {
             steps={checklist ? data.steps.filter((s) => s.checklistId === checklist.id) : []}
             optional={optionalIds}
             why={why}
+            lookup={lookup}
           />
         ))
       ) : (

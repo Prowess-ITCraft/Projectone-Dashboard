@@ -309,32 +309,6 @@ describe('documents and review', () => {
   });
 });
 
-describe('lookup table', () => {
-  const csv = (name = 'users.csv') => new File(['User,Dept\n"Asha, K",Finance\nRavi,HR\n'], name, { type: 'text/csv' });
-
-  it('shows an uploaded CSV as a table on the overview, and can remove it', async () => {
-    const api = apiRecognising('pi');
-    const project = await projectWith(api);
-    renderApp(<AppRoutes />, { path: `/projects/${project.id}`, api });
-    fireEvent.change(await screen.findByLabelText(/drop it here, Lookup table/), { target: { files: [csv()] } });
-    expect(await screen.findByText('Asha, K')).toBeInTheDocument();
-    expect(screen.getByRole('columnheader', { name: 'Dept' })).toBeInTheDocument();
-    expect((await api.getProject(project.id)).project.lookupTable.name).toBe('users.csv');
-    fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
-    expect(await screen.findByLabelText(/drop it here, Lookup table/)).toBeInTheDocument();
-  });
-
-  it('keeps a PDF and offers a button to open it, and refuses other file types', async () => {
-    const api = apiRecognising('pi');
-    const project = await projectWith(api);
-    renderApp(<AppRoutes />, { path: `/projects/${project.id}`, api });
-    fireEvent.change(await screen.findByLabelText(/drop it here, Lookup table/), { target: { files: [new File(['x'], 'photo.png')] } });
-    expect(await screen.findByText(/photo\.png: Only PDF, Excel or CSV/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/drop it here, Lookup table/), { target: { files: [pdf('lookup.pdf')] } });
-    expect(await screen.findByRole('button', { name: 'Open the PDF' })).toBeInTheDocument();
-  });
-});
-
 describe('project page', () => {
   it('shows the stage tracker with the entry path blocking until it is chosen, and the reason for each locked stage', async () => {
     const api = apiRecognising('pi');

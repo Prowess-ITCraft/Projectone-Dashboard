@@ -4,6 +4,7 @@ import { useApi } from '@/data/api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CHECKLIST_PHASES } from './constants';
 import { StepDialog } from './StepDialog';
+import { LookupPanel } from '../lookup/LookupPanel';
 import { StepInfo } from './StepInfo';
 
 /* The ids of every step, in order, after moving `id` to where `targetId` is; null when that is not a move. Dragging and
@@ -22,7 +23,7 @@ function movedOrder(steps, id, targetId) {
   A draft checklist: the Admin adds, edits, deletes and reorders steps (by dragging, or with the Move up and Move down
   buttons), then publishes or discards it. `why` is set when the project is not in progress.
 */
-export function DraftChecklist({ projectId, name, checklist, steps, optional, why, write, state }) {
+export function DraftChecklist({ projectId, name, checklist, steps, optional, why, write, state, lookup }) {
   const api = useApi();
   const [editing, setEditing] = useState(null); // 'new' or a step
   const [confirm, setConfirm] = useState(null); // { kind: 'publish' | 'discard' | 'delete', step }
@@ -144,6 +145,7 @@ export function DraftChecklist({ projectId, name, checklist, steps, optional, wh
                         Delete
                       </button>
                     </div>
+                    {step.lookup && <LookupPanel step={step} source={lookup} />}
                   </li>
                 ))}
               </ol>

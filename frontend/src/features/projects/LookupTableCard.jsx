@@ -1,175 +1,161 @@
-import { useEffect, useId, useState } from 'react';
-import { ArrowSquareOutIcon, TrashIcon, UploadSimpleIcon } from '@phosphor-icons/react';
-import { Card, DataTable, Notice } from '@/components';
+import { useRef, useState } from 'react';
+import { UploadSimpleIcon } from '@phosphor-icons/react';
+import { Card, LoadingState, Notice } from '@/components';
 import { useActor } from '@/app/actor';
-import { useApi } from '@/data/api';
+import { useApi, useApiQuery } from '@/data/api';
 import { can } from '@/domain/permissions';
-import { LOOKUP_ACCEPT_ATTRIBUTE, LOOKUP_ACCEPTED_TEXT, lookupProblem, parseCsv } from '@/domain/files';
 import { lockedByStatus } from '@/domain/projects';
-import { useAction } from '@/lib/useAction';
+import { useWrite } from './checklist/useWrite';
 import { formatTimestamp } from './labels';
+import { LOOKUP_VIEWS, lookupFileProblem } from './lookup/constants';
+import { LookupTable } from './lookup/LookupTable';
 
-/* A CSV is read and drawn as a table; any other kind of file opens through a button */
-function useStoredFile(fileId) {
-  const api = useApi();
-  const [file, setFile] = useState(null);
-  useEffect(() => {
-    let current = true;
-    api.getFile(fileId).then((f) => current && setFile({ fileId, f: f ?? false }));
-    return () => {
-      current = false;
-    };
-  }, [api, fileId]);
-  return file && file.fileId === fileId ? file.f : null;
-}
+const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-function CsvTable({ blob }) {
-  const [rows, setRows] = useState(null);
-  useEffect(() => {
-    let current = true;
-    blob.text().then((t) => current && setRows(parseCsv(t)));
-    return () => {
-      current = false;
-    };
-  }, [blob]);
-  if (!rows) return <p className="muted">Reading the table.</p>;
-  if (!rows.length) return <p className="muted">The file has no rows.</p>;
-  const [head, ...body] = rows;
+function Warnings({ warnings }) {
+  if (!warnings.length) return <p className="note">No problems found in the sheet.</p>;
   return (
-    <div className="lookup-table">
-      <DataTable columns={head.map((h, i) => h || `Column ${i + 1}`)} isEmpty={!body.length} empty="The table has a header and no rows.">
-        {body.map((r, i) => (
-          <tr key={i}>
-            {head.map((_, c) => (
-              <td key={c}>{r[c] ?? ''}</td>
-            ))}
-          </tr>
+    <div className="lk-warnings">
+      <p className="note">{count(warnings.length, 'thing')} to check. They do not stop the upload.</p>
+      <ul>
+        {warnings.map((w, i) => (
+          <li key={i}>{w.message}</li>
         ))}
-      </DataTable>
+      </ul>
     </div>
   );
 }
 
+/* What saving would give, before anything is stored */
+function Preview({ file, table, busy, onSave, onCancel }) {
+  return (
+    <section className="stack" aria-label="Preview of the lookup table">
+      <p>
+        <b>{file.name}</b>: {count(table.counts.users, 'user')}, {count(table.counts.departments, 'department')},{' '}
+        {count(table.counts.locations, 'location section')}.
+      </p>
+      <p>
+        Customer name read: {table.customerName || 'none'}. Location read: {table.location || 'none'}.
+      </p>
+      <Warnings warnings={table.warnings} />
+      <p className="note">Nothing is saved yet.</p>
+      <div className="action-row">
+        <button type="button" className="btn sm" disabled={busy} onClick={onSave}>
+          Save
+        </button>
+        <button type="button" className="btn ghost sm" disabled={busy} onClick={onCancel}>
+          Cancel
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function Saved({ lookup }) {
+  const [tab, setTab] = useState(LOOKUP_VIEWS[0][0]);
+  return (
+    <div className="stack">
+      <div>
+        <b>{lookup.fileName}</b>
+        <p className="note">
+          Version {lookup.version}, uploaded by {lookup.uploadedByName}, {formatTimestamp(lookup.uploadedAt)}.{' '}
+          {count(lookup.counts.users, 'user')}, {count(lookup.counts.departments, 'department')}.
+        </p>
+      </div>
+      {lookup.warnings.length > 0 && <Warnings warnings={lookup.warnings} />}
+      <div className="lk-tabs" role="tablist" aria-label="Views of the lookup table">
+        {LOOKUP_VIEWS.map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            className={`btn sm${tab === key ? '' : ' ghost'}`}
+            onClick={() => setTab(key)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <LookupTable view={lookup.views[tab]} label={LOOKUP_VIEWS.find(([key]) => key === tab)[1]} />
+    </div>
+  );
+}
+
+/*
+  The Admin's lookup table of a project: the filled Excel sheet, uploaded as it is, at any time while the project is in
+  progress. It is previewed first; saving makes a new version. It never touches a checklist.
+*/
 export function LookupTableCard({ project }) {
   const api = useApi();
   const { actor } = useActor();
-  const id = useId();
-  const [run, { busy, error, clear }] = useAction();
+  const input = useRef(null);
+  const [write, state] = useWrite();
   const [problem, setProblem] = useState('');
-  const [dragging, setDragging] = useState(false);
-  const table = project.lookupTable;
-  const stored = useStoredFile(table?.fileId);
-  const allowed = can(actor, 'upload') && !lockedByStatus(project);
+  const [pending, setPending] = useState(null); // { file, table }
+  const { data, error, loading, reload } = useApiQuery(async (a) => ({ lookup: await a.getLookup(project.id) }), [project.id]);
+  const why = lockedByStatus(project);
+  const mayUpload = can(actor, 'manage_lookup');
+  const lookup = data?.lookup;
 
-  const take = (files) => {
-    const file = files?.[0];
-    if (!file || !allowed) return;
-    const why = lookupProblem(file);
-    setProblem(why ? `${file.name}: ${why}` : '');
-    if (!why) {
-      clear();
-      run(() => api.setLookupTable({ projectId: project.id, file, actor }));
-    }
+  const pick = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    state.clear();
+    setPending(null);
+    const bad = lookupFileProblem(file);
+    setProblem(bad ? `${file.name}: ${bad}` : '');
+    if (!bad) write(async () => setPending({ file, table: await api.previewLookup(project.id, file) }));
   };
-
-  const open = () => {
-    if (!stored) return;
-    const url = URL.createObjectURL(stored.blob);
-    if (table.kind === 'pdf') window.open(url, '_blank', 'noopener');
-    else {
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = table.name;
-      a.click();
-    }
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  const save = async () => {
+    if ((await write(() => api.saveLookup(project.id, pending.file))) !== 'failed') setPending(null);
   };
 
   return (
-    <Card title="Lookup table" hint={table ? undefined : 'Optional'} className="upload-card">
-      {(error || problem) && <Notice tone="error">{error || problem}</Notice>}
-      {table ? (
-        <>
-          <div className="lookup-file">
-            <div>
-              <b>{table.name}</b>
-              <small>
-                Added by {table.uploadedBy}, {formatTimestamp(table.uploadedAt)}
-              </small>
-            </div>
-            <div className="action-row">
-              <button type="button" className="btn ghost sm" onClick={open} disabled={!stored}>
-                <ArrowSquareOutIcon size={15} aria-hidden="true" />
-                {table.kind === 'pdf' ? 'Open the PDF' : 'Open the file'}
-              </button>
-              {allowed && (
-                <>
-                  <label className="btn ghost sm" htmlFor={`${id}-file`}>
-                    <UploadSimpleIcon size={15} aria-hidden="true" />
-                    Replace
-                  </label>
-                  <button
-                    type="button"
-                    className="btn ghost sm"
-                    disabled={busy}
-                    onClick={() => run(() => api.removeLookupTable(project.id, { actor }))}
-                  >
-                    <TrashIcon size={15} aria-hidden="true" />
-                    Remove
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-          {table.kind === 'csv' && stored && <CsvTable blob={stored.blob} />}
-          {table.kind !== 'csv' && table.kind !== 'pdf' && (
-            <small className="muted">Excel files open in their own program, so use the button to read the table.</small>
+    <section aria-label="Lookup table">
+      <Card title="Lookup table" hint={lookup ? undefined : 'Customer details for the checklist steps'}>
+        <div className="stack">
+          {(problem || state.error) && <Notice tone="error">{problem || state.error}</Notice>}
+          {loading && <LoadingState label="Loading the lookup table" />}
+          {!loading && error && (
+            <Notice
+              tone="error"
+              actions={
+                <button type="button" className="btn ghost sm" onClick={reload}>
+                  Try again
+                </button>
+              }
+            >
+              The lookup table could not be loaded. {error.message}
+            </Notice>
           )}
-          <input
-            id={`${id}-file`}
-            type="file"
-            accept={LOOKUP_ACCEPT_ATTRIBUTE}
-            className="sr-only"
-            aria-label="Replace the lookup table"
-            disabled={!allowed || busy}
-            onChange={(e) => {
-              take(e.target.files);
-              e.target.value = '';
-            }}
-          />
-        </>
-      ) : (
-        <label
-          htmlFor={`${id}-file`}
-          className={`dropzone${dragging ? ' dragging' : ''}${!allowed ? ' disabled' : ''}`}
-          onDragOver={(e) => {
-            e.preventDefault();
-            if (allowed) setDragging(true);
-          }}
-          onDragLeave={() => setDragging(false)}
-          onDrop={(e) => {
-            e.preventDefault();
-            setDragging(false);
-            take(e.dataTransfer.files);
-          }}
-        >
-          <UploadSimpleIcon size={22} aria-hidden="true" />
-          <span className="strong">{busy ? 'Adding the file' : 'Choose a file or drop it here'}</span>
-          <small>{LOOKUP_ACCEPTED_TEXT}, up to 25 MB</small>
-          <input
-            id={`${id}-file`}
-            aria-label="Choose a file or drop it here, Lookup table"
-            type="file"
-            accept={LOOKUP_ACCEPT_ATTRIBUTE}
-            className="sr-only"
-            disabled={!allowed || busy}
-            onChange={(e) => {
-              take(e.target.files);
-              e.target.value = '';
-            }}
-          />
-        </label>
-      )}
-    </Card>
+          {data && !lookup && !pending && (
+            <p className="note">No lookup table yet. Upload the filled Excel sheet (.xlsx, up to 5 MB) as it is.</p>
+          )}
+          {data && mayUpload && !pending && (
+            <div className="action-row">
+              <button type="button" className="btn ghost sm" disabled={Boolean(why) || state.busy} onClick={() => input.current?.click()}>
+                <UploadSimpleIcon size={15} aria-hidden="true" />
+                {state.busy ? 'Reading the file' : lookup ? 'Replace' : 'Upload (.xlsx)'}
+              </button>
+              <input
+                ref={input}
+                type="file"
+                accept=".xlsx"
+                className="sr-only"
+                tabIndex={-1}
+                aria-label="Choose the lookup sheet"
+                disabled={Boolean(why)}
+                onChange={pick}
+              />
+              {why && <small>{why}</small>}
+            </div>
+          )}
+          {pending && <Preview {...pending} busy={state.busy} onSave={save} onCancel={() => setPending(null)} />}
+          {lookup && !pending && <Saved lookup={lookup} />}
+        </div>
+      </Card>
+    </section>
   );
 }
