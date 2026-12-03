@@ -39,7 +39,7 @@
       "phase": "installation",
       "title": "All components initialization check (must match the order 100%)",
       "evidence_required": true,
-      "evidence_hint": "Three images: system / BIOS screenshot, RAID screenshot, RPS photo, matching the order",
+      "evidence_hint": "A photo or screenshot in each field: Components initialization check (must match the order 100%); RAID; RPS (Redundant Power Supply)",
       "params": {
         "slots": [
           { "key": "components", "label": "Components initialization check (must match the order 100%)" },

@@ -335,7 +335,8 @@ async def live_params(
 ) -> dict[tuple[uuid.UUID, str], dict[str, Any]]:
     """The params of checklist steps as they are NOW: from the step of the same title (trimmed, any case) in the newest
     published version of the step's SOP set, whatever version the checklist was copied from. Keyed by (the copied
-    version, the title); use `params_of`. One query for the steps of each set."""
+    version, the title); use `params_of`. Each also carries that step's evidence hint under `_hint`. One query for the
+    steps of each set."""
     if not version_ids:
         return {}
     rows = await session.execute(select(SopVersion.id, SopVersion.sop_set_id).where(SopVersion.id.in_(version_ids)))
@@ -349,8 +350,10 @@ async def live_params(
             .limit(1)
             .scalar_subquery()
         )
-        steps = await session.execute(select(SopStep.title, SopStep.params).where(SopStep.version_id == newest))
-        by_set[set_id] = {_title_key(title): params for title, params in steps.all() if params}
+        steps = await session.execute(
+            select(SopStep.title, SopStep.params, SopStep.evidence_hint).where(SopStep.version_id == newest)
+        )
+        by_set[set_id] = {_title_key(title): {**params, "_hint": hint} for title, params, hint in steps.all() if params}
     return {
         (version_id, title): params for version_id, set_id in set_of.items() for title, params in by_set[set_id].items()
     }

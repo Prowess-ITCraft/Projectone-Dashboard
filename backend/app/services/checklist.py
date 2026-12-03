@@ -276,7 +276,8 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                     position=s.position,
                     title=s.title,
                     evidence_required=s.evidence_required,
-                    evidence_hint=s.evidence_hint,
+                    # with separate fields the hint must name the fields shown now, not the ones of the copy
+                    evidence_hint=params["_hint"] if step_settings.slots_of(params) else s.evidence_hint,
                     sop_version_id=s.sop_version_id,
                     sop_step_id=s.sop_step_id,
                     state=s.state,
@@ -450,12 +451,12 @@ async def _drop_evidence(session: AsyncSession, step_id: uuid.UUID) -> None:
         await session.execute(delete(StoredFile).where(StoredFile.id.in_(file_ids)))
 
 
-async def _count_evidence(session: AsyncSession, step_id: uuid.UUID) -> int:
-    return (
-        await session.execute(
-            select(func.count()).select_from(ChecklistEvidence).where(ChecklistEvidence.step_id == step_id)
-        )
-    ).scalar_one()
+async def _count_evidence(session: AsyncSession, step_id: uuid.UUID, slot: str | None = None) -> int:
+    """The files of a step, or with `slot` only those of that evidence field."""
+    query = select(func.count()).select_from(ChecklistEvidence).where(ChecklistEvidence.step_id == step_id)
+    if slot is not None:
+        query = query.where(ChecklistEvidence.slot == slot)
+    return (await session.execute(query)).scalar_one()
 
 
 async def _note(
@@ -632,6 +633,12 @@ async def add_evidence(
         raise AppError("unknown_slot", "Choose which evidence field this file belongs to.", status=400)
     if not slots and slot is not None:
         raise AppError("unknown_slot", "This step has no separate evidence fields.", status=400)
+    # a step with separate fields allows that many files in each field; files with no field use up none of it
+    if await _count_evidence(session, step.id, slot) >= settings.evidence_max_files:
+        where = "Each evidence field" if slot else "A step"
+        raise AppError(
+            "too_many_files", f"{where} can have at most {settings.evidence_max_files} evidence files.", status=409
+        )
     # the encoded text is about a third larger than the file; refuse an oversized one before decoding it
     if len(content_b64) > settings.evidence_max_bytes * 4 // 3 + 8:
         raise _too_large(settings)
@@ -643,10 +650,6 @@ async def add_evidence(
         raise AppError("invalid_file", "The file is empty.", status=400)
     if len(content) > settings.evidence_max_bytes:
         raise _too_large(settings)
-    if await _count_evidence(session, step.id) >= settings.evidence_max_files:
-        raise AppError(
-            "too_many_files", f"A step can have at most {settings.evidence_max_files} evidence files.", status=409
-        )
     name = _clean_name(name)
     kind = kinds.check(name, content)
     if kind is None:

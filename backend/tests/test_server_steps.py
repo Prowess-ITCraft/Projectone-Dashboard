@@ -2,6 +2,7 @@
 how checklists generated before SOP version 3 get them without being regenerated."""
 
 import base64
+import copy
 import json
 import uuid
 from typing import Any
@@ -11,7 +12,7 @@ import pytest
 from sqlalchemy import select, update
 
 from app.db import Database
-from app.models import AuditLog, ChecklistEvidence, ChecklistStep, Customer
+from app.models import AuditLog, ChecklistEvidence, ChecklistStep, Customer, SopStep
 from tests.conftest import Clients
 from tests.test_checklist import PNG, heic
 from tests.test_lookups import BODY, VIEWS_BY_TITLE, Office, seed, server_definition
@@ -204,9 +205,70 @@ async def test_older_files_without_a_slot_do_not_count_for_one(work: Work, datab
     assert [f["slot"] for f in files].count(None) == 1
     refused = await work.post(step, "complete")
     assert refused.status_code == 409 and "RPS" in refused.json()["message"]
-    for _ in range(2):  # the limit of five files per step still counts all of them
+    for _ in range(5):  # the old file takes nothing from the field's five
         assert (await work.upload(step, "rps")).status_code == 204
     assert (await work.upload(step, "rps")).json()["code"] == "too_many_files"
+
+
+async def test_each_field_takes_five_files_and_an_ordinary_step_five_in_all(work: Work) -> None:
+    step = await work.finish_before(SLOT_STEP)
+    assert (await work.post(step, "complete")).status_code == 204
+    for _ in range(5):
+        assert (await work.upload(step, "raid")).status_code == 204
+    sixth = await work.upload(step, "raid")
+    assert (
+        sixth.status_code == 409 and sixth.json()["message"] == "Each evidence field can have at most 5 evidence files."
+    )
+    for slot in ("components", "rps"):
+        for _ in range(5):
+            assert (await work.upload(step, slot)).status_code == 204
+    assert len((await work.step(SLOT_STEP))["evidence"]) == 15
+    assert (await work.post(step, "complete")).status_code == 204
+
+    plain = await work.step("BIOS and firmware update")
+    assert (await work.post(plain, "complete")).status_code == 204
+    for _ in range(5):
+        assert (await work.upload(plain)).status_code == 204
+    assert (await work.upload(plain)).json()["message"] == "A step can have at most 5 evidence files."
+
+
+async def test_the_seed_updates_only_the_hint_of_a_stored_version_3(database: Database) -> None:
+    current = server_definition(3)
+    old = copy.deepcopy(current)
+    old["steps"][5]["evidence_hint"] = "Three images: system / BIOS screenshot, RAID screenshot, RPS photo"
+    old["steps"][5]["params"] = {"kept": True}
+    assert await seed(database, old) is True
+
+    async def stored() -> list[tuple[Any, ...]]:
+        async with database.sessions() as session:
+            rows = await session.execute(
+                select(SopStep.id, SopStep.title, SopStep.evidence_hint, SopStep.params).order_by(SopStep.id)
+            )
+            return [tuple(r) for r in rows.all()]
+
+    before = await stored()
+    assert await seed(database, current) is False
+    after = await stored()
+    changed = [(b, a) for b, a in zip(before, after, strict=True) if a != b]
+    assert len(changed) == 1
+    ((was, now),) = changed
+    assert now[2] == current["steps"][5]["evidence_hint"] and now[3] == {"kept": True} and now[:2] == was[:2]
+    assert await seed(database, current) is False and await stored() == after
+    async with database.sessions() as session:
+        entries = (await session.execute(select(AuditLog).where(AuditLog.action == "sop_hints_updated"))).scalars()
+        assert [(e.details or {})["steps"] for e in entries] == [1]
+
+
+async def test_a_checklist_with_the_old_hint_shows_the_hint_that_names_the_fields(
+    work: Work, database: Database
+) -> None:
+    async with database.sessions() as session, session.begin():  # as copied before the hint changed
+        await session.execute(
+            update(ChecklistStep).where(ChecklistStep.title == SLOT_STEP).values(evidence_hint="Three images")
+        )
+    step = await work.step(SLOT_STEP)
+    for field in step["settings"]["evidence_slots"]:
+        assert field["label"] in step["evidence_hint"]
 
 
 async def test_step_10_shows_two_sub_points_and_keeps_its_title(work: Work) -> None:

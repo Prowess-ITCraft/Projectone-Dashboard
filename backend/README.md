@@ -110,5 +110,5 @@ The customer's filled "domain" sheet is uploaded per project and never creates o
 
 ## Step settings
 
-The server name box, the separate evidence fields (`slot` on an evidence upload), sub-points, Skip and the lookup views come from the params of the step with the same title in the newest published version of the SOP set, read each time (`app/domain/step_settings.py` lists the keys). Version 3 of the server set carries them. What engineers enter is stored on the checklist step and evidence rows. A skipped step has the state `complete` plus who, when and why.
+The server name box, the separate evidence fields (`slot` on an evidence upload), sub-points, Skip and the lookup views come from the params of the step with the same title in the newest published version of the SOP set, read each time (`app/domain/step_settings.py` lists the keys). Version 3 of the server set carries them. What engineers enter is stored on the checklist step and evidence rows. A step with separate evidence fields takes up to `EVIDENCE_MAX_FILES` (5) files in each field; any other step that many in all. A skipped step has the state `complete` plus who, when and why.
 

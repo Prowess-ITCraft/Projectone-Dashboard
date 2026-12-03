@@ -115,6 +115,23 @@ describe('the three evidence fields', () => {
   });
 });
 
+describe('the limit of an evidence field', () => {
+  it('allows five files per field, whatever the other fields and older files hold', async () => {
+    const full = [1, 2, 3, 4, 5].map((n) => file(`r${n}`, 'raid'));
+    const { api } = await open([
+      { title: 'Components check', settings: SLOTS, state: 'awaiting_evidence', evidence: [...full, file('old', null)] },
+    ]);
+    const field = (name) => screen.getByRole('region', { name });
+    expect(field('RAID')).toHaveTextContent('5 of 5 files in this field.');
+    expect(field('RPS (Redundant Power Supply)')).toHaveTextContent('0 of 5 files in this field.');
+    fireEvent.change(within(field('RAID')).getByTestId('evidence-device'), { target: { files: [png()] } });
+    expect(await screen.findByText('Each field can have at most 5 files.')).toBeInTheDocument();
+    expect(called(api, 'addEvidence')).toHaveLength(0);
+    fireEvent.change(within(field('RPS (Redundant Power Supply)')).getByTestId('evidence-device'), { target: { files: [png()] } });
+    await waitFor(() => expect(called(api, 'addEvidence')).toHaveLength(1));
+  });
+});
+
 describe('sub-points and skipping', () => {
   const STEPS = [
     { title: 'Drivers update', settings: { ...SETTINGS, subPoints: ['Motherboard driver update', 'Windows update'] }, state: 'complete' },
