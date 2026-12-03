@@ -6,7 +6,7 @@ import { formatTimestamp } from './labels';
 
 /* The comments of one step, oldest first. An engineer can add one at any time while the step is unlocked, even after
    it is complete; nobody edits or deletes one here. */
-export function StepComments({ projectId, step, canAct }) {
+export function StepComments({ projectId, step, canAct, onAdd }) {
   const api = useApi();
   const id = useId();
   const [run, { busy, error }] = useAction();
@@ -15,7 +15,9 @@ export function StepComments({ projectId, step, canAct }) {
   const add = async () => {
     const body = text.trim();
     if (!body) return;
-    if ((await run(async () => (await api.addStepComment(projectId, step.id, body), true))) !== undefined) setText('');
+    // `onAdd` lets the caller show a refusal somewhere that stays when this panel goes; it resolves to true when saved
+    const saved = onAdd ? await onAdd(body) : await run(async () => (await api.addStepComment(projectId, step.id, body), true));
+    if (saved) setText('');
   };
 
   return (

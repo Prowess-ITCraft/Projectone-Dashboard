@@ -412,28 +412,26 @@
     }
   }
 
-  /* checklist steps: Complete is green (the success colour), Awaiting evidence amber, Pending neutral, locked dimmed */
-  .check tr.step-complete td {
-    background: var(--pos-bg);
-  }
-  .check tr.step-awaiting-evidence td {
+  /* checklist steps: the current one is amber, a complete one has a green tick, a locked one is dimmed */
+  .ck-step.current {
+    padding-inline: var(--space-8);
+    border-radius: var(--rad-sm);
     background: var(--warn-bg);
   }
-  .check tr.step.locked td {
-    opacity: 0.55;
+  .ck-step.current .ck-added {
+    background: var(--card-solid);
+  }
+  .ck-step.locked .ck-info {
+    opacity: 0.6;
   }
   .step-check {
     color: var(--pos);
+    vertical-align: text-bottom;
   }
-  .check .lock-note {
-    display: block;
-    margin-top: var(--space-4);
-    color: var(--mut);
-    font-weight: normal;
-  }
-  .check tr.step-detail > td {
-    padding: var(--space-12) var(--space-20) var(--space-16);
-    border-top: 0;
+  .ck-bar {
+    width: 100%;
+    height: 6px;
+    accent-color: var(--pos);
   }
   .step-panels {
     display: grid;
@@ -458,26 +456,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-8) var(--space-12);
-  }
-  .ev-open {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-8);
-    padding: var(--space-4);
-    border: 1px solid var(--line);
-    border-radius: var(--rad-sm);
-    background: var(--card-solid);
-    color: var(--ink);
-    cursor: pointer;
-  }
-  .ev-thumb {
-    width: 44px;
-    height: 44px;
-    object-fit: cover;
-    border-radius: var(--rad-sm);
-  }
-  .ev-icon {
-    color: var(--mut);
   }
   .ev-by,
   .cm-list small {

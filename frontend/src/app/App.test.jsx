@@ -140,20 +140,11 @@ describe('an engineer', () => {
     expect(screen.queryByRole('heading', { name: 'Users' })).not.toBeInTheDocument();
   });
 
-  it('sees an empty checklist with its phases, columns and 0 of 0 on an assigned project', async () => {
+  it('sees that there is no published checklist yet on an assigned project', async () => {
     const api = makeApi();
     const project = await api.createProject({ customer: { name: 'Site Co' }, entryPath: 'new_infra', actor: ADMIN });
     asEngineer(`/projects/${project.id}/checklist`, api);
     expect(await screen.findByText(NO_STEPS)).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Installation steps' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Configuration steps' })).toBeInTheDocument();
-    expect(screen.getAllByText('0 of 0 completed')).toHaveLength(2);
-    expect(
-      screen
-        .getAllByRole('columnheader')
-        .map((c) => c.textContent)
-        .slice(0, 7),
-    ).toEqual(['SN', 'Done', 'Task', 'Start date', 'End date', 'Progress', 'Comments']);
     expect(screen.queryByText(/Dell R740/)).not.toBeInTheDocument();
     expect(document.querySelector('.back')).toHaveAttribute('href', '/my-work');
   });

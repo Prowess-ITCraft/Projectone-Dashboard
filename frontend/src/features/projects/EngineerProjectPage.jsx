@@ -1,7 +1,7 @@
 import { Link, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { useActor } from '@/app/actor';
 import { homeFor } from '@/app/navigation';
-import { ErrorState, Icon, LoadingState, PageHead, TabNav } from '@/components';
+import { ErrorState, Icon, LoadingState, Notice, PageHead, TabNav } from '@/components';
 import { useApiQuery } from '@/data/api';
 import ChecklistTab from './ChecklistTab';
 import WorkLinesTab from './WorkLinesTab';
@@ -14,14 +14,16 @@ import WorkLinesTab from './WorkLinesTab';
 export default function EngineerProjectPage() {
   const { id } = useParams();
   const { actor } = useActor();
-  const { data, error, loading, reload } = useApiQuery((api) => api.getWork(id), [id]);
+  // whether the project was handed over from this engineer is told only by the list of their projects
+  const { data, error, loading, reload } = useApiQuery((api) => Promise.all([api.getWork(id), api.listMyProjects()]), [id]);
 
   if (loading) return <LoadingState label="Opening the project" />;
-  if (error) {
-    return <ErrorState title="This project could not be opened" message={error.message} onRetry={reload} />;
+  if (!data) {
+    return <ErrorState title="This project could not be opened" message={error?.message} onRetry={reload} />;
   }
 
-  const { project, lines } = data;
+  const [{ project, lines }, mine] = data;
+  const viewOnly = Boolean(mine.find((p) => p.id === project.id)?.handedOver);
   const base = `/projects/${project.id}`;
   const tabs = [
     { to: `${base}/lines`, label: 'Order lines', count: lines.length },
@@ -35,10 +37,16 @@ export default function EngineerProjectPage() {
         My work
       </Link>
       <PageHead title={project.customerName || 'Project'} sub={project.number} />
+      {viewOnly && (
+        <Notice tone="warning" title="Handed over, view only">
+          You can read the steps, evidence and comments, but you cannot change anything.
+        </Notice>
+      )}
+      {error && <Notice tone="warning">The latest changes could not be loaded. {error.message}</Notice>}
       <TabNav items={tabs} label="Project sections" />
       <Routes>
         <Route path="lines" element={<WorkLinesTab lines={lines} />} />
-        <Route path="checklist" element={<ChecklistTab projectId={project.id} />} />
+        <Route path="checklist" element={<ChecklistTab projectId={project.id} viewOnly={viewOnly} />} />
         <Route path="*" element={<Navigate to={`${base}/checklist`} replace />} />
       </Routes>
     </>

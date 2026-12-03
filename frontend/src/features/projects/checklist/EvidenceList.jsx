@@ -43,8 +43,8 @@ function Viewer({ projectId, item, onClose }) {
   );
 }
 
-/* The evidence of one step, read only: view it in the page or download it */
-export function EvidenceList({ projectId, step }) {
+/* The evidence of one step: view it in the page or download it. With `onRemove`, the person's own files can be removed. */
+export function EvidenceList({ projectId, step, onRemove, busy: parentBusy = false }) {
   const api = useApi();
   const [viewing, setViewing] = useState(null);
   const [run, { busy, error }] = useAction();
@@ -86,11 +86,22 @@ export function EvidenceList({ projectId, step }) {
               >
                 Download
               </button>
+              {onRemove && item.canRemove && (
+                <button
+                  type="button"
+                  className="btn ghost sm"
+                  disabled={parentBusy}
+                  aria-label={`Remove ${item.name}`}
+                  onClick={() => onRemove(item)}
+                >
+                  Remove
+                </button>
+              )}
             </li>
           ))}
         </ul>
       ) : (
-        <p className="note">No evidence was added.</p>
+        <p className="note">No evidence yet.</p>
       )}
       {viewing && <Viewer projectId={projectId} item={viewing} onClose={() => setViewing(null)} />}
     </section>
