@@ -11,13 +11,17 @@ function placesIn(steps) {
   return lastDone < 0 ? [{ value: START, label: 'At the very start' }, ...after] : after;
 }
 
-/* An engineer's extra step: a title, instructions, why it is needed and where it goes. Mounted only while open. */
-export function AddStepDialog({ steps, busy, error, onSave, onClose }) {
-  const places = placesIn(steps);
+/* An engineer's extra step: the component (asked only when there are several), a title, instructions, why it is needed
+   and where it goes. Mounted only while open. */
+export function AddStepDialog({ blocks, busy, error, onSave, onClose }) {
+  const [checklistId, setChecklistId] = useState(blocks[0].checklist.id);
+  const block = blocks.find((b) => b.checklist.id === checklistId) ?? blocks[0];
+  const places = placesIn(block.steps);
   const [title, setTitle] = useState('');
   const [instructions, setInstructions] = useState('');
   const [reason, setReason] = useState('');
-  const [after, setAfter] = useState(places.at(-1)?.value ?? START);
+  const [picked, setPicked] = useState(null); // null: at the end
+  const after = places.some((p) => p.value === picked) ? picked : (places.at(-1)?.value ?? START);
   const [tried, setTried] = useState(false);
   const length = reason.trim().length;
   const shortReason = length < MIN_REASON;
@@ -26,7 +30,7 @@ export function AddStepDialog({ steps, busy, error, onSave, onClose }) {
     e.preventDefault();
     setTried(true);
     if (!title.trim() || shortReason) return;
-    onSave({
+    onSave(block.checklist.id, {
       title: title.trim(),
       instructions: instructions.trim(),
       reason: reason.trim(),
@@ -51,6 +55,27 @@ export function AddStepDialog({ steps, busy, error, onSave, onClose }) {
       }
     >
       <form id="add-step-form" onSubmit={submit} className="stack">
+        {blocks.length > 1 && (
+          <FormField label="Component">
+            {(f) => (
+              <select
+                {...f.control}
+                className="input"
+                value={block.checklist.id}
+                onChange={(e) => {
+                  setChecklistId(e.target.value);
+                  setPicked(null);
+                }}
+              >
+                {blocks.map((b) => (
+                  <option key={b.checklist.id} value={b.checklist.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            )}
+          </FormField>
+        )}
         <FormField label="Title" error={tried && !title.trim() ? 'A title is required.' : undefined}>
           {(f) => (
             <input
@@ -93,7 +118,7 @@ export function AddStepDialog({ steps, busy, error, onSave, onClose }) {
         </FormField>
         <FormField label="Place it after">
           {(f) => (
-            <select {...f.control} className="input" value={after} onChange={(e) => setAfter(e.target.value)}>
+            <select {...f.control} className="input" value={after} onChange={(e) => setPicked(e.target.value)}>
               {places.map((p) => (
                 <option key={p.value} value={p.value}>
                   {p.label}

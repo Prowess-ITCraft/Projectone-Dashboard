@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { Card, Notice } from '@/components';
 import { useApi } from '@/data/api';
-import { AddStepDialog } from './AddStepDialog';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CHECKLIST_PHASES, progressOf } from './constants';
 import { EngineerStep } from './EngineerStep';
@@ -23,10 +22,9 @@ const QUESTIONS = {
   order they are done in. With `viewOnly` there is no write control at all. A refusal (403 or 409) is shown here, so it
   stays on screen after the refresh has taken away the control that caused it.
 */
-export function EngineerBlock({ projectId, name, checklist, steps, limits, actorId, allowed, viewOnly }) {
+export function EngineerBlock({ projectId, name, steps, limits, actorId, allowed, viewOnly }) {
   const api = useApi();
   const [write, state] = useWrite();
-  const [adding, setAdding] = useState(false);
   const [confirm, setConfirm] = useState(null); // { kind: 'delete' | 'undo', step }
   const [dragged, setDragged] = useState(null);
   const { total, done, pct } = progressOf(steps);
@@ -99,9 +97,6 @@ export function EngineerBlock({ projectId, name, checklist, steps, limits, actor
     undo: () => ask('undo', step),
   });
 
-  const save = async (step) => {
-    if ((await write(() => api.addOwnStep(projectId, checklist.id, step))) === 'ok') setAdding(false);
-  };
   const answer = async () => {
     const { kind, step } = confirm;
     await write(() => (kind === 'delete' ? api.deleteStep(projectId, step.id) : api.untickStep(projectId, step.id)));
@@ -113,7 +108,7 @@ export function EngineerBlock({ projectId, name, checklist, steps, limits, actor
       <Card title={name} hint={<span className="num">{`${done} of ${total} steps done`}</span>}>
         <div className="stack">
           <progress className="ck-bar" max={100} value={pct} aria-label={`Progress of ${name}`} />
-          {state.error && !adding && (
+          {state.error && (
             <Notice
               tone="error"
               actions={
@@ -157,26 +152,8 @@ export function EngineerBlock({ projectId, name, checklist, steps, limits, actor
               </section>
             );
           })}
-          {may.add && (
-            <div className="action-row">
-              <button
-                type="button"
-                className="btn ghost sm"
-                disabled={state.busy}
-                onClick={() => {
-                  state.clear();
-                  setAdding(true);
-                }}
-              >
-                Add a step
-              </button>
-            </div>
-          )}
         </div>
       </Card>
-      {adding && may.add && (
-        <AddStepDialog steps={steps} busy={state.busy} error={state.error} onSave={save} onClose={() => setAdding(false)} />
-      )}
       {confirm && !viewOnly && (
         <ConfirmDialog
           open

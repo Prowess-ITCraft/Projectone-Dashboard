@@ -196,6 +196,28 @@ describe('the engineer checklist', () => {
     expect(screen.queryByRole('button', { name: /Download/ })).not.toBeInTheDocument();
   });
 
+  it('has one Add a step button, beside the sentence about the order, and asks for the component', async () => {
+    const ctx = await setup();
+    const other = ctx.api.addChecklist(ctx.project.id, { status: 'published', moduleType: 'storage' });
+    ctx.api.addStep(ctx.project.id, { checklistId: other.id, title: 'Create volume' });
+    await open(ctx);
+    const button = await screen.findByRole('button', { name: 'Add a step' });
+    expect(button.parentElement).toHaveTextContent('Steps are done in order.');
+    fireEvent.click(button);
+    const dialog = screen.getByRole('dialog', { name: 'Add a step' });
+    const component = within(dialog).getByLabelText('Component');
+    expect(component.options).toHaveLength(2);
+    fireEvent.change(component, { target: { value: other.id } });
+    expect(within(dialog).getByLabelText('Place it after')).toHaveTextContent('After step 1: Create volume');
+    expect(within(dialog).getByLabelText('Place it after')).not.toHaveTextContent('Rack the server');
+    fireEvent.change(within(dialog).getByLabelText('Title'), { target: { value: 'Label the disks' } });
+    fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'The disks need labels' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add step' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(called(ctx, 'addOwnStep')[0]).toContain(other.id);
+    expect((await itemOf('Label the disks')).closest('section[aria-label^="Installation"]')).not.toBeNull();
+  });
+
   it('locks the evidence of a completed step but still accepts comments', async () => {
     const evidence = [
       { id: 'e1', name: 'done.png', mediaType: 'image/png', size: 4, uploadedByName: 'Ravi', uploadedAt: 0, canRemove: true },
@@ -219,6 +241,7 @@ describe('the engineer checklist', () => {
     await open(ctx);
     fireEvent.click(await screen.findByRole('button', { name: 'Add a step' }));
     const dialog = screen.getByRole('dialog', { name: 'Add a step' });
+    expect(within(dialog).queryByLabelText('Component')).not.toBeInTheDocument(); // one component: nothing to choose
     fireEvent.change(within(dialog).getByLabelText('Title'), { target: { value: 'Earth the rack' } });
     fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'short' } });
     expect(within(dialog).getByText('5 characters, at least 10 needed')).toBeInTheDocument();

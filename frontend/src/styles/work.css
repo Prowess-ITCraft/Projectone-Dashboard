@@ -428,6 +428,22 @@
     color: var(--pos);
     vertical-align: text-bottom;
   }
+  /* the sentence about the order with "Add a step" at its right; on a phone the button goes under it */
+  .ck-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-8) var(--space-16);
+  }
+  .ck-top .btn {
+    flex: none;
+  }
+  @media (max-width: 520px) {
+    .ck-top {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  }
   .ck-bar {
     width: 100%;
     height: 6px;

@@ -1,10 +1,13 @@
+import { useState } from 'react';
 import { EmptyState, ErrorState, LoadingState, Notice } from '@/components';
 import { useActor } from '@/app/actor';
-import { useApiQuery } from '@/data/api';
+import { useApi, useApiQuery } from '@/data/api';
 import { moduleLabel } from '@/domain/modules';
 import { can } from '@/domain/permissions';
+import { AddStepDialog } from './checklist/AddStepDialog';
 import { EngineerBlock } from './checklist/EngineerBlock';
 import { useAutoRefresh } from './checklist/useAutoRefresh';
+import { useWrite } from './checklist/useWrite';
 
 export const NO_STEPS = 'No checklist yet. It appears here once your Admin publishes it.';
 
@@ -27,6 +30,9 @@ function blocksOf(checklists, steps) {
 */
 export default function ChecklistTab({ projectId, viewOnly = false }) {
   const { actor } = useActor();
+  const api = useApi();
+  const [write, state] = useWrite();
+  const [adding, setAdding] = useState(false);
   const { data, error, loading, reload } = useApiQuery(
     async (api) => {
       const [checklists, checklist] = await Promise.all([api.listChecklists(projectId), api.getChecklist(projectId)]);
@@ -46,19 +52,37 @@ export default function ChecklistTab({ projectId, viewOnly = false }) {
     add: can(actor, 'add_step'),
   };
   const blocks = blocksOf(data.checklists, data.steps);
+  const mayAdd = allowed.add && !viewOnly;
+  const dialogOpen = adding && mayAdd && blocks.length > 0;
+
+  const openDialog = (open) => {
+    state.clear();
+    setAdding(open);
+  };
+  const save = async (checklistId, step) => {
+    if ((await write(() => api.addOwnStep(projectId, checklistId, step))) === 'ok') setAdding(false);
+  };
 
   return (
     <div className="stack">
       {error && <Notice tone="warning">The latest changes could not be loaded. {error.message}</Notice>}
+      {/* shown here when the dialog is not: a refusal can take the dialog away, as after a handover */}
+      {state.error && !dialogOpen && <Notice tone="error">{state.error}</Notice>}
       {blocks.length ? (
         <>
-          <p className="note">Steps are done in order. A step opens once the one before it is complete.</p>
+          <div className="ck-top">
+            <p className="note">Steps are done in order. A step opens once the one before it is complete.</p>
+            {mayAdd && (
+              <button type="button" className="btn ghost sm" disabled={state.busy} onClick={() => openDialog(true)}>
+                Add a step
+              </button>
+            )}
+          </div>
           {blocks.map(({ checklist, name, steps }) => (
             <EngineerBlock
               key={checklist.id}
               projectId={projectId}
               name={name}
-              checklist={checklist}
               steps={steps}
               limits={data.limits}
               actorId={actor?.id}
@@ -69,6 +93,9 @@ export default function ChecklistTab({ projectId, viewOnly = false }) {
         </>
       ) : (
         <EmptyState>{NO_STEPS}</EmptyState>
+      )}
+      {dialogOpen && (
+        <AddStepDialog blocks={blocks} busy={state.busy} error={state.error} onSave={save} onClose={() => openDialog(false)} />
       )}
     </div>
   );
