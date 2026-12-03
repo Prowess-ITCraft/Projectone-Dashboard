@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import App from '@/app/App.jsx';
 import { ADMIN, ENGINEER, makeApi, renderApp } from '@/test/providers.jsx';
@@ -18,7 +18,17 @@ async function setup(steps = STEPS, { handedOver = false } = {}) {
   const live = api.addChecklist(project.id, { status: 'published', moduleType: 'server' });
   steps.forEach((s) => api.addStep(project.id, { checklistId: live.id, ...s }));
   api.server.lines[project.id] = [
-    { id: 'l1', number: 1, description: 'Firewall appliance', quantity: 2, kind: 'product', module: 'network_firewall', pairing: null },
+    {
+      id: 'l1',
+      number: 1,
+      description: 'Firewall appliance',
+      quantity: 2,
+      kind: 'product',
+      module: 'network_firewall',
+      pairing: null,
+      rate: 4999,
+      total: 9998,
+    },
   ];
   return { api, project, live };
 }
@@ -46,12 +56,29 @@ describe('the engineer project page', () => {
     expect(screen.queryByText('Handed over, view only')).not.toBeInTheDocument();
   });
 
-  it('shows the order lines as a read only table', async () => {
+  it.each(['coverage', 'modules'])('redirects the %s tab to the Checklist', async (tab) => {
+    const ctx = await setup();
+    await open(ctx, `/projects/${ctx.project.id}/${tab}`);
+    expect(await screen.findByRole('region', { name: 'Server' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /^Checklist/ })).toHaveAttribute('aria-current', 'page');
+    expect(screen.queryByRole('link', { name: /Coverage|Modules/ })).not.toBeInTheDocument();
+  });
+
+  it('shows the order lines as a read only table with no money and no edit controls', async () => {
     const ctx = await setup();
     await open(ctx, `/projects/${ctx.project.id}/lines`);
     const table = await screen.findByRole('table', { name: 'Order lines' });
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((c) => c.textContent),
+    ).toEqual(['Line', 'Description', 'Quantity', 'Kind', 'Module', 'Pairing']);
     expect(within(table).getByText('Firewall appliance')).toBeInTheDocument();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Add a line|Run the rules again|Confirm|Edit|Delete|Remove/ })).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/rate|price|total|4,?999|9,?998|₹/i);
   });
 });
 
@@ -106,6 +133,71 @@ describe('the engineer checklist', () => {
     fireEvent.change(within(first).getByTestId('evidence-device'), { target: { files: [new File(['x'], 'notes.txt')] } });
     expect(await screen.findByText(/only JPG, PNG, HEIC or PDF files can be added/)).toBeInTheDocument();
     expect(called(ctx, 'completeStep')).toHaveLength(0);
+  });
+
+  it('refuses a file over 10 MB before anything is sent', async () => {
+    const ctx = await setup();
+    await open(ctx);
+    const first = await itemOf('Rack the server');
+    const big = png('big.png');
+    Object.defineProperty(big, 'size', { value: 11 * 1024 * 1024 });
+    fireEvent.change(within(first).getByTestId('evidence-device'), { target: { files: [big] } });
+    expect(await screen.findByText('big.png is larger than 10 MB.')).toBeInTheDocument();
+    expect(called(ctx, 'completeStep')).toHaveLength(0);
+    expect(called(ctx, 'addEvidence')).toHaveLength(0);
+  });
+
+  it('opens the camera from Take photo', async () => {
+    const ctx = await setup();
+    await open(ctx);
+    const first = await itemOf('Rack the server');
+    const camera = within(first).getByTestId('evidence-camera');
+    expect(camera).toHaveAttribute('type', 'file');
+    expect(camera).toHaveAttribute('capture', 'environment');
+    expect(camera).toHaveAttribute('accept', 'image/*');
+    const opened = vi.fn();
+    camera.addEventListener('click', opened);
+    fireEvent.click(within(first).getByRole('button', { name: 'Take photo' }));
+    expect(opened).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets a file be removed and the step set back to not started while it awaits evidence', async () => {
+    const ctx = await setup();
+    await open(ctx);
+    const first = await itemOf('Rack the server');
+    fireEvent.change(within(first).getByTestId('evidence-camera'), { target: { files: [png('photo.png')] } });
+    await waitFor(async () => expect(await itemOf('Rack the server')).toHaveAttribute('data-state', 'awaiting_evidence'));
+
+    await enabled('Remove photo.png');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove photo.png' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'View photo.png' })).not.toBeInTheDocument());
+    expect(called(ctx, 'removeEvidence')).toHaveLength(1);
+
+    await enabled('Set back to not started');
+    fireEvent.click(screen.getByRole('button', { name: 'Set back to not started' }));
+    const question = screen.getByRole('alertdialog', { name: 'Set this step back to not started?' });
+    expect(called(ctx, 'untickStep')).toHaveLength(0);
+    fireEvent.click(within(question).getByRole('button', { name: 'Set back' }));
+    await waitFor(async () => expect(await itemOf('Rack the server')).toHaveAttribute('data-state', 'pending'));
+    expect(screen.queryByRole('button', { name: 'Set back to not started' })).not.toBeInTheDocument();
+  });
+
+  it('locks the evidence of a completed step but still accepts comments', async () => {
+    const evidence = [
+      { id: 'e1', name: 'done.png', mediaType: 'image/png', size: 4, uploadedByName: 'Ravi', uploadedAt: 0, canRemove: true },
+    ];
+    const ctx = await setup([{ title: 'Rack the server', state: 'complete', evidence }, ...STEPS.slice(1)]);
+    await open(ctx);
+    const done = await itemOf('Rack the server');
+    fireEvent.click(within(done).getByRole('button', { name: 'Show evidence and comments for Rack the server' }));
+    expect(within(done).getByRole('button', { name: 'View done.png' })).toBeInTheDocument();
+    expect(within(done).queryByRole('button', { name: /^(Remove|Take photo|Upload files|Complete$|Set back)/ })).not.toBeInTheDocument();
+    expect(done.querySelector('input[type="file"]')).toBeNull();
+
+    fireEvent.change(within(done).getByLabelText('Add a comment on Rack the server'), { target: { value: 'Checked after the visit' } });
+    fireEvent.click(within(done).getByRole('button', { name: 'Add comment' }));
+    expect(await screen.findByText('Checked after the visit')).toBeInTheDocument();
+    expect(called(ctx, 'addStepComment')).toHaveLength(1);
   });
 
   it('requires a reason of at least 10 characters, then adds the step and marks who added it', async () => {
