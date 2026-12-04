@@ -211,6 +211,14 @@ describe("the Admin's checklists", () => {
     await waitFor(async () => expect(within(await block('Firewall')).getByText('Published')).toBeInTheDocument());
   });
 
+  it('warns that hand-made changes are lost before discarding a draft', async () => {
+    const ctx = await setup();
+    show(ctx);
+    click(await block('Firewall'), 'Discard draft');
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('Steps you added or edited by hand in this draft will be lost.');
+    expect(called(ctx, 'discardChecklist')).toHaveLength(0);
+  });
+
   it('discards a draft only after the confirmation', async () => {
     const ctx = await setup();
     show(ctx);

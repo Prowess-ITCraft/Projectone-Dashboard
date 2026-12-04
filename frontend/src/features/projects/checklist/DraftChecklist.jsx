@@ -65,7 +65,8 @@ export function DraftChecklist({ projectId, name, checklist, steps, why, write, 
     },
     discard: {
       title: `Discard the draft for ${name}?`,
-      description: 'The draft and all its steps are deleted. You can generate a new one afterwards.',
+      description:
+        'The draft and all its steps are deleted. Steps you added or edited by hand in this draft will be lost. You can generate a new one afterwards.',
       confirmLabel: 'Discard draft',
     },
     delete: {
