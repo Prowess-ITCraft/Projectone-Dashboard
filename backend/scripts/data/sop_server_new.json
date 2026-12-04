@@ -3,7 +3,7 @@
   "name": "Server installation and configuration",
   "module_type": "server",
   "work_type": "new",
-  "version": 4,
+  "version": 5,
   "steps": [
     {
       "phase": "installation",
@@ -39,12 +39,21 @@
       "phase": "installation",
       "title": "All components initialization check (must match the order 100%)",
       "evidence_required": true,
-      "evidence_hint": "A photo or screenshot in each field: Components initialization check (must match the order 100%); RAID; RPS (Redundant Power Supply)",
+      "evidence_hint": "A photo or screenshot in each field: Components initialization check; RAID; RPS (Redundant Power Supply)",
       "params": {
         "slots": [
-          { "key": "components", "label": "Components initialization check (must match the order 100%)" },
-          { "key": "raid", "label": "RAID" },
-          { "key": "rps", "label": "RPS (Redundant Power Supply)" }
+          {
+            "key": "components",
+            "label": "Components initialization check"
+          },
+          {
+            "key": "raid",
+            "label": "RAID"
+          },
+          {
+            "key": "rps",
+            "label": "RPS (Redundant Power Supply)"
+          }
         ],
         "evidence_slots": [
           "System / BIOS screenshot",
@@ -73,13 +82,16 @@
     },
     {
       "phase": "installation",
-      "title": "Drivers update, then Windows update (motherboard driver: network card, display driver, host controller, host storage)",
+      "title": "Drivers update",
       "evidence_required": true,
       "evidence_hint": "Screenshot of Device Manager with no warnings, and of Windows Update",
       "params": {
         "sub_points": [
           "Motherboard driver update: network card, display driver, host controller, host storage",
           "Windows update"
+        ],
+        "title_aliases": [
+          "Drivers update, then Windows update (motherboard driver: network card, display driver, host controller, host storage)"
         ]
       }
     },
@@ -111,9 +123,9 @@
     },
     {
       "phase": "configuration",
-      "title": "Server Manager: install the AD DS role",
+      "title": "Server Manager: install the AD/DC role",
       "evidence_required": true,
-      "evidence_hint": "Screenshot of the AD DS role in Server Manager"
+      "evidence_hint": "Screenshot of the AD/DC role in Server Manager"
     },
     {
       "phase": "configuration",
@@ -129,7 +141,7 @@
     },
     {
       "phase": "configuration",
-      "title": "Server Manager: install the Hyper-V role (Add roles and features)",
+      "title": "Server Manager: install the Hyper-V role",
       "evidence_required": true,
       "evidence_hint": "Screenshot of the Hyper-V role installed",
       "params": {
@@ -140,12 +152,19 @@
     },
     {
       "phase": "configuration",
-      "title": "Select features (Network load balancing, Windows Backup, Windows file services; RDP if required)",
+      "title": "Select features",
       "evidence_required": true,
       "evidence_hint": "Screenshot of the selected features",
       "params": {
-        "skip_with_reason": true,
-        "optional": true
+        "sub_points": [
+          "Network load balancing",
+          "Windows Backup",
+          "Windows file services",
+          "RDP, only if the customer requires it"
+        ],
+        "title_aliases": [
+          "Select features (Network load balancing, Windows Backup, Windows file services; RDP if required)"
+        ]
       }
     },
     {

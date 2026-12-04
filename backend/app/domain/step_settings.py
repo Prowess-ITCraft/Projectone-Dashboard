@@ -6,6 +6,7 @@
 "optional": true, "skip_with_reason": true     the engineer may skip the step, giving a reason
 "sub_points": ["...", "..."]            shown under the step
 "lookup": {"table": ..., "view": ...}   a view of the customer's lookup sheet
+"title_aliases": ["...", "..."]         old titles; checklists copied under them still get these params
 """
 
 import unicodedata
@@ -23,6 +24,11 @@ def slots_of(params: dict[str, Any]) -> list[dict[str, str]]:
         for s in found
         if isinstance(s, dict) and s.get("key") and s.get("label")
     ]
+
+
+def aliases_of(params: dict[str, Any]) -> list[str]:
+    found = params.get("title_aliases")
+    return [a for a in found if isinstance(a, str) and a.strip()] if isinstance(found, list) else []
 
 
 def asks_server_name(params: dict[str, Any]) -> bool:

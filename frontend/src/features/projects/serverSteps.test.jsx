@@ -11,7 +11,7 @@ const NAMED = { ...SETTINGS, asksServerName: true, serverNameSuggestion: 'Site C
 const SLOTS = {
   ...SETTINGS,
   evidenceSlots: [
-    { key: 'components', label: 'Components initialization check (must match the order 100%)' },
+    { key: 'components', label: 'Components initialization check' },
     { key: 'raid', label: 'RAID' },
     { key: 'rps', label: 'RPS (Redundant Power Supply)' },
   ],
@@ -135,7 +135,7 @@ describe('the limit of an evidence field', () => {
 describe('sub-points and skipping', () => {
   const STEPS = [
     { title: 'Drivers update', settings: { ...SETTINGS, subPoints: ['Motherboard driver update', 'Windows update'] }, state: 'complete' },
-    { title: 'Select features', settings: OPTIONAL },
+    { title: 'Network teaming', settings: OPTIONAL },
     { title: 'Next one' },
   ];
 
@@ -164,7 +164,7 @@ describe('sub-points and skipping', () => {
   });
 
   it('offers no Skip on a normal step or on one that is started', async () => {
-    await open([{ title: 'Select features', settings: OPTIONAL, state: 'awaiting_evidence' }]);
+    await open([{ title: 'Network teaming', settings: OPTIONAL, state: 'awaiting_evidence' }]);
     expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument();
   });
 
@@ -183,7 +183,7 @@ describe("the Admin's view", () => {
     const { api, project } = await setup([
       { title: 'Define server name', settings: NAMED, serverName: 'ACME-DC01', state: 'complete' },
       {
-        title: 'Select features',
+        title: 'Network teaming',
         settings: OPTIONAL,
         state: 'complete',
         skippedAt: 0,

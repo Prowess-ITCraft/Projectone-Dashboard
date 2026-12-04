@@ -413,7 +413,7 @@ EXPECTED_PARAMS = {
     6: {
         "evidence_slots": ["System / BIOS screenshot", "RAID screenshot", "RPS photo"],
         "slots": [
-            {"key": "components", "label": "Components initialization check (must match the order 100%)"},
+            {"key": "components", "label": "Components initialization check"},
             {"key": "raid", "label": "RAID"},
             {"key": "rps", "label": "RPS (Redundant Power Supply)"},
         ],
@@ -422,7 +422,11 @@ EXPECTED_PARAMS = {
         "sub_points": [
             "Motherboard driver update: network card, display driver, host controller, host storage",
             "Windows update",
-        ]
+        ],
+        "title_aliases": [
+            "Drivers update, then Windows update (motherboard driver: network card, display driver, host controller, "
+            "host storage)"
+        ],
     },
     13: {
         "fields": ["server_name"],
@@ -430,7 +434,17 @@ EXPECTED_PARAMS = {
         "editable": True,
         "required_fields": ["server_name"],
     },
-    18: {"optional": True, "skip_with_reason": True},
+    18: {
+        "sub_points": [
+            "Network load balancing",
+            "Windows Backup",
+            "Windows file services",
+            "RDP, only if the customer requires it",
+        ],
+        "title_aliases": [
+            "Select features (Network load balancing, Windows Backup, Windows file services; RDP if required)"
+        ],
+    },
     25: {"lookup_table": "domain", "lookup": {"table": "domain", "view": "departments"}},
     26: {"lookup_table": "domain", "lookup": {"table": "domain", "view": "users"}},
     27: {"lookup_table": "domain", "lookup": {"table": "domain", "view": "groups"}},
@@ -454,13 +468,13 @@ async def test_the_seed_loads_the_server_set_with_its_phases_and_params(database
         server = (await session.execute(select(SopSet).where(SopSet.module_type == "server"))).scalar_one()
         assert (server.key, server.work_type) == ("server-installation-new", "new")
         version = (await session.execute(select(SopVersion).where(SopVersion.sop_set_id == server.id))).scalar_one()
-        assert (version.version, version.status) == (4, "published")
+        assert (version.version, version.status) == (5, "published")
         steps = await sop.steps_of(session, version.id)
     assert len(steps) == 41
     assert [s.phase for s in steps] == ["installation"] * 10 + ["configuration"] * 31
     assert [s.position for s in steps] == list(range(1, 11)) + list(range(1, 32))  # 1..n inside each phase
     assert steps[0].title == "Unbox" and steps[5].title.startswith("All components initialization check")
-    assert steps[9].title.startswith("Drivers update, then Windows update")
+    assert steps[9].title == "Drivers update"
     assert steps[10].title == "Define network connectivity" and steps[40].title == "Data transfer (server ready)"
     assert all(s.evidence_required and s.evidence_hint for s in steps)
     assert {n: s.params for n, s in enumerate(steps, start=1) if s.params} == EXPECTED_PARAMS

@@ -19,6 +19,7 @@ from typing import Any
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain import step_settings
 from app.errors import AppError, not_found
 from app.models import SopSet, SopStep, SopVersion, User
 from app.services import audit
@@ -330,12 +331,28 @@ def _title_key(title: str) -> str:
     return title.strip().casefold()
 
 
+def _by_title(steps: list[tuple[str, dict[str, Any], str]]) -> dict[str, dict[str, Any]]:
+    """The params of one version's steps, under each step's title and its old titles."""
+    titles = {_title_key(title) for title, _, _ in steps}
+    found: dict[str, dict[str, Any]] = {}
+    for title, params, hint in steps:
+        if not params:
+            continue
+        entry = {**params, "_hint": hint}
+        found[_title_key(title)] = entry
+        for alias in step_settings.aliases_of(params):
+            if _title_key(alias) not in titles:
+                found[_title_key(alias)] = entry
+    return found
+
+
 async def live_params(
     session: AsyncSession, version_ids: set[uuid.UUID]
 ) -> dict[tuple[uuid.UUID, str], dict[str, Any]]:
     """The params of checklist steps as they are NOW: from the step of the same title (trimmed, any case) in the newest
-    published version of the step's SOP set, whatever version the checklist was copied from. Keyed by (the copied
-    version, the title); use `params_of`. Each also carries that step's evidence hint under `_hint`. One query for the
+    published version of the step's SOP set, whatever version the checklist was copied from. A step also answers to the
+    old titles in its `title_aliases`; a title always wins over another step's alias. Keyed by (the copied version, the
+    title or alias); use `params_of`. Each also carries that step's evidence hint under `_hint`. One query for the
     steps of each set."""
     if not version_ids:
         return {}
@@ -353,7 +370,7 @@ async def live_params(
         steps = await session.execute(
             select(SopStep.title, SopStep.params, SopStep.evidence_hint).where(SopStep.version_id == newest)
         )
-        by_set[set_id] = {_title_key(title): {**params, "_hint": hint} for title, params, hint in steps.all() if params}
+        by_set[set_id] = _by_title([(title, params, hint) for title, params, hint in steps.all()])
     return {
         (version_id, title): params for version_id, set_id in set_of.items() for title, params in by_set[set_id].items()
     }
