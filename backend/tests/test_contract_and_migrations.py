@@ -366,3 +366,42 @@ async def test_migration_0011_adds_the_engineer_values_and_undoes_them(admin_url
         await migrate(url, "0010", down=True)
         assert not added & await columns(url)
         await migrate(url)
+
+
+async def test_migration_0012_adds_empty_options_to_existing_checklists_and_undoes_them(admin_url: str) -> None:
+    async with scratch_database(admin_url, None) as url:
+        await migrate(url, "0011")
+        engine = create_async_engine(url)
+        async with engine.begin() as conn:  # a database that already has a checklist
+            await conn.execute(
+                text(
+                    "INSERT INTO customers (id, number, name, data, created_at) "
+                    "VALUES (gen_random_uuid(), 'CUS-1', 'A', '{}', now())"
+                )
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO projects (id, number, customer_id, status, data, created_at) "
+                    "SELECT gen_random_uuid(), 'PRJ-1', id, 'in_progress', '{}', now() FROM customers"
+                )
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO project_checklists (id, project_id, work_type) "
+                    "SELECT gen_random_uuid(), id, 'new' FROM projects"
+                )
+            )
+        await migrate(url, "0012")
+        async with engine.connect() as conn:
+            assert (await conn.execute(text("SELECT options FROM project_checklists"))).scalar_one() == {}
+        await migrate(url, "0011", down=True)
+        async with engine.connect() as conn:
+            found = await conn.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns "
+                    "WHERE table_name = 'project_checklists' AND column_name = 'options'"
+                )
+            )
+            assert found.first() is None
+        await engine.dispose()
+        await migrate(url)

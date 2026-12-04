@@ -214,6 +214,8 @@ class ProjectChecklist(Base):
     sop_version_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("sop_versions.id", ondelete="SET NULL"), nullable=True
     )
+    # what the Admin chose when generating, for example {"hyper_v": true}; empty when the SOP asked nothing
+    options: Mapped[dict[str, bool]] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
