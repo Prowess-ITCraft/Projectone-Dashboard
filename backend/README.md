@@ -75,6 +75,7 @@ Tests need no Docker: without `TEST_DATABASE_URL` they start an embedded Postgre
 | `POST /projects/{id}/lookups/domain/preview` | Admin (`manage_lookup`) | Read the filled lookup sheet (.xlsx or .csv); saves nothing |
 | `POST /projects/{id}/lookups/domain` | Admin, project in progress | Save the sheet as the next version and alert the assigned engineers |
 | `GET /projects/{id}/lookups/domain` | Admin, assigned or handed-over engineer | The current table and its views, or none |
+| `GET /projects/{id}/checklists/draft-options` | Admin | What to ask before generating (Hyper-V), with the suggestion from the PI (ADR 0009) |
 | `GET, POST /projects/{id}/checklists` | Admin or assigned engineer; POST Admin | The project's checklists; POST drafts one for a module from the published SOP |
 | `POST .../checklists/{id}/publish`, `DELETE .../checklists/{id}`, `POST .../checklists/{id}/steps`, `PUT .../checklists/{id}/order` | Admin | Publish a draft (alerts the assigned engineers), discard a draft, add a step, reorder (ADR 0008) |
 | `/store/...`          | signed in, by permission and assignment | The record store the frontend data layer saves through |
@@ -110,5 +111,5 @@ The customer's filled "domain" sheet is uploaded per project and never creates o
 
 ## Step settings
 
-The server name box, the separate evidence fields (`slot` on an evidence upload), sub-points, Skip and the lookup views come from the params of the step with the same title in the newest published version of the SOP set, read each time (`app/domain/step_settings.py` lists the keys). Version 3 of the server set carries them. What engineers enter is stored on the checklist step and evidence rows. A step with separate evidence fields takes up to `EVIDENCE_MAX_FILES` (5) files in each field; any other step that many in all. A skipped step has the state `complete` plus who, when and why.
+The server name box, the separate evidence fields (`slot` on an evidence upload), sub-points, Skip and the lookup views come from the params of the step with the same title in the newest published version of the SOP set, read each time (`app/domain/step_settings.py` lists the keys). Versions 3 and 4 of the server set carry them; version 4 also marks the steps that depend on a choice made when generating (`when`, ADR 0009). What engineers enter is stored on the checklist step and evidence rows. A step with separate evidence fields takes up to `EVIDENCE_MAX_FILES` (5) files in each field; any other step that many in all. A skipped step has the state `complete` plus who, when and why.
 
