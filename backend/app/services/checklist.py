@@ -41,8 +41,8 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
+from app.domain import draft_options, step_settings
 from app.domain import evidence as kinds
-from app.domain import step_settings
 from app.errors import AppError, forbidden, not_found
 from app.models import (
     ChecklistComment,
@@ -62,6 +62,8 @@ from app.schemas.common import (
     ChecklistStepOut,
     ChecklistSummaryOut,
     CommentOut,
+    DraftOptionOut,
+    DraftOptionsOut,
     EvidenceLimitsOut,
     EvidenceOut,
     StepIn,
@@ -190,6 +192,7 @@ async def list_checklists(session: AsyncSession, user: User, project: Project) -
                 work_type=owner.work_type,
                 status=owner.status,
                 sop_version_id=owner.sop_version_id,
+                options=owner.options,
                 created_at=owner.created_at,
                 published_at=owner.published_at,
                 step_count=len(steps),
@@ -1078,6 +1081,57 @@ async def _module_of(
     return module_type or recorded
 
 
+async def _pi_texts(session: AsyncSession, project: Project) -> list[str]:
+    """The text (description and scope bullets) of the order lines of the project's active proforma invoices, in order.
+    Purchase orders, replaced or waiting documents and archived lines are left out."""
+    records = (
+        await session.execute(
+            select(ProjectRecord).where(
+                ProjectRecord.project_id == project.id, ProjectRecord.store.in_(("documents", "lines"))
+            )
+        )
+    ).scalars()
+    documents: set[str] = set()
+    lines: list[dict[str, Any]] = []
+    for record in records:
+        data = record.data
+        if record.store == "lines":
+            lines.append(data)
+        elif data.get("type") == "pi" and data.get("active") and not data.get("pendingDuplicate"):
+            documents.add(record.id)
+    lines.sort(key=lambda ln: (str(ln.get("documentOrder") or ""), str(ln.get("no") or "").zfill(6)))
+    texts: list[str] = []
+    for line in lines:
+        if line.get("archived") or str(line.get("documentId")) not in documents:
+            continue
+        scope = line.get("scopeItems")
+        parts = [line.get("title"), *(scope if isinstance(scope, list) else [])]
+        texts.extend(p for p in parts if isinstance(p, str))
+    return texts
+
+
+async def draft_choices(
+    session: AsyncSession,
+    user: User,
+    project: Project,
+    module_ref: str | None,
+    module_type: str | None,
+    work_type: str,
+) -> DraftOptionsOut:
+    """What the Admin is asked before generating: the options the SOP that would be copied depends on, each with the
+    suggestion read from the PI. Saves nothing; the Admin's own choice is what generating uses."""
+    await require(session, user, "manage_checklist", "Only an Admin can change the checklist.")
+    module_ref = module_ref.strip() if module_ref else None
+    module_type = await _module_of(session, project, module_ref or None, module_type)
+    sop = await resolve(session, module_type, work_type)
+    keys = {draft_options.option_of(step.params) for step in sop.steps} if sop else set()
+    out: list[DraftOptionOut] = []
+    if draft_options.HYPER_V in keys:
+        word = draft_options.hyper_v_word(await _pi_texts(session, project))
+        out.append(DraftOptionOut(key=draft_options.HYPER_V, suggested=word is not None, matched=word))
+    return DraftOptionsOut(options=out)
+
+
 async def generate_checklist(
     session: AsyncSession,
     user: User,
@@ -1085,11 +1139,13 @@ async def generate_checklist(
     module_ref: str | None,
     module_type: str | None,
     work_type: str,
+    options: dict[str, bool] | None = None,
 ) -> tuple[ProjectChecklist, int]:
     """Creates a DRAFT checklist for one module (or the whole project when `module_ref` is empty), as a copy of the
     published SOP: the module's own set if there is one, else the general set for the work type. The copy has new ids
     and every step pending; it keeps the SOP version and step ids for reference only, so later SOP edits never reach
-    it (ADR 0007). A module has one checklist. Returns the checklist and its number of steps."""
+    it (ADR 0007). Steps that depend on an option are copied only when it was chosen; the draft records the choice for
+    every option the SOP asks about. A module has one checklist. Returns the checklist and its number of steps."""
     await require(session, user, "manage_checklist", "Only an Admin can change the checklist.")
     # the lock also keeps two requests from both finding no checklist for the module
     await lock_open_project(session, project)
@@ -1111,6 +1167,11 @@ async def generate_checklist(
     sop = await resolve(session, module_type, work_type)
     if sop is None or not sop.steps:
         raise AppError("sop_not_found", "No published SOP matches this module and work type.", status=404)
+    asked = {draft_options.option_of(step.params) for step in sop.steps}
+    chosen = {key: (options or {}).get(key, False) for key in asked if key}
+    steps = [step for step in sop.steps if draft_options.included(step.params, chosen)]
+    if not steps:
+        raise AppError("sop_not_found", "The published SOP has no steps for these choices.", status=404)
     owner = ProjectChecklist(
         id=uuid.uuid4(),
         project_id=project.id,
@@ -1119,18 +1180,21 @@ async def generate_checklist(
         work_type=work_type,
         status="draft",
         sop_version_id=sop.version.id,
+        options=chosen,
         created_by=user.id,
     )
     session.add(owner)
     await session.flush()
-    for step in sop.steps:
+    placed: dict[str, int] = {}  # positions run 1..n inside each phase, with no gap where a step was left out
+    for step in steps:
+        placed[step.phase] = placed.get(step.phase, 0) + 1
         session.add(
             ChecklistStep(
                 id=uuid.uuid4(),
                 project_id=project.id,
                 checklist_id=owner.id,
                 phase=step.phase,
-                position=step.position,
+                position=placed[step.phase],
                 title=step.title,
                 state=PENDING,
                 sop_version_id=sop.version.id,
@@ -1155,11 +1219,12 @@ async def generate_checklist(
             "sopVersionId": str(sop.version.id),
             "moduleType": module_type,
             "workType": work_type,
-            "steps": len(sop.steps),
+            "options": chosen,
+            "steps": len(steps),
             "actor": audit.actor_details(user),
         },
     )
-    return owner, len(sop.steps)
+    return owner, len(steps)
 
 
 async def discard_checklist(session: AsyncSession, user: User, project: Project, checklist_id: uuid.UUID) -> None:

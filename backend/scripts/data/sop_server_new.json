@@ -3,7 +3,7 @@
   "name": "Server installation and configuration",
   "module_type": "server",
   "work_type": "new",
-  "version": 3,
+  "version": 4,
   "steps": [
     {
       "phase": "installation",
@@ -111,9 +111,32 @@
     },
     {
       "phase": "configuration",
-      "title": "Server Manager: define roles and features (only on requirement: AD/DC, Hyper-V as needed, DNS, DHCP)",
+      "title": "Server Manager: install the AD DS role",
       "evidence_required": true,
-      "evidence_hint": "Screenshot of the selected roles and features"
+      "evidence_hint": "Screenshot of the AD DS role in Server Manager"
+    },
+    {
+      "phase": "configuration",
+      "title": "Server Manager: install the DNS role",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the DNS role in Server Manager"
+    },
+    {
+      "phase": "configuration",
+      "title": "Server Manager: install the DHCP role",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the DHCP role in Server Manager"
+    },
+    {
+      "phase": "configuration",
+      "title": "Server Manager: install the Hyper-V role (Add roles and features)",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the Hyper-V role installed",
+      "params": {
+        "when": {
+          "option": "hyper_v"
+        }
+      }
     },
     {
       "phase": "configuration",
@@ -218,6 +241,61 @@
       "evidence_hint": "Screenshot of the group policies",
       "params": {
         "lookup": { "table": "domain", "view": "policies" }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Hyper-V: open Hyper-V Manager",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of Hyper-V Manager open",
+      "params": {
+        "when": {
+          "option": "hyper_v"
+        }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Hyper-V: create a new VM",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the new VM wizard",
+      "params": {
+        "when": {
+          "option": "hyper_v"
+        }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Hyper-V: define the hardware",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the VM hardware settings",
+      "params": {
+        "when": {
+          "option": "hyper_v"
+        }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Hyper-V: mount the OS",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the mounted OS",
+      "params": {
+        "when": {
+          "option": "hyper_v"
+        }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Hyper-V: begin the installation",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the installation started",
+      "params": {
+        "when": {
+          "option": "hyper_v"
+        }
       }
     },
     {

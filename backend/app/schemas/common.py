@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 
 class HealthOut(BaseModel):
@@ -204,6 +204,7 @@ class ChecklistSummaryOut(BaseModel):
     work_type: str
     status: str
     sop_version_id: uuid.UUID | None
+    options: dict[str, bool]
     created_at: datetime
     published_at: datetime | None
     step_count: int
@@ -245,12 +246,33 @@ class StepPatch(BaseModel):
     progress: int | None = Field(default=None, ge=0, le=100)
 
 
+class DraftOptionsIn(BaseModel):
+    """The choices made when generating. A key that is not listed here is refused."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    hyper_v: StrictBool = False
+
+
+class DraftOptionOut(BaseModel):
+    """A choice the published SOP asks for. `matched` is the word in a PI line that made it suggested."""
+
+    key: str
+    suggested: bool
+    matched: str | None
+
+
+class DraftOptionsOut(BaseModel):
+    options: list[DraftOptionOut]
+
+
 class GenerateChecklistIn(BaseModel):
     """Which module to draft a checklist for. No `module_ref` means a checklist for the whole project."""
 
     module_ref: str | None = Field(default=None, max_length=80)
     module_type: str | None = Field(default=None, max_length=80)
     work_type: str = Field(pattern="^(new|existing)$")
+    options: DraftOptionsIn = Field(default_factory=DraftOptionsIn)
 
 
 class GenerateChecklistOut(BaseModel):

@@ -43,12 +43,13 @@ def _seed_module() -> Any:
 
 
 def server_definition(version: int) -> dict[str, Any]:
-    """The server set as shipped (version 3), or an older version: 2 without the params of version 3, 1 also without
-    the lookup params."""
-    path = Path(BACKEND) / "scripts" / "data" / "sop_server_new.json"
+    """The server set as shipped (version 4), version 3 as it was shipped, or an older one: 2 without the params of
+    version 3, 1 also without the lookup params."""
+    shipped = Path(BACKEND) / "scripts" / "data" / "sop_server_new.json"
+    path = shipped if version == 4 else Path(__file__).parent / "data" / "sop_server_new_v3.json"
     data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-    assert data["version"] == 3
-    if version == 3:
+    assert data["version"] == (4 if version == 4 else 3)
+    if version >= 3:
         return data
     data = copy.deepcopy(data) | {"version": version}
     for step in data["steps"]:
