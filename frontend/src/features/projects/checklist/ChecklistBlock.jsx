@@ -1,6 +1,6 @@
 import { useId, useState } from 'react';
-import { Card, Notice, StatusBadge } from '@/components';
-import { useApi } from '@/data/api';
+import { Card, Notice, SegmentedControl, StatusBadge } from '@/components';
+import { useApi, useApiQuery } from '@/data/api';
 import { DraftChecklist } from './DraftChecklist';
 import { PublishedChecklist } from './PublishedChecklist';
 import { useWrite } from './useWrite';
@@ -20,11 +20,26 @@ function Generate({ projectId, name, module, why, write, state }) {
   const api = useApi();
   const id = useId();
   const [workType, setWorkType] = useState(WORK_TYPES[0][0]);
+  const [chosen, setChosen] = useState(null); // the Admin's own Yes or No; null while they have not touched it
+
+  const query = useApiQuery(
+    async (client) => ({
+      workType,
+      options: await client.getDraftOptions(projectId, { moduleRef: module.id, moduleType: module.moduleType, workType }),
+    }),
+    [projectId, module.id, workType],
+  );
+  // an answer for the other work type is not an answer: generating waits, so the question is never skipped
+  const asked = query.data?.workType === workType ? query.data.options : null;
+  const hyperV = asked?.find((o) => o.key === 'hyper_v');
+  const needed = chosen ?? hyperV?.suggested ?? false;
+  const off = Boolean(why) || state.busy || !asked;
 
   const generate = () =>
     write(async () => {
       try {
-        await api.generateChecklist(projectId, { moduleRef: module.id, moduleType: module.moduleType, workType });
+        const options = hyperV ? { hyper_v: needed } : undefined;
+        await api.generateChecklist(projectId, { moduleRef: module.id, moduleType: module.moduleType, workType, options });
       } catch (e) {
         if (e.code !== 'sop_not_found') throw e;
         const kind = WORK_TYPES.find(([value]) => value === workType)[1].toLowerCase();
@@ -54,10 +69,43 @@ function Generate({ projectId, name, module, why, write, state }) {
             </option>
           ))}
         </select>
-        <button type="button" className="btn sm" disabled={Boolean(why) || state.busy} title={why ?? undefined} onClick={generate}>
+        {hyperV && !why && (
+          <span className="ck-option">
+            <span aria-hidden="true">Hyper-V needed?</span>
+            <SegmentedControl
+              id={`${id}-hyper-v`}
+              aria-label={`Hyper-V needed for ${name}?`}
+              value={needed}
+              options={[
+                [true, 'Yes'],
+                [false, 'No', 'off'],
+              ]}
+              onChange={setChosen}
+            />
+          </span>
+        )}
+        <button type="button" className="btn sm" disabled={off} title={why ?? undefined} onClick={generate}>
           Generate checklist
         </button>
       </div>
+      {hyperV && !why && (
+        <p className="note">
+          Yes adds the Hyper-V role and virtual machine steps to the draft.
+          {hyperV.suggested && ` Suggested because the PI has a line with ${hyperV.matched}.`}
+        </p>
+      )}
+      {!asked && query.error && (
+        <Notice
+          tone="error"
+          actions={
+            <button type="button" className="btn ghost sm" onClick={query.reload}>
+              Try again
+            </button>
+          }
+        >
+          The choices for this checklist could not be loaded. {query.error.message}
+        </Notice>
+      )}
     </div>
   );
 }

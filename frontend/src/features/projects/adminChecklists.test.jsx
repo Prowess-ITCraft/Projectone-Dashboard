@@ -9,8 +9,8 @@ const MODULES = [
   { id: 'm-nas', moduleType: 'nas' },
 ];
 
-async function setup({ status = 'in_progress' } = {}) {
-  const api = makeApi({ sops: { new: [{ title: 'Rack it' }] } });
+async function setup({ status = 'in_progress', draftOptions } = {}) {
+  const api = makeApi({ sops: { new: [{ title: 'Rack it' }] }, draftOptions });
   const project = await api.createProject({ customer: { name: 'Site Co' }, entryPath: 'new_infra', actor: ADMIN });
   const draft = api.addChecklist(project.id, { moduleRef: 'm-fw', moduleType: 'firewall' });
   api.addStep(project.id, {
@@ -86,15 +86,65 @@ describe("the Admin's checklists", () => {
   it('generates a draft for the module', async () => {
     const ctx = await setup();
     show(ctx);
+    await ready(await block('Server'), 'Generate checklist');
     click(await block('Server'), 'Generate checklist');
     await waitFor(async () => expect(within(await block('Server')).getByText('Draft')).toBeInTheDocument());
     expect(called(ctx, 'generateChecklist')).toEqual([['generateChecklist', ctx.project.id, 'm-server', 'new']]);
+  });
+
+  describe('the Hyper-V choice', () => {
+    const asks = (suggested) => ({ server: [{ key: 'hyper_v', suggested, matched: suggested ? 'VM' : null }] });
+    const choice = (scope) => within(scope).findByRole('group', { name: 'Hyper-V needed for Server?' });
+    const pressed = (group, name) => within(group).getByRole('button', { name }).getAttribute('aria-pressed');
+    const generate = async (ctx) => {
+      click(await block('Server'), 'Generate checklist');
+      await waitFor(() => expect(called(ctx, 'generateChecklist')).toHaveLength(1));
+      return called(ctx, 'generateChecklist')[0].at(-1);
+    };
+
+    it('is No unless chosen, is sent as chosen and is shown in the draft', async () => {
+      const ctx = await setup({ draftOptions: asks(false) });
+      show(ctx);
+      const group = await choice(await block('Server'));
+      expect(pressed(group, 'No')).toBe('true');
+      expect(screen.queryByText(/Suggested because/)).not.toBeInTheDocument();
+      expect(await generate(ctx)).toEqual({ hyper_v: false });
+      expect(await within(await block('Server')).findByText('Hyper-V: not included (chosen by Admin when generated)')).toBeInTheDocument();
+    });
+
+    it('is pre-selected Yes with a note when the PI suggests it', async () => {
+      const ctx = await setup({ draftOptions: asks(true) });
+      show(ctx);
+      const server = await block('Server');
+      expect(pressed(await choice(server), 'Yes')).toBe('true');
+      expect(within(server).getByText(/Suggested because the PI has a line with VM\./)).toBeInTheDocument();
+      expect(await generate(ctx)).toEqual({ hyper_v: true });
+      expect(await within(await block('Server')).findByText('Hyper-V: included')).toBeInTheDocument();
+    });
+
+    it('lets the Admin switch a suggestion off', async () => {
+      const ctx = await setup({ draftOptions: asks(true) });
+      show(ctx);
+      click(await choice(await block('Server')), 'No');
+      expect(await generate(ctx)).toEqual({ hyper_v: false });
+    });
+
+    it('is not asked for a component without conditional steps, or for a work type without them', async () => {
+      show(await setup({ draftOptions: asks(false) }));
+      const server = await block('Server');
+      await choice(server);
+      expect(screen.getAllByRole('group', { name: /Hyper-V needed/ })).toHaveLength(1);
+      fireEvent.change(within(server).getByLabelText('Work type for Server'), { target: { value: 'existing' } });
+      await ready(server, 'Generate checklist');
+      expect(within(server).queryByRole('group', { name: /Hyper-V needed/ })).not.toBeInTheDocument();
+    });
   });
 
   it('says clearly when no SOP matches', async () => {
     show(await setup());
     const server = await block('Server');
     fireEvent.change(within(server).getByLabelText('Work type for Server'), { target: { value: 'existing' } });
+    await ready(server, 'Generate checklist');
     click(server, 'Generate checklist');
     expect(await within(server).findByRole('alert')).toHaveTextContent('No published SOP matches Server');
     expect(within(server).getByText('No checklist')).toBeInTheDocument();

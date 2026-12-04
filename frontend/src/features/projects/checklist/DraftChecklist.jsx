@@ -77,6 +77,11 @@ export function DraftChecklist({ projectId, name, checklist, steps, why, write, 
 
   return (
     <div className="stack">
+      {checklist.options?.hyper_v !== undefined && (
+        <p className="ck-choice">
+          {checklist.options.hyper_v ? 'Hyper-V: included' : 'Hyper-V: not included (chosen by Admin when generated)'}
+        </p>
+      )}
       {CHECKLIST_PHASES.map(([phase, label]) => {
         const rows = steps.filter((s) => s.phase === phase);
         return (

@@ -101,6 +101,7 @@ const toSummary = (c) => ({
   moduleType: c.module_type,
   workType: c.work_type,
   status: c.status,
+  options: c.options ?? {},
   stepCount: c.step_count,
   stepsDone: c.steps_done,
   publishedAt: c.published_at ? Date.parse(c.published_at) : null,
@@ -166,8 +167,13 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
 
     /* The Admin's checklist controls (one checklist per module) */
     listChecklists: async (projectId) => (await client.get(checklistsPath(projectId))).map(toSummary),
-    generateChecklist: (projectId, { moduleRef, moduleType, workType }) =>
-      changed(client.post(checklistsPath(projectId), { module_ref: moduleRef, module_type: moduleType, work_type: workType })),
+    /* What to ask before generating: the choices the SOP depends on, each with the suggestion read from the PI */
+    getDraftOptions: async (projectId, { moduleRef, moduleType, workType }) => {
+      const query = new URLSearchParams({ work_type: workType, module_ref: moduleRef, module_type: moduleType });
+      return (await client.get(`${checklistsPath(projectId)}/draft-options?${query}`)).options;
+    },
+    generateChecklist: (projectId, { moduleRef, moduleType, workType, options }) =>
+      changed(client.post(checklistsPath(projectId), { module_ref: moduleRef, module_type: moduleType, work_type: workType, options })),
     publishChecklist: (projectId, checklistId) => changed(client.post(`${checklistsPath(projectId)}/${checklistId}/publish`)),
     discardChecklist: (projectId, checklistId) => changed(client.delete(`${checklistsPath(projectId)}/${checklistId}`)),
     // the add route takes no instructions, so they are saved with a second call

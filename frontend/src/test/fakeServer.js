@@ -6,7 +6,10 @@
 let seq = 0;
 const id = (prefix) => `${prefix}-${++seq}`;
 
-export function withServer(api, { users = [], me = null, notifications = [], steps = {}, lines = {}, passwords = {}, sops = {} } = {}) {
+export function withServer(
+  api,
+  { users = [], me = null, notifications = [], steps = {}, lines = {}, passwords = {}, sops = {}, draftOptions = {} } = {},
+) {
   const state = {
     users: users.map((u) => ({ active: true, mustChangePassword: false, lastLoginAt: null, createdAt: 0, ...u })),
     assignments: [],
@@ -344,10 +347,11 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
       (state.checklists[projectId] ??= []).push(made);
       return made;
     },
-    async generateChecklist(projectId, { moduleRef, moduleType, workType }) {
-      record('generateChecklist', projectId, moduleRef, workType);
+    getDraftOptions: async (projectId, { moduleType, workType }) => (workType === 'new' && draftOptions[moduleType]) || [],
+    async generateChecklist(projectId, { moduleRef, moduleType, workType, options }) {
+      record('generateChecklist', projectId, moduleRef, workType, ...(options ? [options] : []));
       if (!state.sops[workType]) fail('No published SOP matches this module and work type.', 'sop_not_found', 404);
-      const made = api.addChecklist(projectId, { moduleRef, moduleType, workType });
+      const made = api.addChecklist(projectId, { moduleRef, moduleType, workType, options: options ?? {} });
       state.sops[workType].forEach((s) => api.addStep(projectId, { checklistId: made.id, ...s }));
       return changed(null);
     },

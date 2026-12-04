@@ -200,6 +200,17 @@
     color: var(--mut);
     font-size: var(--fs-label);
   }
+  .ck-option {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8);
+    font-size: var(--fs-label);
+  }
+  .ck-choice {
+    margin: 0;
+    font-weight: var(--fw-medium);
+  }
   .ck-added {
     margin-top: var(--space-4);
     padding: var(--space-4) var(--space-8);
