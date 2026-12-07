@@ -133,6 +133,8 @@ function Shell() {
   const [sideOpen, setSideOpen] = useState(() => !window.matchMedia(NARROW_QUERY).matches);
   const [searchOpen, setSearchOpen] = useState(false);
   const drawerOpen = narrow && sideOpen;
+  // an engineer's own projects, active and past, for the search; read each time the search opens
+  const [mine, setMine] = useState([]);
 
   // Becoming narrow (a window made smaller, a tablet turned) closes the sidebar, so the drawer never covers the page
   // by itself; it then opens only from More. Becoming wide leaves the person's open or collapsed choice alone.
@@ -162,6 +164,18 @@ function Shell() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  useEffect(() => {
+    if (!searchOpen || allProjects) return undefined;
+    let live = true;
+    api.listMyProjects().then(
+      (rows) => live && setMine(rows),
+      () => {}, // the search still offers My work
+    );
+    return () => {
+      live = false;
+    };
+  }, [searchOpen, allProjects, api]);
+
   // the phone drawer closes on Escape, like the backdrop behind it
   useEffect(() => {
     if (!drawerOpen) return undefined;
@@ -188,7 +202,16 @@ function Shell() {
   const entries = useMemo(
     () =>
       !allProjects
-        ? [{ id: '/my-work', title: 'My work', hint: 'Your projects', icon: FolderSimpleIcon }]
+        ? [
+            { id: '/my-work', title: 'My work', hint: 'Your projects', icon: FolderSimpleIcon },
+            // active ones first; a past one is view only and says so
+            ...[...mine.filter((p) => !p.past), ...mine.filter((p) => p.past)].map((p) => ({
+              id: `/projects/${p.id}`,
+              title: `${p.number} ${p.customerName}`,
+              hint: p.past ? 'Past' : 'Project',
+              icon: FolderSimpleIcon,
+            })),
+          ]
         : [
             { id: '/dashboard', title: 'Dashboard', hint: 'Overview', icon: SquaresFourIcon },
             { id: '/projects', title: 'Projects', hint: 'List', icon: FolderSimpleIcon },
@@ -203,7 +226,7 @@ function Shell() {
               icon: INFRA_ICONS[i.id] || PackageIcon,
             })),
           ],
-    [catalog, allProjects],
+    [catalog, allProjects, mine],
   );
 
   const onSelect = (id) => {

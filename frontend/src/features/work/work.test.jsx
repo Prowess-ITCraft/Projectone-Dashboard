@@ -250,6 +250,25 @@ describe('past projects', () => {
     fireEvent.click(await screen.findByRole('link', { name: `Removed from project: ${removed.number}, Echo Ltd` }));
     expect(await screen.findByText('This project is no longer assigned to you. You can view it only.')).toBeInTheDocument();
   });
+
+  it('lists the active and the past projects in Ctrl+K, the past ones labelled Past', async () => {
+    const { api, active } = await engineerWith();
+    renderApp(<App />, { path: '/my-work', api, actor: ENGINEER, session: engineerSession });
+    await screen.findByRole('list', { name: 'Active projects' });
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const dialog = await screen.findByRole('dialog');
+    const option = (name) => within(dialog).getByRole('button', { name: new RegExp(name) });
+    await waitFor(() => expect(option('Gamma Ltd')).toBeInTheDocument());
+    expect(option('Alpha Ltd')).toHaveTextContent(`${active.number} Alpha Ltd`);
+    expect(option('Alpha Ltd')).toHaveTextContent(/Project$/);
+    for (const name of ['Beta Ltd', 'Gamma Ltd', 'Delta Ltd', 'Echo Ltd']) expect(option(name)).toHaveTextContent(/Past$/);
+    // only past ones when searching for them
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'past' } });
+    expect(within(dialog).queryByRole('button', { name: /Alpha Ltd/ })).not.toBeInTheDocument();
+    fireEvent.click(option('Gamma Ltd'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Gamma Ltd' })).toBeInTheDocument();
+    expect(screen.getByText('This project is completed. You can view it only.')).toBeInTheDocument();
+  });
 });
 
 describe('Users page', () => {
