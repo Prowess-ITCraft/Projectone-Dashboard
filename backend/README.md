@@ -65,16 +65,17 @@ Tests need no Docker: without `TEST_DATABASE_URL` they start an embedded Postgre
 | `POST /auth/change-password` | signed in       | Replaces a temporary or default password; the default is refused as the new one |
 | `GET /me`             | signed in              | The user, role, permitted actions and whether a new password is due     |
 | `GET, POST /users`, `POST /users/{id}/reset-password`, `/deactivate`, `/activate` | Admin | Accounts |
-| `GET /assignments`, `GET, PUT /projects/{id}/assignments`, `DELETE /projects/{id}/assignments/{engineer}` | Admin; engineers read their own | Engineers on projects |
+| `GET /assignments`, `GET, PUT /projects/{id}/assignments`, `DELETE /projects/{id}/assignments/{engineer}` | Admin; engineers read those of their projects (names only on a past project) | Engineers on projects |
+| `GET /my/projects` | signed in | Every project the engineer is or was on, with its status and `relation` (active or past, view only; ADR 0010) |
 | `GET /notifications`, `POST /notifications/{id}/read`, `/read-all` | signed in | The user's alerts |
 | `GET /projects/{id}/checklist` | Admin or assigned engineer | The steps of every checklist the caller may see (an engineer: published only), each with its checklist, module and status |
 | `PUT .../checklist/steps/{id}/server-name` | assigned engineer | Save the server name on a step that asks for one, until it is completed |
 | `POST .../checklist/steps/{id}/skip` | assigned engineer | Skip an optional, not started step with a reason (10+ characters); it counts as done |
-| `GET .../checklist/evidence/{id}/view` | Admin, or an assigned or handed-over engineer (engineers: published checklists only) | Open evidence in the page (images, PDF) |
+| `GET .../checklist/evidence/{id}/view` | Admin, or an engineer who is or was on the project (engineers: published checklists only) | Open evidence in the page (images, PDF) |
 | `GET .../checklist/evidence/{id}/content` | Admin | Download evidence (the only way to get a file stored as HEIC before uploads were converted to JPG) |
 | `POST /projects/{id}/lookups/domain/preview` | Admin (`manage_lookup`) | Read the filled lookup sheet (.xlsx or .csv); saves nothing |
 | `POST /projects/{id}/lookups/domain` | Admin, project in progress | Save the sheet as the next version and alert the assigned engineers |
-| `GET /projects/{id}/lookups/domain` | Admin, assigned or handed-over engineer | The current table and its views, or none |
+| `GET /projects/{id}/lookups/domain` | Admin, or an engineer who is or was on the project | The current table and its views, or none |
 | `GET /projects/{id}/checklists/draft-options` | Admin | What to ask before generating (Hyper-V), with the suggestion from the PI (ADR 0009) |
 | `GET, POST /projects/{id}/checklists` | Admin or assigned engineer; POST Admin | The project's checklists; POST drafts one for a module from the published SOP |
 | `POST .../checklists/{id}/publish`, `DELETE .../checklists/{id}`, `POST .../checklists/{id}/steps`, `PUT .../checklists/{id}/order` | Admin | Publish a draft (alerts the assigned engineers), discard a draft, add a step, reorder (ADR 0008) |
