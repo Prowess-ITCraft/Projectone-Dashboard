@@ -21,6 +21,8 @@ export function withServer(
     passwords: { ...passwords },
     me,
     handedOver: new Set(),
+    removed: new Set(), // projects this engineer was taken off without a handover: view only, like a handover
+    statuses: {}, // projectId -> a status the server reports, to stand in for a project closed or cancelled
     lookups: {}, // projectId -> the saved versions, oldest first
     lookupWarnings: [{ code: 'error_value', message: 'Designation shows an Excel error such as #N/A on row 24.' }],
     calls: [],
@@ -193,18 +195,22 @@ export function withServer(
     /* An engineer's view and the checklist, answering as the server does (its rules are tested on the server) */
     async listMyProjects() {
       const mine = state.assignments.filter((a) => state.me && a.engineerId === state.me.id).sort((a, b) => b.assignedAt - a.assignedAt);
-      for (const projectId of state.handedOver) {
+      for (const projectId of [...state.handedOver, ...state.removed]) {
         if (!mine.some((a) => a.projectId === projectId)) mine.push({ projectId, assignedAt: 0 });
       }
       return Promise.all(
         mine.map(async (a) => {
           const { project, customer } = await api.getProject(a.projectId);
           const steps = state.steps[a.projectId] ?? [];
+          const gone = state.handedOver.has(project.id) || state.removed.has(project.id);
+          const status = state.statuses[project.id] ?? project.status;
           return {
             id: project.id,
             number: project.number,
             customerName: customer?.name ?? '',
             assignedAt: a.assignedAt,
+            status,
+            past: gone || status !== 'in_progress',
             handedOver: state.handedOver.has(project.id),
             stepCount: steps.length,
             stepsDone: steps.filter((x) => x.state === 'complete').length,

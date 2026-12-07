@@ -93,9 +93,10 @@ describe.skipIf(!BASE || !ADMIN_EMAIL || !ADMIN_PASSWORD || !ENGINEER_PASSWORD)(
     await expect(engineer.updateLine(work.lines[0].id, { qty: 2 }, { actor: engActor })).rejects.toThrow();
     await expect(engineer.listUsers()).rejects.toMatchObject({ status: 403 });
 
-    // removal notifies and closes the project; a deactivated engineer cannot sign in
+    // removal notifies and leaves the project view only (past); a deactivated engineer cannot sign in
     await admin.removeProjectEngineer(mine.id, e1.id);
-    expect((await engineer.listMyProjects()).length).toBe(0);
+    expect((await engineer.listMyProjects()).map((p) => [p.number, p.status, p.past])).toEqual([[mine.number, 'in_progress', true]]);
+    expect((await engineer.getWork(mine.id)).project.number).toBe(mine.number);
     expect((await engineer.listNotifications()).items[0].message).toBe(`Removed from project: ${mine.number}, E2E Alpha Ltd`);
     expect(
       (

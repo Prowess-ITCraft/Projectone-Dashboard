@@ -7,14 +7,17 @@ const SESSION = { id: ENGINEER.id, email: 'eng@test.com', name: ENGINEER.name, r
 const ACCOUNT = { id: ENGINEER.id, name: ENGINEER.name, email: 'eng@test.com', role: 'engineer' };
 const OWN = { addedById: ENGINEER.id, addedByName: 'Ravi', addedAt: 0, addReason: 'The rack needs earthing' };
 const STEPS = [{ title: 'Rack the server' }, { title: 'Cable the server' }, { title: 'Install the OS', phase: 'configuration' }];
+const NOT_ASSIGNED = 'This project is no longer assigned to you. You can view it only.';
 const WRITES = /^(Complete$|Set back|Take photo|Upload files|Add comment|Add a step|Move up|Move down|Delete|Remove)/;
 
-async function setup(steps = STEPS, { handedOver = false } = {}) {
+async function setup(steps = STEPS, { handedOver = false, removed = false, status = null } = {}) {
   const api = makeApi({ users: [ACCOUNT] });
   api.server.me = ACCOUNT;
   const project = await api.createProject({ customer: { name: 'Site Co' }, entryPath: 'new_infra', actor: ADMIN });
   if (handedOver) api.server.handedOver.add(project.id);
+  else if (removed) api.server.removed.add(project.id);
   else api.assign(project.id, ENGINEER.id);
+  if (status) api.server.statuses[project.id] = status;
   const live = api.addChecklist(project.id, { status: 'published', moduleType: 'server' });
   steps.forEach((s) => api.addStep(project.id, { checklistId: live.id, ...s }));
   api.server.lines[project.id] = [
@@ -53,7 +56,7 @@ describe('the engineer project page', () => {
     const tabs = within(screen.getByRole('navigation', { name: 'Project sections' })).getAllByRole('link');
     expect(tabs.map((t) => t.textContent.replace(/\d+$/, ''))).toEqual(['Order lines', 'Checklist']);
     expect(await screen.findByRole('region', { name: 'Server' })).toBeInTheDocument();
-    expect(screen.queryByText('Handed over, view only')).not.toBeInTheDocument();
+    expect(screen.queryByText(NOT_ASSIGNED)).not.toBeInTheDocument();
   });
 
   it.each(['coverage', 'modules'])('redirects the %s tab to the Checklist', async (tab) => {
@@ -331,7 +334,7 @@ describe('the engineer checklist', () => {
       { handedOver: true },
     );
     await open(ctx);
-    expect(await screen.findByText('Handed over, view only')).toBeInTheDocument();
+    expect(await screen.findByText(NOT_ASSIGNED)).toBeInTheDocument();
     expect(await screen.findByText('Cable is short')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'View done.png' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: WRITES })).not.toBeInTheDocument();
@@ -355,8 +358,45 @@ describe('the engineer checklist', () => {
     expect(await screen.findByText(`${message} The information on this page has been refreshed.`)).toBeInTheDocument();
     expect(called(ctx, 'refresh')).toHaveLength(1);
     if (status === 403) {
-      expect(await screen.findByText('Handed over, view only')).toBeInTheDocument();
+      expect(await screen.findByText(NOT_ASSIGNED)).toBeInTheDocument();
       await waitFor(() => expect(screen.queryByRole('button', { name: WRITES })).not.toBeInTheDocument());
     }
+  });
+});
+
+describe('a past project', () => {
+  const READ_ONLY_STEP = {
+    title: 'Earth the rack',
+    state: 'awaiting_evidence',
+    evidence: [{ id: 'e1', name: 'done.png', mediaType: 'image/png', size: 4, uploadedByName: 'Ravi', uploadedAt: 0, canRemove: true }],
+    comments: [{ id: 'c1', body: 'Cable is short', authorName: 'Ravi', createdAt: 0 }],
+  };
+
+  it.each([
+    ['removed from it', { removed: true }, NOT_ASSIGNED],
+    ['still assigned, project closed', { status: 'closed' }, 'This project is completed. You can view it only.'],
+    ['still assigned, project cancelled', { status: 'cancelled' }, 'This project is cancelled. You can view it only.'],
+    ['handed over, project closed since', { handedOver: true, status: 'closed' }, 'This project is completed. You can view it only.'],
+  ])('opens view only when %s, with the reason on top and no write control', async (_, how, line) => {
+    const ctx = await setup([READ_ONLY_STEP, { title: 'Cable the server', state: 'pending' }], how);
+    await open(ctx);
+    expect(await screen.findByText(line)).toBeInTheDocument();
+    expect(await screen.findByText('Cable is short')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'View done.png' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: WRITES })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Skip|Save|Download/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+    expect(document.querySelector('[draggable="true"]')).toBeNull();
+    // the order lines stay readable
+    fireEvent.click(screen.getByRole('link', { name: /^Order lines/ }));
+    expect(await screen.findByRole('table', { name: 'Order lines' })).toBeInTheDocument();
+  });
+
+  it('shows no view-only line on an active project', async () => {
+    const ctx = await setup();
+    await open(ctx);
+    await itemOf('Rack the server');
+    expect(screen.queryByText(/You can view it only/)).not.toBeInTheDocument();
   });
 });

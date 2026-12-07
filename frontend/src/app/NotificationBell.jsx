@@ -50,7 +50,8 @@ export function NotificationBell() {
     setOpen(false);
     if (!alert.read) await api.markNotificationRead(alert.id).catch(() => {});
     load(false);
-    if (alert.projectId && alert.type !== 'project_removed') nav(`/projects/${alert.projectId}`);
+    // a project the engineer is no longer on still opens, view only, so every alert with a project leads to it
+    if (alert.projectId) nav(`/projects/${alert.projectId}`);
   };
 
   const readAll = async () => {

@@ -268,6 +268,9 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
         number: p.number,
         customerName: p.customer_name,
         assignedAt: Date.parse(p.assigned_at),
+        // the project's real status, and whether the engineer works on it (active) or may only view it (past)
+        status: p.status,
+        past: p.relation === 'past',
         handedOver: Boolean(p.handed_over),
         handedOverAt: p.handed_over_at ? Date.parse(p.handed_over_at) : null,
         stepCount: p.step_count,

@@ -6,15 +6,23 @@ import { useApiQuery } from '@/data/api';
 import ChecklistTab from './ChecklistTab';
 import WorkLinesTab from './WorkLinesTab';
 
+const ENDED = { closed: 'completed', cancelled: 'cancelled', on_hold: 'on hold' };
+
+/* The line on top of a past project: why it is view only. A project that has ended says so, whoever is on it. */
+function viewOnlyLine(row) {
+  const ended = ENDED[row?.status];
+  return ended ? `This project is ${ended}. You can view it only.` : 'This project is no longer assigned to you. You can view it only.';
+}
+
 /*
   A project as an engineer sees it: the header (project number and customer name) and two tabs, Order lines and
   Checklist, opening on Checklist. The data comes from one server call that carries only these two things, so nothing
-  else about the project is on the screen or in the response.
+  else about the project is on the screen or in the response. A past project (see My work) opens the same way, view only.
 */
 export default function EngineerProjectPage() {
   const { id } = useParams();
   const { actor } = useActor();
-  // whether the project was handed over from this engineer is told only by the list of their projects
+  // whether the project is active or past for this engineer is told only by the list of their projects
   const { data, error, loading, reload } = useApiQuery((api) => Promise.all([api.getWork(id), api.listMyProjects()]), [id]);
 
   if (loading) return <LoadingState label="Opening the project" />;
@@ -23,7 +31,9 @@ export default function EngineerProjectPage() {
   }
 
   const [{ project, lines }, mine] = data;
-  const viewOnly = Boolean(mine.find((p) => p.id === project.id)?.handedOver);
+  const row = mine.find((p) => p.id === project.id);
+  // a past project (handed over, removed, or not in progress) is view only; so is one missing from the list
+  const viewOnly = !row || row.past;
   const base = `/projects/${project.id}`;
   const tabs = [
     { to: `${base}/lines`, label: 'Order lines', count: lines.length },
@@ -37,11 +47,7 @@ export default function EngineerProjectPage() {
         My work
       </Link>
       <PageHead title={project.customerName || 'Project'} sub={project.number} />
-      {viewOnly && (
-        <Notice tone="warning" title="Handed over, view only">
-          You can read the steps, evidence and comments, but you cannot change anything.
-        </Notice>
-      )}
+      {viewOnly && <Notice tone="warning">{viewOnlyLine(row)}</Notice>}
       {error && <Notice tone="warning">The latest changes could not be loaded. {error.message}</Notice>}
       <TabNav items={tabs} label="Project sections" />
       <Routes>
