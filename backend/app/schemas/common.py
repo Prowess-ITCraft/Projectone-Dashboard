@@ -78,7 +78,8 @@ class AssignmentOut(BaseModel):
     project_id: uuid.UUID
     engineer_id: uuid.UUID
     full_name: str
-    email: str
+    # None for an engineer who may only view the project (past): they get the names, never the addresses
+    email: str | None
     assigned_at: datetime
 
 
