@@ -144,6 +144,26 @@ class ProjectAssignment(Base):
     handed_over_to: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
 
 
+class ProjectLookup(Base):
+    """One uploaded lookup sheet of a project: the original file and the table read from it. The current table is the
+    highest version; older versions are kept and never shown."""
+
+    __tablename__ = "project_lookups"
+    __table_args__ = (
+        Index("uq_project_lookups_project_id_kind_version", "project_id", "kind", "version", unique=True),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(40), default="domain", server_default="domain")
+    version: Mapped[int] = mapped_column(Integer)
+    file_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("stored_files.id"))
+    parsed: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    warnings: Mapped[list[dict[str, str]]] = mapped_column(JSONB)
+    uploaded_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class Notification(Base):
     """An in-app alert for one user. No email or text message is sent."""
 
@@ -194,6 +214,8 @@ class ProjectChecklist(Base):
     sop_version_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("sop_versions.id", ondelete="SET NULL"), nullable=True
     )
+    # what the Admin chose when generating, for example {"hyper_v": true}; empty when the SOP asked nothing
+    options: Mapped[dict[str, bool]] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
     created_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -212,6 +234,11 @@ class ChecklistStep(Base):
             "(added_by IS NULL) = (added_at IS NULL) AND (added_by IS NULL) = (add_reason IS NULL)",
             name="added_all_or_none",
         ),
+        CheckConstraint(
+            "(skipped_by IS NULL) = (skipped_at IS NULL) AND (skipped_by IS NULL) = (skip_reason IS NULL)",
+            name="skipped_all_or_none",
+        ),
+        CheckConstraint("skipped_at IS NULL OR state = 'complete'", name="skipped_is_complete"),
         CheckConstraint("state IN ('pending', 'awaiting_evidence', 'complete')", name="known_state"),
         Index("ix_checklist_steps_project_id", "project_id", "phase", "position"),
         Index("ix_checklist_steps_checklist_id", "checklist_id", "phase", "position"),
@@ -228,6 +255,12 @@ class ChecklistStep(Base):
     state: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     completed_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    # values the engineer enters on particular steps; which steps ask for them is read from the SOP (step settings)
+    server_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    # a skipped step is `complete` and has these three
+    skipped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    skipped_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    skip_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     progress: Mapped[int] = mapped_column(SmallInteger, default=0, server_default="0")
@@ -259,6 +292,7 @@ class ChecklistEvidence(Base):
     step_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("checklist_steps.id", ondelete="CASCADE"))
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     file_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("stored_files.id", ondelete="CASCADE"))
+    slot: Mapped[str | None] = mapped_column(String(40), nullable=True)  # which required evidence field
     uploaded_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 

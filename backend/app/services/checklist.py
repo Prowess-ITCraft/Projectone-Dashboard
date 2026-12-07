@@ -35,17 +35,20 @@ import io
 import re
 import uuid
 from datetime import UTC, datetime
+from typing import Any
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
+from app.domain import draft_options, step_settings
 from app.domain import evidence as kinds
 from app.errors import AppError, forbidden, not_found
 from app.models import (
     ChecklistComment,
     ChecklistEvidence,
     ChecklistStep,
+    Customer,
     Project,
     ProjectAssignment,
     ProjectChecklist,
@@ -59,16 +62,20 @@ from app.schemas.common import (
     ChecklistStepOut,
     ChecklistSummaryOut,
     CommentOut,
+    DraftOptionOut,
+    DraftOptionsOut,
     EvidenceLimitsOut,
     EvidenceOut,
     StepIn,
+    StepLookupOut,
     StepPatch,
+    StepSettingsOut,
 )
 from app.services import audit
 from app.services.access import assigned_project_ids, sees_all_projects
 from app.services.notifications import notify
 from app.services.permissions import can, require
-from app.services.sop import resolve
+from app.services.sop import live_params, params_of, resolve
 
 PHASES = ("installation", "configuration")
 PHASE_LABELS = {"installation": "Installation", "configuration": "Configuration"}
@@ -185,6 +192,7 @@ async def list_checklists(session: AsyncSession, user: User, project: Project) -
                 work_type=owner.work_type,
                 status=owner.status,
                 sop_version_id=owner.sop_version_id,
+                options=owner.options,
                 created_at=owner.created_at,
                 published_at=owner.published_at,
                 step_count=len(steps),
@@ -192,6 +200,19 @@ async def list_checklists(session: AsyncSession, user: User, project: Project) -
             )
         )
     return out
+
+
+async def _params_of_step(session: AsyncSession, step: ChecklistStep) -> dict[str, Any]:
+    """The live SOP params of one step. A step an engineer added has none."""
+    if step.added_by or step.sop_version_id is None:
+        return {}
+    live = await live_params(session, {step.sop_version_id})
+    return params_of(live, step.sop_version_id, step.title)
+
+
+async def _customer_name(session: AsyncSession, project: Project) -> str:
+    customer = await session.get(Customer, project.customer_id)
+    return customer.name if customer else ""
 
 
 async def load(session: AsyncSession, user: User, project: Project, settings: Settings) -> ChecklistOut:
@@ -219,6 +240,7 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                     uploaded_by_name=names.get(ev.uploaded_by, ""),
                     uploaded_at=ev.uploaded_at,
                     can_remove=ev.uploaded_by == user.id and by_id[ev.step_id].state == AWAITING,
+                    slot=ev.slot,
                 )
             )
     comments: dict[uuid.UUID, list[CommentOut]] = {}
@@ -236,10 +258,16 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                     created_at=c.created_at,
                 )
             )
+    # read live, never copied into the checklist; a step an engineer added has none
+    live = await live_params(session, {s.sop_version_id for s in steps if s.sop_version_id and not s.added_by})
+    customer_name = await _customer_name(session, project)
     out: list[ChecklistStepOut] = []
     for owner, group in groups:
         for i, s in enumerate(group):
             locked, reason = _lock_of(group, i)
+            params = {} if s.added_by else params_of(live, s.sop_version_id, s.title)
+            lookup = step_settings.lookup_of(params)
+            settings_out = step_settings.settings(params, customer_name)
             out.append(
                 ChecklistStepOut(
                     id=s.id,
@@ -251,7 +279,8 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                     position=s.position,
                     title=s.title,
                     evidence_required=s.evidence_required,
-                    evidence_hint=s.evidence_hint,
+                    # with separate fields the hint must name the fields shown now, not the ones of the copy
+                    evidence_hint=params["_hint"] if step_settings.slots_of(params) else s.evidence_hint,
                     sop_version_id=s.sop_version_id,
                     sop_step_id=s.sop_step_id,
                     state=s.state,
@@ -271,6 +300,12 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                     completed_at=s.completed_at,
                     evidence=evidence.get(s.id, []),
                     comments=comments.get(s.id, []),
+                    lookup=StepLookupOut.model_validate(lookup) if lookup else None,
+                    settings=StepSettingsOut.model_validate(settings_out) if settings_out else None,
+                    server_name=s.server_name,
+                    skipped_by_name=names.get(s.skipped_by, "") if s.skipped_by else None,
+                    skipped_at=s.skipped_at,
+                    skip_reason=s.skip_reason,
                 )
             )
     return ChecklistOut(limits=limits(settings), steps=out)
@@ -321,7 +356,7 @@ async def export_csv(session: AsyncSession, user: User, project: Project, settin
             PHASE_LABELS[s.phase],
             counts[s.phase],
             s.title,
-            s.state,
+            "skipped" if s.skipped_at else s.state,
             s.start_date,
             s.end_date,
             s.progress,
@@ -376,8 +411,9 @@ async def _own_checklist(session: AsyncSession, project: Project, checklist_id: 
 
 
 async def _in_use(session: AsyncSession, step: ChecklistStep) -> bool:
-    """Whether engineers' work hangs on the step: it has moved on from pending, or has evidence or comments."""
-    if step.state != PENDING:
+    """Whether engineers' work hangs on the step: it has moved on from pending, or has a server name, evidence or
+    comments."""
+    if step.state != PENDING or step.server_name:
         return True
     if await _count_evidence(session, step.id):
         return True
@@ -418,12 +454,12 @@ async def _drop_evidence(session: AsyncSession, step_id: uuid.UUID) -> None:
         await session.execute(delete(StoredFile).where(StoredFile.id.in_(file_ids)))
 
 
-async def _count_evidence(session: AsyncSession, step_id: uuid.UUID) -> int:
-    return (
-        await session.execute(
-            select(func.count()).select_from(ChecklistEvidence).where(ChecklistEvidence.step_id == step_id)
-        )
-    ).scalar_one()
+async def _count_evidence(session: AsyncSession, step_id: uuid.UUID, slot: str | None = None) -> int:
+    """The files of a step, or with `slot` only those of that evidence field."""
+    query = select(func.count()).select_from(ChecklistEvidence).where(ChecklistEvidence.step_id == step_id)
+    if slot is not None:
+        query = query.where(ChecklistEvidence.slot == slot)
+    return (await session.execute(query)).scalar_one()
 
 
 async def _note(
@@ -444,6 +480,79 @@ def _where(step: ChecklistStep) -> dict[str, object]:
     return {"phase": step.phase, "position": step.position}
 
 
+async def _require_entries(session: AsyncSession, user: User, project: Project, step: ChecklistStep) -> None:
+    """What the step's settings ask for before it can be finished: a file in every slot, and a server name. When no
+    name was saved, the suggested one is worked out here from the project's customer and stored; the browser sends no
+    name with a completion."""
+    params = await _params_of_step(session, step)
+    slots = step_settings.slots_of(params)
+    if slots:
+        used = set(
+            (await session.execute(select(ChecklistEvidence.slot).where(ChecklistEvidence.step_id == step.id)))
+            .scalars()
+            .all()
+        )
+        missing = [s["label"] for s in slots if s["key"] not in used]
+        if missing:
+            raise AppError("evidence_required", f"Add a file for: {'; '.join(missing)}.", status=409)
+    if step_settings.asks_server_name(params) and not step.server_name:
+        suggested = step_settings.suggested_name(params, await _customer_name(session, project))
+        if not suggested:
+            raise AppError(
+                "server_name_required",
+                "This project has no customer name. Type a server name and save it, then complete the step.",
+                status=409,
+            )
+        if step.evidence_required and await _count_evidence(session, step.id) < 1:
+            return  # the completion is refused for the missing evidence, so nothing is stored
+        step.server_name = suggested
+        await _note(session, user, project, step, "server_name_saved", source="suggested")
+
+
+async def save_server_name(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID, name: str) -> None:
+    """The currently assigned engineer saves the name on a step that asks for one, until it is completed."""
+    await _engineer_write(session, user, project, "complete_step", "Your role cannot fill in checklist steps.")
+    steps, index = await _step(session, project, step_id, published_only=True)
+    step = steps[index]
+    _require_unlocked(steps, index)
+    if step.state == COMPLETE:
+        raise AppError("step_complete", "This step is already complete.", status=409)
+    if not step_settings.asks_server_name(await _params_of_step(session, step)):
+        raise AppError("no_server_name", "This step does not ask for a server name.", status=409)
+    name = name.strip()
+    problem = step_settings.name_problem(name)
+    if problem:
+        raise AppError("invalid_server_name", problem, status=400)
+    step.server_name = name
+    await _note(session, user, project, step, "server_name_saved", source="typed")
+    await session.flush()
+
+
+async def skip(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID, reason: str) -> None:
+    """Skips an optional step that has not been started, with a reason. It then counts as done. There is no undo for
+    the engineer."""
+    await _engineer_write(session, user, project, "complete_step", "Your role cannot skip checklist steps.")
+    steps, index = await _step(session, project, step_id, published_only=True)
+    step = steps[index]
+    if not step_settings.can_skip(await _params_of_step(session, step)):
+        raise AppError("not_skippable", "Only an optional step can be skipped.", status=409)
+    if step.state != PENDING:
+        raise AppError("step_started", "A step can be skipped only before it is started.", status=409)
+    waiting = next((i for i, s in enumerate(steps[:index]) if s.state != COMPLETE), None)
+    if waiting is not None:
+        raise AppError("step_locked", f"Finish step {waiting + 1} first.", status=409)
+    reason = reason.strip()
+    if len(reason) < MIN_REASON:
+        raise AppError(
+            "reason_required", f"Give a reason of at least {MIN_REASON} characters for skipping.", status=400
+        )
+    step.state, step.done, step.progress = COMPLETE, True, 100
+    step.skipped_at, step.skipped_by, step.skip_reason = datetime.now(UTC), user.id, reason
+    # the reason itself is kept on the step only, never in the log
+    await _note(session, user, project, step, "step_skipped", reasonLength=len(reason))
+    await session.flush()
+
+
 async def complete(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
     """Marks a pending step done (it then awaits evidence), or finishes an awaiting step that has evidence."""
     await _engineer_write(session, user, project, "complete_step", "Your role cannot complete checklist steps.")
@@ -456,6 +565,7 @@ async def complete(session: AsyncSession, user: User, project: Project, step_id:
         step.state = AWAITING
         await _note(session, user, project, step, "checklist_step_marked_done")
     else:
+        await _require_entries(session, user, project, step)
         if step.evidence_required and await _count_evidence(session, step.id) < 1:
             raise AppError("evidence_required", "Upload at least one evidence file to complete this step.", status=409)
         step.state, step.done, step.progress = COMPLETE, True, 100
@@ -509,6 +619,7 @@ async def add_evidence(
     step_id: uuid.UUID,
     name: str,
     content_b64: str,
+    slot: str | None = None,
 ) -> None:
     await _engineer_write(session, user, project, "upload_evidence", "Your role cannot upload evidence.")
     steps, index = await _step(session, project, step_id, published_only=True)
@@ -519,6 +630,17 @@ async def add_evidence(
             "step_not_awaiting_evidence",
             "Evidence can only be added while a step is marked done and awaiting evidence.",
             status=409,
+        )
+    slots = [s["key"] for s in step_settings.slots_of(await _params_of_step(session, step))]
+    if slots and slot not in slots:
+        raise AppError("unknown_slot", "Choose which evidence field this file belongs to.", status=400)
+    if not slots and slot is not None:
+        raise AppError("unknown_slot", "This step has no separate evidence fields.", status=400)
+    # a step with separate fields allows that many files in each field; files with no field use up none of it
+    if await _count_evidence(session, step.id, slot) >= settings.evidence_max_files:
+        where = "Each evidence field" if slot else "A step"
+        raise AppError(
+            "too_many_files", f"{where} can have at most {settings.evidence_max_files} evidence files.", status=409
         )
     # the encoded text is about a third larger than the file; refuse an oversized one before decoding it
     if len(content_b64) > settings.evidence_max_bytes * 4 // 3 + 8:
@@ -531,10 +653,6 @@ async def add_evidence(
         raise AppError("invalid_file", "The file is empty.", status=400)
     if len(content) > settings.evidence_max_bytes:
         raise _too_large(settings)
-    if await _count_evidence(session, step.id) >= settings.evidence_max_files:
-        raise AppError(
-            "too_many_files", f"A step can have at most {settings.evidence_max_files} evidence files.", status=409
-        )
     name = _clean_name(name)
     kind = kinds.check(name, content)
     if kind is None:
@@ -559,7 +677,14 @@ async def add_evidence(
     session.add(file)
     await session.flush()
     session.add(
-        ChecklistEvidence(id=uuid.uuid4(), step_id=step.id, project_id=project.id, file_id=file.id, uploaded_by=user.id)
+        ChecklistEvidence(
+            id=uuid.uuid4(),
+            step_id=step.id,
+            project_id=project.id,
+            file_id=file.id,
+            uploaded_by=user.id,
+            slot=slot,
+        )
     )
     await _note(session, user, project, step, "checklist_evidence_added")
     await session.flush()
@@ -807,6 +932,8 @@ async def reset_step(session: AsyncSession, user: User, project: Project, step_i
         )
     await _drop_evidence(session, step.id)
     step.state, step.done, step.completed_at, step.completed_by = PENDING, False, None, None
+    step.skipped_at, step.skipped_by, step.skip_reason = None, None, None  # the saved server name is kept
+    step.progress = 0
     await _note(session, user, project, step, "checklist_step_reset")
     await session.flush()
 
@@ -954,6 +1081,57 @@ async def _module_of(
     return module_type or recorded
 
 
+async def _pi_texts(session: AsyncSession, project: Project) -> list[str]:
+    """The text (description and scope bullets) of the order lines of the project's active proforma invoices, in order.
+    Purchase orders, replaced or waiting documents and archived lines are left out."""
+    records = (
+        await session.execute(
+            select(ProjectRecord).where(
+                ProjectRecord.project_id == project.id, ProjectRecord.store.in_(("documents", "lines"))
+            )
+        )
+    ).scalars()
+    documents: set[str] = set()
+    lines: list[dict[str, Any]] = []
+    for record in records:
+        data = record.data
+        if record.store == "lines":
+            lines.append(data)
+        elif data.get("type") == "pi" and data.get("active") and not data.get("pendingDuplicate"):
+            documents.add(record.id)
+    lines.sort(key=lambda ln: (str(ln.get("documentOrder") or ""), str(ln.get("no") or "").zfill(6)))
+    texts: list[str] = []
+    for line in lines:
+        if line.get("archived") or str(line.get("documentId")) not in documents:
+            continue
+        scope = line.get("scopeItems")
+        parts = [line.get("title"), *(scope if isinstance(scope, list) else [])]
+        texts.extend(p for p in parts if isinstance(p, str))
+    return texts
+
+
+async def draft_choices(
+    session: AsyncSession,
+    user: User,
+    project: Project,
+    module_ref: str | None,
+    module_type: str | None,
+    work_type: str,
+) -> DraftOptionsOut:
+    """What the Admin is asked before generating: the options the SOP that would be copied depends on, each with the
+    suggestion read from the PI. Saves nothing; the Admin's own choice is what generating uses."""
+    await require(session, user, "manage_checklist", "Only an Admin can change the checklist.")
+    module_ref = module_ref.strip() if module_ref else None
+    module_type = await _module_of(session, project, module_ref or None, module_type)
+    sop = await resolve(session, module_type, work_type)
+    keys = {draft_options.option_of(step.params) for step in sop.steps} if sop else set()
+    out: list[DraftOptionOut] = []
+    if draft_options.HYPER_V in keys:
+        word = draft_options.hyper_v_word(await _pi_texts(session, project))
+        out.append(DraftOptionOut(key=draft_options.HYPER_V, suggested=word is not None, matched=word))
+    return DraftOptionsOut(options=out)
+
+
 async def generate_checklist(
     session: AsyncSession,
     user: User,
@@ -961,11 +1139,13 @@ async def generate_checklist(
     module_ref: str | None,
     module_type: str | None,
     work_type: str,
+    options: dict[str, bool] | None = None,
 ) -> tuple[ProjectChecklist, int]:
     """Creates a DRAFT checklist for one module (or the whole project when `module_ref` is empty), as a copy of the
     published SOP: the module's own set if there is one, else the general set for the work type. The copy has new ids
     and every step pending; it keeps the SOP version and step ids for reference only, so later SOP edits never reach
-    it (ADR 0007). A module has one checklist. Returns the checklist and its number of steps."""
+    it (ADR 0007). Steps that depend on an option are copied only when it was chosen; the draft records the choice for
+    every option the SOP asks about. A module has one checklist. Returns the checklist and its number of steps."""
     await require(session, user, "manage_checklist", "Only an Admin can change the checklist.")
     # the lock also keeps two requests from both finding no checklist for the module
     await lock_open_project(session, project)
@@ -987,6 +1167,11 @@ async def generate_checklist(
     sop = await resolve(session, module_type, work_type)
     if sop is None or not sop.steps:
         raise AppError("sop_not_found", "No published SOP matches this module and work type.", status=404)
+    asked = {draft_options.option_of(step.params) for step in sop.steps}
+    chosen = {key: (options or {}).get(key, False) for key in asked if key}
+    steps = [step for step in sop.steps if draft_options.included(step.params, chosen)]
+    if not steps:
+        raise AppError("sop_not_found", "The published SOP has no steps for these choices.", status=404)
     owner = ProjectChecklist(
         id=uuid.uuid4(),
         project_id=project.id,
@@ -995,18 +1180,21 @@ async def generate_checklist(
         work_type=work_type,
         status="draft",
         sop_version_id=sop.version.id,
+        options=chosen,
         created_by=user.id,
     )
     session.add(owner)
     await session.flush()
-    for step in sop.steps:
+    placed: dict[str, int] = {}  # positions run 1..n inside each phase, with no gap where a step was left out
+    for step in steps:
+        placed[step.phase] = placed.get(step.phase, 0) + 1
         session.add(
             ChecklistStep(
                 id=uuid.uuid4(),
                 project_id=project.id,
                 checklist_id=owner.id,
                 phase=step.phase,
-                position=step.position,
+                position=placed[step.phase],
                 title=step.title,
                 state=PENDING,
                 sop_version_id=sop.version.id,
@@ -1031,11 +1219,12 @@ async def generate_checklist(
             "sopVersionId": str(sop.version.id),
             "moduleType": module_type,
             "workType": work_type,
-            "steps": len(sop.steps),
+            "options": chosen,
+            "steps": len(steps),
             "actor": audit.actor_details(user),
         },
     )
-    return owner, len(sop.steps)
+    return owner, len(steps)
 
 
 async def discard_checklist(session: AsyncSession, user: User, project: Project, checklist_id: uuid.UUID) -> None:

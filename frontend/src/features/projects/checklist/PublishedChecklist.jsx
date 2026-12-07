@@ -7,7 +7,9 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { CHECKLIST_PHASES, progressOf, STEP_STATES } from './constants';
 import { EvidenceList } from './EvidenceList';
 import { StepDialog } from './StepDialog';
+import { LookupPanel } from '../lookup/LookupPanel';
 import { StepInfo } from './StepInfo';
+import { isSkipped, StepValues } from './StepValues';
 
 const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -15,7 +17,7 @@ const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   A published checklist: progress, evidence and comments per step. The Admin can still add steps, edit their text and
   reset a step the engineer has started. `why` is set when the project is not in progress.
 */
-export function PublishedChecklist({ projectId, name, checklist, steps, optional, why, write, state }) {
+export function PublishedChecklist({ projectId, name, checklist, steps, why, write, state, lookup }) {
   const api = useApi();
   const [editing, setEditing] = useState(null); // 'new' or a step
   const [resetting, setResetting] = useState(null);
@@ -50,12 +52,12 @@ export function PublishedChecklist({ projectId, name, checklist, steps, optional
             {rows.length ? (
               <ol className="ck-list">
                 {rows.map((step, i) => {
-                  const status = STEP_STATES[step.state];
+                  const status = isSkipped(step) ? { label: 'Skipped', tone: 'muted' } : STEP_STATES[step.state];
                   const shown = Boolean(opened[step.id]);
                   return (
                     <li key={step.id} className="ck-step" data-state={step.state}>
                       <span className="ck-num num">{i + 1}</span>
-                      <StepInfo step={step} optional={optional.has(step.sopStepId)}>
+                      <StepInfo step={step}>
                         <StatusBadge tone={status.tone} className="inline">
                           {status.label}
                         </StatusBadge>
@@ -99,6 +101,8 @@ export function PublishedChecklist({ projectId, name, checklist, steps, optional
                           ? `. Completed by ${step.completedByName}, ${formatTimestamp(step.completedAt)}`
                           : ''}
                       </p>
+                      <StepValues step={step} />
+                      {step.lookup && <LookupPanel step={step} source={lookup} />}
                       {shown && (
                         <div className="ck-detail step-panels">
                           <EvidenceList projectId={projectId} step={step} canDownload />

@@ -6,7 +6,10 @@
 let seq = 0;
 const id = (prefix) => `${prefix}-${++seq}`;
 
-export function withServer(api, { users = [], me = null, notifications = [], steps = {}, lines = {}, passwords = {}, sops = {} } = {}) {
+export function withServer(
+  api,
+  { users = [], me = null, notifications = [], steps = {}, lines = {}, passwords = {}, sops = {}, draftOptions = {} } = {},
+) {
   const state = {
     users: users.map((u) => ({ active: true, mustChangePassword: false, lastLoginAt: null, createdAt: 0, ...u })),
     assignments: [],
@@ -15,13 +18,24 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
     lines,
     sops,
     checklists: {},
-    optional: [],
     passwords: { ...passwords },
     me,
     handedOver: new Set(),
+    lookups: {}, // projectId -> the saved versions, oldest first
+    lookupWarnings: [{ code: 'error_value', message: 'Designation shows an Excel error such as #N/A on row 24.' }],
     calls: [],
   };
   const authListeners = new Set();
+  const lookupTable = () => {
+    const view = (name) => ({ columns: [`${name} column`, 'Department'], rows: [[`${name} row`, 'Accounts']] });
+    return {
+      customerName: 'Site Co',
+      location: 'Vashi',
+      counts: { users: 2, departments: 1, locations: 1 },
+      warnings: state.lookupWarnings,
+      views: Object.fromEntries(['departments', 'users', 'groups', 'folders', 'rights', 'policies', 'full'].map((v) => [v, view(v)])),
+    };
+  };
   const changed = (value) => {
     api.changed();
     return value;
@@ -231,6 +245,13 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
       if (checklistOf(projectId).steps.find((x) => x.id === stepId).locked) fail('This step is locked.', 'step_locked', 409);
       if (step.state === 'pending') step.state = 'awaiting_evidence';
       else if (step.state === 'awaiting_evidence') {
+        if (step.settings?.asksServerName && !step.serverName) {
+          if (!step.settings.serverNameSuggestion)
+            fail('This project has no customer name. Type a server name and save it.', 'server_name_required', 409);
+          step.serverName = step.settings.serverNameSuggestion;
+        }
+        if ((step.settings?.evidenceSlots ?? []).some((slot) => !step.evidence.some((e) => e.slot === slot.key)))
+          fail('Add a file for every evidence field.', 'evidence_required', 409);
         if (step.evidenceRequired !== false && !step.evidence.length)
           fail('Upload at least one evidence file to complete this step.', 'evidence_required', 409);
         step.state = 'complete';
@@ -246,8 +267,24 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
       step.evidence = [];
       return changed(null);
     },
-    async addEvidence(projectId, stepId, file) {
-      record('addEvidence', projectId, stepId, file.name);
+    async saveServerName(projectId, stepId, name) {
+      record('saveServerName', projectId, stepId, name);
+      find(projectId, stepId).serverName = name;
+      return changed(null);
+    },
+    async skipStep(projectId, stepId, reason) {
+      record('skipStep', projectId, stepId, reason);
+      Object.assign(find(projectId, stepId), {
+        state: 'complete',
+        progress: 100,
+        skipReason: reason,
+        skippedAt: Date.now(),
+        skippedByName: state.me?.name ?? '',
+      });
+      return changed(null);
+    },
+    async addEvidence(projectId, stepId, file, slot) {
+      record('addEvidence', projectId, stepId, file.name, slot);
       const step = find(projectId, stepId);
       step.evidence.push({
         id: id('ev'),
@@ -257,6 +294,7 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
         uploadedByName: state.me?.name ?? '',
         uploadedAt: Date.now(),
         canRemove: true,
+        slot: slot ?? null,
       });
       return changed(null);
     },
@@ -271,6 +309,27 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
       find(projectId, stepId).comments.push({ id: id('c'), body, authorName: state.me?.name ?? '', createdAt: Date.now() });
       return changed(null);
     },
+    /* The lookup sheet. The fake "reads" every file as the same small table. */
+    async getLookup(projectId) {
+      state.calls.push(['getLookup', projectId]);
+      return state.lookups[projectId]?.at(-1) ?? null;
+    },
+    async previewLookup(projectId, file) {
+      record('previewLookup', projectId, file.name);
+      return lookupTable();
+    },
+    async saveLookup(projectId, file) {
+      record('saveLookup', projectId, file.name);
+      const versions = (state.lookups[projectId] ??= []);
+      versions.push({
+        ...lookupTable(),
+        version: versions.length + 1,
+        fileName: file.name,
+        uploadedByName: 'Asha',
+        uploadedAt: 0,
+      });
+      return changed(versions.at(-1));
+    },
     getEvidenceBlob: async () => new Blob(['x'], { type: 'image/png' }),
     getEvidenceViewBlob: async (projectId, evidenceId) => {
       state.calls.push(['getEvidenceViewBlob', projectId, evidenceId]);
@@ -283,16 +342,16 @@ export function withServer(api, { users = [], me = null, notifications = [], ste
       api.changed();
     },
     listChecklists: async (projectId) => (state.checklists[projectId] ?? []).map((c) => ({ ...c })),
-    getOptionalSopStepIds: async () => state.optional,
     addChecklist(projectId, checklist) {
       const made = { id: id('cl'), moduleRef: null, moduleType: null, workType: 'new', status: 'draft', ...checklist };
       (state.checklists[projectId] ??= []).push(made);
       return made;
     },
-    async generateChecklist(projectId, { moduleRef, moduleType, workType }) {
-      record('generateChecklist', projectId, moduleRef, workType);
+    getDraftOptions: async (projectId, { moduleType, workType }) => (workType === 'new' && draftOptions[moduleType]) || [],
+    async generateChecklist(projectId, { moduleRef, moduleType, workType, options }) {
+      record('generateChecklist', projectId, moduleRef, workType, ...(options ? [options] : []));
       if (!state.sops[workType]) fail('No published SOP matches this module and work type.', 'sop_not_found', 404);
-      const made = api.addChecklist(projectId, { moduleRef, moduleType, workType });
+      const made = api.addChecklist(projectId, { moduleRef, moduleType, workType, options: options ?? {} });
       state.sops[workType].forEach((s) => api.addStep(projectId, { checklistId: made.id, ...s }));
       return changed(null);
     },

@@ -2,11 +2,14 @@ import { useState } from 'react';
 import { CheckCircleIcon, LockIcon } from '@phosphor-icons/react';
 import { StatusBadge } from '@/components';
 import { formatTimestamp } from '../labels';
+import { LookupPanel } from '../lookup/LookupPanel';
 import { StepComments } from '../StepComments';
 import { STEP_STATES } from './constants';
 import { EvidenceList } from './EvidenceList';
 import { EvidenceUpload } from './EvidenceUpload';
+import { ServerName, unsavedName, usedName } from './ServerName';
 import { StepInfo } from './StepInfo';
+import { isSkipped, StepValues } from './StepValues';
 
 const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -15,16 +18,29 @@ const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   Write controls appear only for what the engineer may do now (`may`); `own` carries the move and delete controls of a
   step he added himself.
 */
-export function EngineerStep({ projectId, step, number, current, lockedText, limits, may, own, busy, actions, drag }) {
+export function EngineerStep({ projectId, step, number, current, lockedText, limits, may, own, busy, actions, drag, lookup }) {
   const [opened, setOpened] = useState(null);
+  const [draftName, setDraftName] = useState(null); // what is typed in the server name box
   const complete = step.state === 'complete';
   const awaiting = step.state === 'awaiting_evidence';
   const locked = !complete && step.locked;
   const active = !complete && !locked;
-  const status = STEP_STATES[step.state];
+  const skipped = isSkipped(step);
+  const status = skipped ? { label: 'Skipped', tone: 'muted' } : STEP_STATES[step.state];
   const shown = opened ?? current;
   const hasDetail = !locked || step.evidence.length > 0 || step.comments.length > 0;
-  const needsEvidence = step.evidenceRequired !== false && step.evidence.length === 0;
+  const slots = step.settings?.evidenceSlots ?? [];
+  const missing = slots.filter((slot) => !step.evidence.some((e) => e.slot === slot.key));
+  const asksName = Boolean(step.settings?.asksServerName);
+  const namable = may.complete && active && asksName;
+  // what still stands between the engineer and Complete
+  const needs = [
+    asksName && !usedName(step) && 'Save a server name to complete this step.',
+    namable && unsavedName(step, draftName) && 'Save the name you typed before completing this step.',
+    missing.length > 0 && `Add a file for: ${missing.map((slot) => slot.label).join('; ')}.`,
+    !slots.length && step.evidenceRequired !== false && !step.evidence.length && 'Add at least one evidence file to complete this step.',
+  ].filter(Boolean);
+  const upload = (slot) => <EvidenceUpload step={step} slot={slot} limits={limits} busy={busy} onAdd={actions.addEvidence} />;
   const button = (label, onClick, disabled = false) => (
     <button type="button" className="btn ghost sm" disabled={busy || disabled} aria-label={`${label} ${step.title}`} onClick={onClick}>
       {label}
@@ -70,7 +86,8 @@ export function EngineerStep({ projectId, step, number, current, lockedText, lim
         )}
       </div>
 
-      {complete && (
+      <StepValues step={step} nameShown={!namable} />
+      {complete && !skipped && (
         <p className="ck-progress">
           <CheckCircleIcon className="step-check" weight="fill" size={16} aria-hidden="true" />{' '}
           {step.completedByName ? `Completed by ${step.completedByName}, ${formatTimestamp(step.completedAt)}` : 'Completed'}
@@ -82,6 +99,9 @@ export function EngineerStep({ projectId, step, number, current, lockedText, lim
         </p>
       )}
 
+      {step.lookup && <LookupPanel step={step} source={lookup} />}
+      {namable && <ServerName step={step} draft={draftName} onDraft={setDraftName} busy={busy} onSave={actions.saveName} />}
+
       {shown && hasDetail && (
         <div className="ck-detail step-panels">
           <div>
@@ -90,8 +110,9 @@ export function EngineerStep({ projectId, step, number, current, lockedText, lim
               step={step}
               busy={busy}
               onRemove={may.upload && awaiting && !locked ? actions.removeEvidence : undefined}
+              addTo={may.upload && active ? upload : undefined}
             />
-            {may.upload && active && <EvidenceUpload step={step} limits={limits} busy={busy} onAdd={actions.addEvidence} />}
+            {may.upload && active && !slots.length && upload()}
           </div>
           <StepComments projectId={projectId} step={step} canAct={may.comment && !locked} onAdd={actions.addComment} />
         </div>
@@ -99,15 +120,22 @@ export function EngineerStep({ projectId, step, number, current, lockedText, lim
 
       {may.complete && active && (
         <div className="ck-detail action-row">
-          <button type="button" className="btn sm" disabled={busy || needsEvidence} onClick={actions.complete}>
+          <button type="button" className="btn sm" disabled={busy || needs.length > 0} onClick={actions.complete}>
             Complete
           </button>
+          {step.settings?.canSkip && !awaiting && (
+            <button type="button" className="btn ghost sm" disabled={busy} onClick={actions.skip}>
+              Skip
+            </button>
+          )}
           {awaiting && (
             <button type="button" className="btn ghost sm" disabled={busy} onClick={actions.undo}>
               Set back to not started
             </button>
           )}
-          {needsEvidence && <small>Add at least one evidence file to complete this step.</small>}
+          {needs.map((text) => (
+            <small key={text}>{text}</small>
+          ))}
         </div>
       )}
     </li>

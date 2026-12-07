@@ -4,6 +4,7 @@ import { moduleLabel } from '@/domain/modules';
 import { lockedByStatus } from '@/domain/projects';
 import { ChecklistBlock } from './checklist/ChecklistBlock';
 import { useAutoRefresh } from './checklist/useAutoRefresh';
+import { useStepLookup } from './lookup/useStepLookup';
 
 export const NO_COMPONENTS = 'No components yet. Checklists appear here once the order lines are classified and confirmed.';
 
@@ -41,17 +42,13 @@ export default function AdminChecklists({ snapshot }) {
     },
     [project.id],
   );
-  // only the "optional" tag depends on this, so a failure leaves the tag out and nothing else
-  const versions = [...new Set((data?.steps ?? []).map((s) => s.sopVersionId).filter(Boolean))].sort();
-  const optional = useApiQuery((api) => (versions.length ? api.getOptionalSopStepIds(versions) : Promise.resolve([])), [versions.join()]);
-
   useAutoRefresh(reload);
+  const lookup = useStepLookup(project.id, data?.steps);
 
   if (loading) return <LoadingState label="Loading the checklists" />;
   if (!data) return <ErrorState title="The checklists could not be loaded" message={error?.message} onRetry={reload} />;
 
   const why = lockedByStatus(project);
-  const optionalIds = new Set(optional.data ?? []);
   const blocks = blocksOf(modules, lines, data.checklists);
 
   return (
@@ -67,8 +64,8 @@ export default function AdminChecklists({ snapshot }) {
             module={module}
             checklist={checklist}
             steps={checklist ? data.steps.filter((s) => s.checklistId === checklist.id) : []}
-            optional={optionalIds}
             why={why}
+            lookup={lookup}
           />
         ))
       ) : (

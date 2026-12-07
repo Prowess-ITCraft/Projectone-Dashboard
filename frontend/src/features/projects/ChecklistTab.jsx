@@ -8,6 +8,7 @@ import { AddStepDialog } from './checklist/AddStepDialog';
 import { EngineerBlock } from './checklist/EngineerBlock';
 import { useAutoRefresh } from './checklist/useAutoRefresh';
 import { useWrite } from './checklist/useWrite';
+import { useStepLookup } from './lookup/useStepLookup';
 
 export const NO_STEPS = 'No checklist yet. It appears here once your Admin publishes it.';
 
@@ -41,6 +42,7 @@ export default function ChecklistTab({ projectId, viewOnly = false }) {
     [projectId],
   );
   useAutoRefresh(reload);
+  const lookup = useStepLookup(projectId, data?.steps);
 
   if (loading) return <LoadingState label="Loading the checklist" />;
   if (!data) return <ErrorState title="The checklist could not be loaded" message={error?.message} onRetry={reload} />;
@@ -88,6 +90,7 @@ export default function ChecklistTab({ projectId, viewOnly = false }) {
               actorId={actor?.id}
               allowed={allowed}
               viewOnly={viewOnly}
+              lookup={lookup}
             />
           ))}
         </>

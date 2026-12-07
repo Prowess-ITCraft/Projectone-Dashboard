@@ -1,7 +1,7 @@
 import uuid
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 
 class HealthOut(BaseModel):
@@ -118,6 +118,7 @@ class EvidenceOut(BaseModel):
     uploaded_by_name: str
     uploaded_at: datetime
     can_remove: bool
+    slot: str | None = None
 
 
 class CommentOut(BaseModel):
@@ -126,6 +127,29 @@ class CommentOut(BaseModel):
     author_id: uuid.UUID
     author_name: str
     created_at: datetime
+
+
+class StepLookupOut(BaseModel):
+    """Which view of which lookup table a step shows. The table itself is read from the lookups route."""
+
+    table: str
+    view: str
+
+
+class EvidenceSlotOut(BaseModel):
+    key: str
+    label: str
+
+
+class StepSettingsOut(BaseModel):
+    """What a step asks for beyond the ordinary, read live from the newest published SOP."""
+
+    optional: bool = False
+    can_skip: bool = False
+    asks_server_name: bool = False
+    server_name_suggestion: str = ""
+    evidence_slots: list[EvidenceSlotOut] = []
+    sub_points: list[str] = []
 
 
 class ChecklistStepOut(BaseModel):
@@ -158,6 +182,12 @@ class ChecklistStepOut(BaseModel):
     completed_at: datetime | None = None
     evidence: list[EvidenceOut]
     comments: list[CommentOut]
+    lookup: StepLookupOut | None = None
+    settings: StepSettingsOut | None = None
+    server_name: str | None = None
+    skipped_by_name: str | None = None
+    skipped_at: datetime | None = None
+    skip_reason: str | None = None
 
 
 class EvidenceLimitsOut(BaseModel):
@@ -174,6 +204,7 @@ class ChecklistSummaryOut(BaseModel):
     work_type: str
     status: str
     sop_version_id: uuid.UUID | None
+    options: dict[str, bool]
     created_at: datetime
     published_at: datetime | None
     step_count: int
@@ -215,12 +246,33 @@ class StepPatch(BaseModel):
     progress: int | None = Field(default=None, ge=0, le=100)
 
 
+class DraftOptionsIn(BaseModel):
+    """The choices made when generating. A key that is not listed here is refused."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    hyper_v: StrictBool = False
+
+
+class DraftOptionOut(BaseModel):
+    """A choice the published SOP asks for. `matched` is the word in a PI line that made it suggested."""
+
+    key: str
+    suggested: bool
+    matched: str | None
+
+
+class DraftOptionsOut(BaseModel):
+    options: list[DraftOptionOut]
+
+
 class GenerateChecklistIn(BaseModel):
     """Which module to draft a checklist for. No `module_ref` means a checklist for the whole project."""
 
     module_ref: str | None = Field(default=None, max_length=80)
     module_type: str | None = Field(default=None, max_length=80)
     work_type: str = Field(pattern="^(new|existing)$")
+    options: DraftOptionsIn = Field(default_factory=DraftOptionsIn)
 
 
 class GenerateChecklistOut(BaseModel):
@@ -236,6 +288,57 @@ class StepOrderIn(BaseModel):
 class EvidenceIn(BaseModel):
     name: str = Field(min_length=1, max_length=300)
     content: str = Field(min_length=1)
+    slot: str | None = Field(default=None, max_length=40)
+
+
+class ServerNameIn(BaseModel):
+    name: str = Field(max_length=400)  # the real limit, with its own message, is in the service
+
+
+class SkipIn(BaseModel):
+    reason: str = Field(default="", max_length=1000)
+
+
+class LookupIn(BaseModel):
+    name: str = Field(min_length=1, max_length=300)
+    content: str = Field(min_length=1)
+
+
+class LookupViewOut(BaseModel):
+    columns: list[str]
+    rows: list[list[str]]
+
+
+class LookupWarningOut(BaseModel):
+    code: str
+    message: str
+
+
+class LookupCountsOut(BaseModel):
+    users: int
+    departments: int
+    locations: int
+
+
+class LookupTableOut(BaseModel):
+    """A parsed lookup sheet. `warnings` is empty for anyone who cannot upload."""
+
+    customer_name: str
+    location: str
+    counts: LookupCountsOut
+    warnings: list[LookupWarningOut]
+    views: dict[str, LookupViewOut]
+
+
+class LookupOut(LookupTableOut):
+    version: int
+    file_name: str
+    uploaded_by_name: str
+    uploaded_at: datetime
+
+
+class CurrentLookupOut(BaseModel):
+    lookup: LookupOut | None
 
 
 class CommentIn(BaseModel):

@@ -5,7 +5,10 @@ import { ACCEPT, evidenceProblem, megabytes } from './evidenceRules';
 
 /* The upload buttons of one step, with the limits and how many files are there. Every file is checked before any is
    sent. */
-export function EvidenceUpload({ step, limits, busy, onAdd }) {
+export function EvidenceUpload({ step, slot, limits, busy, onAdd }) {
+  const target = slot ? `${slot.label}, ${step.title}` : step.title;
+  // each evidence field has its own allowance; files with no field use up none of it
+  const have = slot ? step.evidence.filter((e) => e.slot === slot.key).length : step.evidence.length;
   const camera = useRef(null);
   const device = useRef(null);
   const [problem, setProblem] = useState('');
@@ -13,9 +16,9 @@ export function EvidenceUpload({ step, limits, busy, onAdd }) {
   const pick = (e) => {
     const files = [...(e.target.files ?? [])];
     e.target.value = '';
-    const why = files.map((file, i) => evidenceProblem(file, limits, step.evidence.length, i)).find(Boolean);
+    const why = files.map((file, i) => evidenceProblem(file, limits, have, i, slot ? 'Each field' : 'A step')).find(Boolean);
     setProblem(why ?? '');
-    if (!why && files.length) onAdd(files);
+    if (!why && files.length) onAdd(files, slot?.key);
   };
 
   return (
@@ -40,7 +43,7 @@ export function EvidenceUpload({ step, limits, busy, onAdd }) {
         capture="environment"
         className="sr-only"
         tabIndex={-1}
-        aria-label={`Take a photo for ${step.title}`}
+        aria-label={`Take a photo for ${target}`}
         onChange={pick}
       />
       <input
@@ -51,12 +54,12 @@ export function EvidenceUpload({ step, limits, busy, onAdd }) {
         multiple
         className="sr-only"
         tabIndex={-1}
-        aria-label={`Upload evidence for ${step.title}`}
+        aria-label={`Upload evidence for ${target}`}
         onChange={pick}
       />
       <small>
-        {step.evidence.length} of {limits.maxFiles} files. {limits.acceptedText}, up to {megabytes(limits.maxBytes)} each. HEIC photos are
-        saved as JPG.
+        {have} of {limits.maxFiles} files{slot ? ' in this field' : ''}. {limits.acceptedText}, up to {megabytes(limits.maxBytes)} each.
+        HEIC photos are saved as JPG.
       </small>
     </div>
   );

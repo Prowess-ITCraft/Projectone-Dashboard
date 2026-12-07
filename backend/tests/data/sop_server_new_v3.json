@@ -1,0 +1,260 @@
+{
+  "key": "server-installation-new",
+  "name": "Server installation and configuration",
+  "module_type": "server",
+  "work_type": "new",
+  "version": 3,
+  "steps": [
+    {
+      "phase": "installation",
+      "title": "Unbox",
+      "evidence_required": true,
+      "evidence_hint": "Photo of the unboxed server and its components"
+    },
+    {
+      "phase": "installation",
+      "title": "Install hardware components within the server",
+      "evidence_required": true,
+      "evidence_hint": "Photo of the installed components (CPU, RAM, disks, cards)"
+    },
+    {
+      "phase": "installation",
+      "title": "Server static release",
+      "evidence_required": true,
+      "evidence_hint": "Photo showing the static release done"
+    },
+    {
+      "phase": "installation",
+      "title": "Power connection",
+      "evidence_required": true,
+      "evidence_hint": "Photo of the power cables connected"
+    },
+    {
+      "phase": "installation",
+      "title": "Switch on the server",
+      "evidence_required": true,
+      "evidence_hint": "Photo of the powered-on server"
+    },
+    {
+      "phase": "installation",
+      "title": "All components initialization check (must match the order 100%)",
+      "evidence_required": true,
+      "evidence_hint": "A photo or screenshot in each field: Components initialization check (must match the order 100%); RAID; RPS (Redundant Power Supply)",
+      "params": {
+        "slots": [
+          { "key": "components", "label": "Components initialization check (must match the order 100%)" },
+          { "key": "raid", "label": "RAID" },
+          { "key": "rps", "label": "RPS (Redundant Power Supply)" }
+        ],
+        "evidence_slots": [
+          "System / BIOS screenshot",
+          "RAID screenshot",
+          "RPS photo"
+        ]
+      }
+    },
+    {
+      "phase": "installation",
+      "title": "BIOS and firmware update",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the BIOS and firmware versions after the update"
+    },
+    {
+      "phase": "installation",
+      "title": "RAID configuration (OS on RAID 1, data on RAID 5)",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the RAID virtual drives"
+    },
+    {
+      "phase": "installation",
+      "title": "OS installation on the C drive",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the installed OS and the C drive"
+    },
+    {
+      "phase": "installation",
+      "title": "Drivers update, then Windows update (motherboard driver: network card, display driver, host controller, host storage)",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of Device Manager with no warnings, and of Windows Update",
+      "params": {
+        "sub_points": [
+          "Motherboard driver update: network card, display driver, host controller, host storage",
+          "Windows update"
+        ]
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Define network connectivity",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the network connection status"
+    },
+    {
+      "phase": "configuration",
+      "title": "Assign IP address",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the IP configuration"
+    },
+    {
+      "phase": "configuration",
+      "title": "Define server name",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the server name in System properties",
+      "params": {
+        "required_fields": ["server_name"],
+        "fields": [
+          "server_name"
+        ],
+        "default_template": "{customer_name} Server",
+        "editable": true
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Server Manager: define roles and features (only on requirement: AD/DC, Hyper-V as needed, DNS, DHCP)",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the selected roles and features"
+    },
+    {
+      "phase": "configuration",
+      "title": "Select features (Network load balancing, Windows Backup, Windows file services; RDP if required)",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the selected features",
+      "params": {
+        "skip_with_reason": true,
+        "optional": true
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Apply roles and features, install, restart",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the installation result"
+    },
+    {
+      "phase": "configuration",
+      "title": "Promote to AD/DC",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the promotion wizard"
+    },
+    {
+      "phase": "configuration",
+      "title": "Define NetBIOS / domain name",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the domain and NetBIOS names"
+    },
+    {
+      "phase": "configuration",
+      "title": "Forest definition (new forest; for an existing forest: new domain in the existing forest or child domain)",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the forest choice"
+    },
+    {
+      "phase": "configuration",
+      "title": "AD recovery password",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot showing the recovery password was set (never the password itself)"
+    },
+    {
+      "phase": "configuration",
+      "title": "Apply, then restart",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the completed promotion after restart"
+    },
+    {
+      "phase": "configuration",
+      "title": "Open AD users and define OUs",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the OU structure",
+      "params": {
+        "lookup_table": "domain",
+        "lookup": { "table": "domain", "view": "departments" }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Create departments and users",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the created departments and users",
+      "params": {
+        "lookup_table": "domain",
+        "lookup": { "table": "domain", "view": "users" }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Define groups for every department",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the groups",
+      "params": {
+        "lookup_table": "domain",
+        "lookup": { "table": "domain", "view": "groups" }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "File and folder creation (data)",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the folder structure",
+      "params": {
+        "lookup_table": "domain",
+        "lookup": { "table": "domain", "view": "folders" }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "User mapping: file and folder permissions",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the folder permissions",
+      "params": {
+        "lookup_table": "domain",
+        "lookup": { "table": "domain", "view": "rights" }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Group policies creation: fine-tune user policies",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the group policies",
+      "params": {
+        "lookup": { "table": "domain", "view": "policies" }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Network teaming",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the NIC team"
+    },
+    {
+      "phase": "configuration",
+      "title": "EPS installation",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the installed EPS"
+    },
+    {
+      "phase": "configuration",
+      "title": "EPS definitions update",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the EPS definitions version"
+    },
+    {
+      "phase": "configuration",
+      "title": "Windows authentication and activation",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the activation status"
+    },
+    {
+      "phase": "configuration",
+      "title": "Restart server",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot or photo of the server after the restart"
+    },
+    {
+      "phase": "configuration",
+      "title": "Data transfer (server ready)",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the transferred data; the server is ready"
+    }
+  ]
+}

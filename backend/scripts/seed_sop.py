@@ -9,8 +9,10 @@ Run from the backend folder after `alembic upgrade head`:
 
 Settings (from the environment or backend/.env): DATABASE_URL, the database to seed.
 
-Running it again changes nothing: a set whose key already exists is left exactly as it is, so an Admin's later edits
-and newer versions are never overwritten.
+Running it again changes nothing. When a set already exists and the file has a HIGHER version than the newest stored
+one, that version is added as published; otherwise no version is added. The one change made to a stored version: when
+it has the same number as the file's and was published by this script, an evidence hint that differs from the file's
+is updated, and nothing else. Versions an Admin published and project checklists are never changed.
 """
 
 import asyncio
@@ -21,7 +23,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 BACKEND = Path(__file__).resolve().parent.parent
@@ -53,19 +55,66 @@ def load_env(path: Path) -> None:
         os.environ.setdefault(key.strip(), value.strip().strip("'\""))
 
 
+async def _update_hints(session: AsyncSession, sop_set: SopSet, definition: dict[str, Any]) -> None:
+    """Brings the evidence hints of the stored version with the file's number into line with the file, if this script
+    published it (an Admin's version has `published_by` set). Steps are matched by phase and title."""
+    version = (
+        await session.execute(
+            select(SopVersion).where(
+                SopVersion.sop_set_id == sop_set.id,
+                SopVersion.version == definition["version"],
+                SopVersion.status == "published",
+                SopVersion.published_by.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if version is None:
+        return
+    wanted = {
+        (entry.get("phase", definition.get("phase", "installation")), entry["title"]): entry.get("evidence_hint", "")
+        for entry in definition["steps"]
+        if isinstance(entry, dict)
+    }
+    stored = (await session.execute(select(SopStep).where(SopStep.version_id == version.id))).scalars()
+    changed = 0
+    for step in stored:
+        hint = wanted.get((step.phase, step.title))
+        if hint is not None and step.evidence_hint != hint:
+            step.evidence_hint = hint
+            changed += 1
+    if changed:
+        await session.flush()
+        await audit.record(
+            session,
+            actor=None,
+            action="sop_hints_updated",
+            subject_type="sop_set",
+            subject_id=str(sop_set.id),
+            subject_label=sop_set.name,
+            details={"key": sop_set.key, "version": version.version, "steps": changed},
+        )
+
+
 async def seed_set(session: AsyncSession, definition: dict[str, Any]) -> bool:
-    """Creates the set, its published version and its steps. Returns False, touching nothing, if the key exists."""
-    exists = (await session.execute(select(SopSet.id).where(SopSet.key == definition["key"]))).first()
-    if exists is not None:
-        return False
-    sop_set = SopSet(
-        key=definition["key"],
-        name=definition["name"],
-        module_type=definition["module_type"],
-        work_type=definition["work_type"],
-    )
-    session.add(sop_set)
-    await session.flush()
+    """Creates the set, or adds a higher version to an existing one, published, with its steps. Returns False,
+    adding nothing, when the file's version is not higher than the newest stored one (hints may then be updated)."""
+    sop_set = (await session.execute(select(SopSet).where(SopSet.key == definition["key"]))).scalar_one_or_none()
+    if sop_set is None:
+        sop_set = SopSet(
+            key=definition["key"],
+            name=definition["name"],
+            module_type=definition["module_type"],
+            work_type=definition["work_type"],
+        )
+        session.add(sop_set)
+        await session.flush()
+    else:
+        newest = (
+            await session.execute(select(func.max(SopVersion.version)).where(SopVersion.sop_set_id == sop_set.id))
+        ).scalar_one()
+        if newest is not None and definition["version"] <= newest:
+            await _update_hints(session, sop_set, definition)
+            return False
     version = SopVersion(
         sop_set_id=sop_set.id, version=definition["version"], status="published", published_at=datetime.now(UTC)
     )
@@ -115,7 +164,7 @@ def main() -> int:
     definitions = [load_definition(DEFINITIONS / name) for name in DEFAULT_FILES]
     results = asyncio.run(seed(os.environ.get("DATABASE_URL") or get_settings().database_url, definitions))
     for key, created in results:
-        print(f"{'created' if created else 'exists '}  {key}")
+        print(f"{'added ' if created else 'exists'}  {key}")
     return 0
 
 

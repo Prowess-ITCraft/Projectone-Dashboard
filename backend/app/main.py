@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from app.api import auth, checklist, dev, health, identity, notifications, projects, sop, store, users, work
+from app.api import auth, checklist, dev, health, identity, lookups, notifications, projects, sop, store, users, work
 from app.config import Settings, get_settings
 from app.db import Database, create_database
 from app.errors import AppError, error_response
@@ -118,6 +118,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     app.include_router(checklist.router)
     app.include_router(checklist.checklists)
     app.include_router(sop.router)
+    app.include_router(lookups.router)
     app.include_router(work.router)
     app.include_router(notifications.router)
     app.include_router(store.router)

@@ -4,8 +4,9 @@ step that awaits it, and comment. Everything that changes the structure or conte
 `manage_checklist`, which only an Admin has."""
 
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
 
 from app.api.deps import CurrentUser, SessionDep, SettingsDep
 from app.errors import AppError
@@ -15,10 +16,13 @@ from app.schemas.common import (
     ChecklistOut,
     ChecklistSummaryOut,
     CommentIn,
+    DraftOptionsOut,
     EvidenceIn,
     GenerateChecklistIn,
     GenerateChecklistOut,
     MoveStepIn,
+    ServerNameIn,
+    SkipIn,
     StepIn,
     StepOrderIn,
     StepPatch,
@@ -38,13 +42,27 @@ async def list_checklists(project_id: uuid.UUID, user: CurrentUser, session: Ses
     return await checklist.list_checklists(session, user, await visible_project(session, user, project_id))
 
 
+@checklists.get("/draft-options", response_model=DraftOptionsOut)
+async def draft_choices(
+    project_id: uuid.UUID,
+    user: CurrentUser,
+    session: SessionDep,
+    work_type: Annotated[str, Query(pattern="^(new|existing)$")],
+    module_ref: Annotated[str | None, Query(max_length=80)] = None,
+    module_type: Annotated[str | None, Query(max_length=80)] = None,
+) -> DraftOptionsOut:
+    """What the Admin is asked before generating a checklist, with the suggestion from the PI."""
+    project = await visible_project(session, user, project_id)
+    return await checklist.draft_choices(session, user, project, module_ref, module_type, work_type)
+
+
 @checklists.post("", status_code=201, response_model=GenerateChecklistOut)
 async def generate(
     project_id: uuid.UUID, body: GenerateChecklistIn, user: CurrentUser, session: SessionDep
 ) -> GenerateChecklistOut:
     project = await visible_project(session, user, project_id)
     made, count = await checklist.generate_checklist(
-        session, user, project, body.module_ref, body.module_type, body.work_type
+        session, user, project, body.module_ref, body.module_type, body.work_type, body.options.model_dump()
     )
     return GenerateChecklistOut(id=made.id, status=made.status, steps=count)
 
@@ -168,6 +186,24 @@ async def complete_step(project_id: uuid.UUID, step_id: uuid.UUID, user: Current
     return Response(status_code=204)
 
 
+@router.put("/steps/{step_id}/server-name", status_code=204)
+async def save_server_name(
+    project_id: uuid.UUID, step_id: uuid.UUID, body: ServerNameIn, user: CurrentUser, session: SessionDep
+) -> Response:
+    project = await visible_project(session, user, project_id)
+    await checklist.save_server_name(session, user, project, step_id, body.name)
+    return Response(status_code=204)
+
+
+@router.post("/steps/{step_id}/skip", status_code=204)
+async def skip_step(
+    project_id: uuid.UUID, step_id: uuid.UUID, body: SkipIn, user: CurrentUser, session: SessionDep
+) -> Response:
+    """An assigned engineer skips an optional step that has not been started, with a reason."""
+    await checklist.skip(session, user, await visible_project(session, user, project_id), step_id, body.reason)
+    return Response(status_code=204)
+
+
 @router.post("/steps/{step_id}/untick", status_code=204)
 async def untick_step(project_id: uuid.UUID, step_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> Response:
     await checklist.untick(session, user, await visible_project(session, user, project_id), step_id)
@@ -184,7 +220,7 @@ async def add_evidence(
     settings: SettingsDep,
 ) -> Response:
     project = await visible_project(session, user, project_id)
-    await checklist.add_evidence(session, user, settings, project, step_id, body.name, body.content)
+    await checklist.add_evidence(session, user, settings, project, step_id, body.name, body.content, body.slot)
     return Response(status_code=204)
 
 

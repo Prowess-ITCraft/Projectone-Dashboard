@@ -4,6 +4,7 @@ import { useApi } from '@/data/api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CHECKLIST_PHASES } from './constants';
 import { StepDialog } from './StepDialog';
+import { LookupPanel } from '../lookup/LookupPanel';
 import { StepInfo } from './StepInfo';
 
 /* The ids of every step, in order, after moving `id` to where `targetId` is; null when that is not a move. Dragging and
@@ -22,7 +23,7 @@ function movedOrder(steps, id, targetId) {
   A draft checklist: the Admin adds, edits, deletes and reorders steps (by dragging, or with the Move up and Move down
   buttons), then publishes or discards it. `why` is set when the project is not in progress.
 */
-export function DraftChecklist({ projectId, name, checklist, steps, optional, why, write, state }) {
+export function DraftChecklist({ projectId, name, checklist, steps, why, write, state, lookup }) {
   const api = useApi();
   const [editing, setEditing] = useState(null); // 'new' or a step
   const [confirm, setConfirm] = useState(null); // { kind: 'publish' | 'discard' | 'delete', step }
@@ -64,7 +65,8 @@ export function DraftChecklist({ projectId, name, checklist, steps, optional, wh
     },
     discard: {
       title: `Discard the draft for ${name}?`,
-      description: 'The draft and all its steps are deleted. You can generate a new one afterwards.',
+      description:
+        'The draft and all its steps are deleted. Steps you added or edited by hand in this draft will be lost. You can generate a new one afterwards.',
       confirmLabel: 'Discard draft',
     },
     delete: {
@@ -76,6 +78,11 @@ export function DraftChecklist({ projectId, name, checklist, steps, optional, wh
 
   return (
     <div className="stack">
+      {checklist.options?.hyper_v !== undefined && (
+        <p className="ck-choice">
+          {checklist.options.hyper_v ? 'Hyper-V: included' : 'Hyper-V: not included (chosen by Admin when generated)'}
+        </p>
+      )}
       {CHECKLIST_PHASES.map(([phase, label]) => {
         const rows = steps.filter((s) => s.phase === phase);
         return (
@@ -101,7 +108,7 @@ export function DraftChecklist({ projectId, name, checklist, steps, optional, wh
                     }}
                   >
                     <span className="ck-num num">{i + 1}</span>
-                    <StepInfo step={step} optional={optional.has(step.sopStepId)} />
+                    <StepInfo step={step} />
                     <div className="ck-actions">
                       <button
                         type="button"
@@ -144,6 +151,7 @@ export function DraftChecklist({ projectId, name, checklist, steps, optional, wh
                         Delete
                       </button>
                     </div>
+                    {step.lookup && <LookupPanel step={step} source={lookup} />}
                   </li>
                 ))}
               </ol>

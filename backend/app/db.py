@@ -17,5 +17,6 @@ class Database:
 
 
 def create_database(url: str) -> Database:
-    engine = create_async_engine(url, pool_pre_ping=True)
+    # hide_parameters: a database error is logged without the values of the statement, which can hold customer data
+    engine = create_async_engine(url, pool_pre_ping=True, hide_parameters=True)
     return Database(engine=engine, sessions=async_sessionmaker(engine, expire_on_commit=False))

@@ -47,6 +47,7 @@ const toEvidence = (e) => ({
   uploadedByName: e.uploaded_by_name,
   uploadedAt: Date.parse(e.uploaded_at),
   canRemove: e.can_remove,
+  slot: e.slot ?? null,
 });
 const toComment = (c) => ({ id: c.id, body: c.body, authorName: c.author_name, createdAt: Date.parse(c.created_at) });
 const toStep = (s) => ({
@@ -68,6 +69,21 @@ const toStep = (s) => ({
   evidenceHint: s.evidence_hint ?? '',
   sopVersionId: s.sop_version_id ?? null,
   sopStepId: s.sop_step_id ?? null,
+  lookup: s.lookup ?? null,
+  settings: s.settings
+    ? {
+        optional: s.settings.optional,
+        canSkip: s.settings.can_skip,
+        asksServerName: s.settings.asks_server_name,
+        serverNameSuggestion: s.settings.server_name_suggestion,
+        evidenceSlots: s.settings.evidence_slots,
+        subPoints: s.settings.sub_points,
+      }
+    : null,
+  serverName: s.server_name ?? null,
+  skippedByName: s.skipped_by_name ?? null,
+  skippedAt: s.skipped_at ? Date.parse(s.skipped_at) : null,
+  skipReason: s.skip_reason ?? null,
   addedByName: s.added_by_name ?? null,
   addedAt: s.added_at ? Date.parse(s.added_at) : null,
   addReason: s.add_reason ?? null,
@@ -85,10 +101,27 @@ const toSummary = (c) => ({
   moduleType: c.module_type,
   workType: c.work_type,
   status: c.status,
+  options: c.options ?? {},
   stepCount: c.step_count,
   stepsDone: c.steps_done,
   publishedAt: c.published_at ? Date.parse(c.published_at) : null,
 });
+
+const toLookupTable = (t) => ({
+  customerName: t.customer_name,
+  location: t.location,
+  counts: t.counts,
+  warnings: t.warnings,
+  views: t.views,
+});
+const toLookup = (l) =>
+  l && {
+    ...toLookupTable(l),
+    version: l.version,
+    fileName: l.file_name,
+    uploadedByName: l.uploaded_by_name,
+    uploadedAt: Date.parse(l.uploaded_at),
+  };
 
 async function fileToBase64(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -120,30 +153,10 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
     return result;
   };
 
-  /* The SOP steps marked optional, among the given SOP versions. The flag lives only on the SOP step, so the Admin's SOP
-     routes are read: each set's versions, then the steps of the wanted ones. A published version never changes. */
-  const optionalByVersion = new Map();
-  async function getOptionalSopStepIds(versionIds) {
-    const missing = new Set(versionIds.filter((v) => !optionalByVersion.has(v)));
-    if (missing.size) {
-      for (const set of await client.get('/sop-sets')) {
-        for (const version of await client.get(`/sop-sets/${set.id}/versions`)) {
-          if (!missing.has(version.id)) continue;
-          const steps = await client.get(`/sop-sets/${set.id}/versions/${version.id}/steps`);
-          optionalByVersion.set(
-            version.id,
-            steps.filter((s) => s.params?.optional === true).map((s) => s.id),
-          );
-          missing.delete(version.id);
-        }
-        if (!missing.size) break;
-      }
-    }
-    return versionIds.flatMap((v) => optionalByVersion.get(v) ?? []);
-  }
-
   const checklistsPath = (projectId) => `/projects/${projectId}/checklists`;
   const stepPath = (projectId, stepId) => `/projects/${projectId}/checklist/steps/${stepId}`;
+  const lookupPath = (projectId) => `/projects/${projectId}/lookups/domain`;
+  const lookupBody = async (file) => ({ name: file.name, content: await fileToBase64(file) });
 
   return Object.assign(api, {
     /* Reads everything again, after the server refused a change because the screen was out of date */
@@ -154,8 +167,13 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
 
     /* The Admin's checklist controls (one checklist per module) */
     listChecklists: async (projectId) => (await client.get(checklistsPath(projectId))).map(toSummary),
-    generateChecklist: (projectId, { moduleRef, moduleType, workType }) =>
-      changed(client.post(checklistsPath(projectId), { module_ref: moduleRef, module_type: moduleType, work_type: workType })),
+    /* What to ask before generating: the choices the SOP depends on, each with the suggestion read from the PI */
+    getDraftOptions: async (projectId, { moduleRef, moduleType, workType }) => {
+      const query = new URLSearchParams({ work_type: workType, module_ref: moduleRef, module_type: moduleType });
+      return (await client.get(`${checklistsPath(projectId)}/draft-options?${query}`)).options;
+    },
+    generateChecklist: (projectId, { moduleRef, moduleType, workType, options }) =>
+      changed(client.post(checklistsPath(projectId), { module_ref: moduleRef, module_type: moduleType, work_type: workType, options })),
     publishChecklist: (projectId, checklistId) => changed(client.post(`${checklistsPath(projectId)}/${checklistId}/publish`)),
     discardChecklist: (projectId, checklistId) => changed(client.delete(`${checklistsPath(projectId)}/${checklistId}`)),
     // the add route takes no instructions, so they are saved with a second call
@@ -180,7 +198,11 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
     reassignProject: (projectId, fromId, toId) => changed(client.post(`/projects/${projectId}/reassign`, { from: fromId, to: toId })),
     getEvidenceViewBlob: async (projectId, evidenceId) =>
       (await client.raw(`/projects/${projectId}/checklist/evidence/${evidenceId}/view`)).blob(),
-    getOptionalSopStepIds,
+
+    /* The customer lookup sheet of a project. A preview stores nothing. */
+    getLookup: async (projectId) => toLookup((await client.get(lookupPath(projectId))).lookup),
+    previewLookup: async (projectId, file) => toLookupTable(await client.post(`${lookupPath(projectId)}/preview`, await lookupBody(file))),
+    saveLookup: async (projectId, file) => changed(client.post(lookupPath(projectId), await lookupBody(file))),
 
     /* An engineer's own extra steps; deleting one uses deleteStep above */
     addOwnStep: (projectId, checklistId, { title, instructions, reason, afterStepId }) =>
@@ -263,10 +285,16 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
     getChecklist: async (projectId) => toChecklist(await client.get(`/projects/${projectId}/checklist`)),
     completeStep: (projectId, stepId) => changed(client.post(`/projects/${projectId}/checklist/steps/${stepId}/complete`)),
     untickStep: (projectId, stepId) => changed(client.post(`/projects/${projectId}/checklist/steps/${stepId}/untick`)),
-    addEvidence: async (projectId, stepId, file) =>
+    addEvidence: async (projectId, stepId, file, slot) =>
       changed(
-        client.post(`/projects/${projectId}/checklist/steps/${stepId}/evidence`, { name: file.name, content: await fileToBase64(file) }),
+        client.post(`/projects/${projectId}/checklist/steps/${stepId}/evidence`, {
+          name: file.name,
+          content: await fileToBase64(file),
+          slot,
+        }),
       ),
+    saveServerName: (projectId, stepId, name) => changed(client.put(`${stepPath(projectId, stepId)}/server-name`, { name })),
+    skipStep: (projectId, stepId, reason) => changed(client.post(`${stepPath(projectId, stepId)}/skip`, { reason })),
     removeEvidence: (projectId, stepId, evidenceId) =>
       changed(client.delete(`/projects/${projectId}/checklist/steps/${stepId}/evidence/${evidenceId}`)),
     addStepComment: (projectId, stepId, body) =>

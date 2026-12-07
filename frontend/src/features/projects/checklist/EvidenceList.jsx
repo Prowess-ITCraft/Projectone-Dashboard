@@ -44,9 +44,12 @@ function Viewer({ projectId, item, canDownload, onClose }) {
   );
 }
 
-/* The evidence of one step, viewed in the page. `canDownload` (the Admin) adds Download; with `onRemove`, the person's own
-   files can be removed. */
-export function EvidenceList({ projectId, step, canDownload = false, onRemove, busy: parentBusy = false }) {
+/*
+  The evidence of one step, viewed in the page. `canDownload` (the Admin) adds Download; with `onRemove`, the person's own
+  files can be removed. A step with separate evidence fields lists its files by field, files without one (uploaded
+  before the fields existed) under "Other"; `addTo(slot)` puts an upload area in each field.
+*/
+export function EvidenceList({ projectId, step, canDownload = false, onRemove, addTo, busy: parentBusy = false }) {
   const api = useApi();
   const [viewing, setViewing] = useState(null);
   const [run, { busy, error }] = useAction();
@@ -62,51 +65,60 @@ export function EvidenceList({ projectId, step, canDownload = false, onRemove, b
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   };
 
+  const slots = step.settings?.evidenceSlots ?? [];
+  const row = (item) => (
+    <li key={item.id} className="ev-item">
+      <span className="ev-name">{item.name}</span>
+      <small className="ev-by">
+        {item.uploadedByName}, {formatTimestamp(item.uploadedAt)}
+      </small>
+      {VIEWABLE.has(item.mediaType) && (
+        <button type="button" className="btn ghost sm" aria-label={`View ${item.name}`} onClick={() => setViewing(item)}>
+          View
+        </button>
+      )}
+      {canDownload && (
+        <button type="button" className="btn ghost sm" disabled={busy} aria-label={`Download ${item.name}`} onClick={() => download(item)}>
+          Download
+        </button>
+      )}
+      {onRemove && item.canRemove && (
+        <button
+          type="button"
+          className="btn ghost sm"
+          disabled={parentBusy}
+          aria-label={`Remove ${item.name}`}
+          onClick={() => onRemove(item)}
+        >
+          Remove
+        </button>
+      )}
+    </li>
+  );
+  const list = (items) => <ul className="ev-list">{items.map(row)}</ul>;
+  const other = step.evidence.filter((e) => !slots.some((slot) => slot.key === e.slot));
+
   return (
     <section className="ev" aria-label={`Evidence for ${step.title}`}>
       <h4>Evidence</h4>
       {error && <Notice tone="error">{error}</Notice>}
-      {step.evidence.length ? (
-        <ul className="ev-list">
-          {step.evidence.map((item) => (
-            <li key={item.id} className="ev-item">
-              <span className="ev-name">{item.name}</span>
-              <small className="ev-by">
-                {item.uploadedByName}, {formatTimestamp(item.uploadedAt)}
-              </small>
-              {VIEWABLE.has(item.mediaType) && (
-                <button type="button" className="btn ghost sm" aria-label={`View ${item.name}`} onClick={() => setViewing(item)}>
-                  View
-                </button>
-              )}
-              {canDownload && (
-                <button
-                  type="button"
-                  className="btn ghost sm"
-                  disabled={busy}
-                  aria-label={`Download ${item.name}`}
-                  onClick={() => download(item)}
-                >
-                  Download
-                </button>
-              )}
-              {onRemove && item.canRemove && (
-                <button
-                  type="button"
-                  className="btn ghost sm"
-                  disabled={parentBusy}
-                  aria-label={`Remove ${item.name}`}
-                  onClick={() => onRemove(item)}
-                >
-                  Remove
-                </button>
-              )}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="note">No evidence yet.</p>
+      {slots.map((slot) => {
+        const items = step.evidence.filter((e) => e.slot === slot.key);
+        return (
+          <section key={slot.key} className="ev-slot" aria-label={slot.label}>
+            <h5>{slot.label}</h5>
+            {items.length ? list(items) : <p className="ev-missing">Missing: needs at least one file.</p>}
+            {addTo?.(slot)}
+          </section>
+        );
+      })}
+      {slots.length > 0 && other.length > 0 && (
+        <section className="ev-slot" aria-label="Other">
+          <h5>Other</h5>
+          {list(other)}
+        </section>
       )}
+      {!slots.length && (step.evidence.length ? list(step.evidence) : <p className="note">No evidence yet.</p>)}
       {viewing && <Viewer projectId={projectId} item={viewing} canDownload={canDownload} onClose={() => setViewing(null)} />}
     </section>
   );

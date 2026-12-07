@@ -11,6 +11,9 @@ import { PrismSuiteBadge } from './PrismSuiteBadge';
 import { SitesCard } from './SitesCard';
 
 const ACTIONS = {
+  server_name_saved: 'Server name saved',
+  step_skipped: 'Step skipped',
+  lookup_uploaded: 'Lookup table uploaded',
   customer_updated: 'Details changed',
   site_added: 'Site added',
   site_updated: 'Site changed',
