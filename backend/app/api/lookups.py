@@ -1,5 +1,6 @@
 """A project's customer lookup sheet. Every route first finds the project among those the user may see (404 for a
-never-assigned engineer, 403 for a handed-over one once the project has ended). Uploading needs `manage_lookup`."""
+never-assigned engineer; an engineer who was ever on it reads it, whatever its status). Uploading needs
+`manage_lookup`."""
 
 import uuid
 

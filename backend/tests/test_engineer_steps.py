@@ -177,8 +177,8 @@ async def test_an_engineer_who_is_not_assigned_cannot_add_or_see(team: Team) -> 
     own = await added_id(team, team.first, team.steps[0])
     assert (await add(team, team.third, team.steps[0])).status_code == 404
     assert (await move(team, team.third, own, None)).status_code == 404
-    await team.assign()  # removed from the project: no access
-    assert (await add(team, team.first, team.steps[0])).status_code == 404
+    await team.assign()  # removed from the project: view only
+    assert (await add(team, team.first, team.steps[0])).status_code == 403
 
 
 async def test_an_admin_cannot_use_the_engineer_route_but_adds_with_the_existing_one(team: Team) -> None:  # noqa: F811

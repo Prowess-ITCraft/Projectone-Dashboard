@@ -1,20 +1,26 @@
-"""Which projects a user may see. A user whose role has `view_all_projects` sees every project; anyone else sees the
-projects they are actively assigned to, and the ones handed over to someone else (view only) while those are not closed
-or cancelled. A project outside that set is answered as not found, so its existence is not revealed to someone who may
-not see it. A handed-over engineer whose project has since been closed or cancelled is refused with 403."""
+"""Which projects a user may see. A user whose role has `view_all_projects` sees every project. Anyone else sees the
+projects they have EVER been assigned to: the ones they are assigned to now, and the ones they were assigned to before
+(handed over, removed, or the project has since been closed or cancelled), whatever the project's status. A project
+outside that set is answered as not found, so its existence is not revealed to someone who was never on it.
+
+Seeing is not changing: only a CURRENT assignment on a project in progress allows a write (`checklist._engineer_write`).
+A project an engineer may see but not change is `past` for them (see `relation`)."""
 
 import uuid
 from dataclasses import dataclass
+from typing import Final, Literal
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.errors import forbidden, not_found
+from app.errors import not_found
 from app.models import Project, ProjectAssignment, User
 from app.services.permissions import can
 
-# a handed-over engineer's view-only access ends with the project
-CLOSED_STATUSES = ("closed", "cancelled")
+Relation = Literal["active", "past"]
+ACTIVE: Final = "active"
+PAST: Final = "past"
+OPEN_STATUS = "in_progress"
 
 
 async def sees_all_projects(session: AsyncSession, user: User) -> bool:
@@ -23,11 +29,12 @@ async def sees_all_projects(session: AsyncSession, user: User) -> bool:
 
 @dataclass
 class Standing:
-    """Where a user stands on each project, from their LATEST assignment row of it: `active` (assigned now) or
-    `handed_over` (the latest row ended by a handover). A plain removal is in neither set: no access."""
+    """Where a user stands on each project, from their assignment rows of it: `active` (assigned now, from the LATEST
+    row), `handed_over` (the latest row ended by a handover) and `ever` (any row at all, current or ended)."""
 
     active: set[uuid.UUID]
     handed_over: set[uuid.UUID]
+    ever: set[uuid.UUID]
 
 
 async def standing(session: AsyncSession, user: User) -> Standing:
@@ -40,30 +47,25 @@ async def standing(session: AsyncSession, user: User) -> Standing:
     return Standing(
         active={p for p, r in latest.items() if r.removed_at is None},
         handed_over={p for p, r in latest.items() if r.removed_at is not None and r.handed_over_to is not None},
+        ever=set(latest),
     )
 
 
 async def assigned_project_ids(session: AsyncSession, user: User) -> set[uuid.UUID]:
-    """The projects the user is assigned to now (the only ones they may change)."""
+    """The projects the user is assigned to now (the only ones they may change, while in progress)."""
     return (await standing(session, user)).active
 
 
-async def view_only_project_ids(session: AsyncSession, user: User) -> set[uuid.UUID]:
-    """The projects handed over from the user that are still open to read: not closed, not cancelled."""
-    handed = (await standing(session, user)).handed_over
-    if not handed:
-        return set()
-    rows = await session.execute(
-        select(Project.id).where(Project.id.in_(handed), Project.status.not_in(CLOSED_STATUSES))
-    )
-    return set(rows.scalars())
-
-
 async def visible_project_ids(session: AsyncSession, user: User) -> set[uuid.UUID] | None:
-    """None means every project."""
+    """None means every project. Otherwise every project the user has ever been assigned to."""
     if await sees_all_projects(session, user):
         return None
-    return await assigned_project_ids(session, user) | await view_only_project_ids(session, user)
+    return (await standing(session, user)).ever
+
+
+def relation(project: Project, active: set[uuid.UUID]) -> Relation:
+    """`active` when the user is assigned to the project now and it is in progress; `past` otherwise (view only)."""
+    return ACTIVE if project.id in active and project.status == OPEN_STATUS else PAST
 
 
 async def visible_project(session: AsyncSession, user: User, project_id: uuid.UUID) -> Project:
@@ -72,8 +74,6 @@ async def visible_project(session: AsyncSession, user: User, project_id: uuid.UU
         raise not_found("That project does not exist.")
     visible = await visible_project_ids(session, user)
     if visible is not None and project_id not in visible:
-        if project_id in (await standing(session, user)).handed_over:  # handed over, and the project has ended
-            raise forbidden("This project is closed, so you can no longer open it.")
         raise not_found("That project does not exist.")
     return project
 

@@ -20,8 +20,8 @@ Rules, all enforced here and not on the screen:
   that are not complete, and delete one only while it is untouched; he cannot edit any step. Positions stay 1..n in
   each phase.
 - Every write, the engineer's and the Admin's, is refused with 409 project_locked unless the project is in progress.
-  Reads stay allowed. An engineer's write also needs a CURRENT assignment (403 otherwise): an engineer the project was
-  handed over from can read it but not change it.
+  Reads stay allowed. An engineer's write also needs a CURRENT assignment (403 otherwise): an engineer who was on the
+  project before (handed over or removed) can read it, whatever its status, but not change it.
 - Structure changes (add, edit, reorder, delete, reset) belong to `manage_checklist`, which only an
   Admin has.
 """

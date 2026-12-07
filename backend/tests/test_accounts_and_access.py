@@ -412,7 +412,7 @@ async def test_assigning_notifies_only_the_engineer_assigned(make_client: Client
     assert (await two.post(f"/notifications/{alerts['items'][0]['id']}/read")).status_code == 404
 
 
-async def test_removing_an_engineer_notifies_them_and_closes_the_project_to_them(
+async def test_removing_an_engineer_notifies_them_and_leaves_the_project_view_only(
     make_client: Clients, database: Database
 ) -> None:
     await make_user(database, "admin@test.com", "admin")
@@ -428,9 +428,9 @@ async def test_removing_an_engineer_notifies_them_and_closes_the_project_to_them
         "Removed from project: PRJ-2627-0003, Alpha Ltd",
         "New project assigned: PRJ-2627-0003, Alpha Ltd",
     ]
-    assert (await engineer.get(f"/projects/{project_id}/work")).status_code == 404
-    assert (await engineer.get("/my/projects")).json() == []
-    assert (await engineer.get("/assignments")).json() == []
+    assert (await engineer.get(f"/projects/{project_id}/work")).status_code == 200
+    assert [p["relation"] for p in (await engineer.get("/my/projects")).json()] == ["past"]
+    assert (await engineer.get("/assignments")).json() == []  # nobody is assigned now
     activity = [a["action"] for a in (await admin.get("/store/audit")).json() if a.get("projectId") == project_id]
     assert activity == ["engineer_assigned", "engineer_removed"]
 

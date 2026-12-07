@@ -12,7 +12,7 @@ from app.api.deps import CurrentUser, SessionDep, SettingsDep
 from app.models import ChecklistStep, Customer, Project, ProjectAssignment, ProjectChecklist, ProjectRecord
 from app.schemas.common import MyProjectOut, WorkLineOut, WorkOut, WorkProjectOut
 from app.services import checklist
-from app.services.access import assigned_project_ids, view_only_project_ids, visible_project
+from app.services.access import relation, standing, visible_project
 
 router = APIRouter(tags=["work"])
 ORDER_DOCUMENT_TYPES = ("pi", "po")
@@ -20,11 +20,13 @@ ORDER_DOCUMENT_TYPES = ("pi", "po")
 
 @router.get("/my/projects", response_model=list[MyProjectOut])
 async def my_projects(user: CurrentUser, session: SessionDep) -> list[MyProjectOut]:
-    """The projects the user is assigned to, newest assignment first, including the ones handed over from them that are
-    still open to read (marked `handed_over`). A removed engineer's projects, and a handed-over project once it is
-    closed or cancelled, are not listed."""
-    handed = await view_only_project_ids(session, user)
-    wanted = (await assigned_project_ids(session, user)) | handed
+    """Every project the user has ever been assigned to, newest assignment first. `relation` is `active` while they
+    are assigned now and the project is in progress, else `past` (view only): handed over, removed, or the project is
+    on hold, closed or cancelled. `status` is the project's real status. `handed_over` marks a project whose latest
+    assignment of theirs ended in a handover."""
+    where = await standing(session, user)
+    handed = where.handed_over
+    wanted = where.ever
     rows = await session.execute(
         select(Project, Customer.name, func.max(ProjectAssignment.assigned_at), func.max(ProjectAssignment.removed_at))
         .join(ProjectAssignment, ProjectAssignment.project_id == Project.id)
@@ -56,6 +58,8 @@ async def my_projects(user: CurrentUser, session: SessionDep) -> list[MyProjectO
             number=p.number,
             customer_name=name,
             assigned_at=at,
+            status=p.status,
+            relation=relation(p, where.active),
             handed_over=p.id in handed,
             handed_over_at=ended if p.id in handed else None,
             step_count=counts.get(p.id, (0, 0))[0],
