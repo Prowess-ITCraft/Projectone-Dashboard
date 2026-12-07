@@ -101,14 +101,67 @@ export const brandsIn = (title, brands = DEFAULT_BRANDS) => {
 const isProduct = (line) => line.kind === 'product' || line.kind === 'subscription';
 
 /*
-  Classify every line of a document, then pair each service to the product or subscription it belongs to.
+  Windows Server licences and Windows Server setup belong to the physical server they run on, not to a server of their
+  own. A line is such a line when it says "Windows Server" together with licence wording or setup wording.
+*/
+const WINDOWS_SERVER = /windows\s*server/i;
+const LICENCE_WORDS = /licen[cs]e|\boem\b|\bcals?\b|\bcores?\b/i;
+const SETUP_WORDS = /setup|installation|configuration|active directory|domain setup|user creation|group policy/i;
+export const WINDOWS_SERVER_RULE = 'windows-server-pairing';
+export const isWindowsServerLine = (title) => {
+  const text = String(title ?? '');
+  return WINDOWS_SERVER.test(text) && (LICENCE_WORDS.test(text) || SETUP_WORDS.test(text));
+};
+
+/* A physical server: a product of the server module that is not itself a Windows Server licence or setup line */
+const isServer = (line) => line.kind === 'product' && line.moduleType === 'server' && !isWindowsServerLine(line.title);
+
+/* Lines between a line and its server, beyond which the pairing is called far and shown with "Please check" */
+export const FAR_LINES = 3;
+
+/*
+  Pairs each Windows Server licence or setup line to the nearest server line ABOVE it, or the nearest one below when
+  none is above. With no server line at all the line is left as the other rules made it. A pairing is marked
+  `pairCheck` ("Please check") when it is unclear: the server is below the line, or the line sits between two servers
+  with other lines between it and the server above, or it is FAR_LINES or more lines from its server (other Windows
+  Server lines of the same server do not count). Changes `result` in place.
+*/
+function pairWindowsServerLines(result, kept = () => false) {
+  const servers = result.map((line, index) => (isServer(line) ? index : -1)).filter((index) => index >= 0);
+  if (!servers.length) return;
+  result.forEach((line, index) => {
+    if (!isWindowsServerLine(line.title) || isServer(line) || kept(line)) return;
+    const above = servers.filter((i) => i < index).pop();
+    const below = servers.find((i) => i > index);
+    const target = above ?? below;
+    const [from, to] = target < index ? [target, index] : [index, target];
+    const gap = result.slice(from + 1, to).filter((l) => !isWindowsServerLine(l.title)).length;
+    const unclear = above === undefined || (below !== undefined && gap > 0) || gap >= FAR_LINES;
+    Object.assign(line, {
+      moduleType: 'server',
+      pairedToLineId: result[target].id,
+      pairingSource: 'rule',
+      pairRule: WINDOWS_SERVER_RULE,
+      pairCheck: unclear,
+      suggestion: null,
+    });
+  });
+}
+
+/*
+  Classify every line of a document, then pair each service to the product or subscription it belongs to, and each
+  Windows Server licence or setup line to its physical server (pairWindowsServerLines, which has the last word).
   A service pairs to the nearest earlier line of the same module type; a service that names no module type pairs
   by brand to the nearest earlier product. A service that still cannot be placed is left alone with a suggestion
   (the adjacent product), because a person decides whatever the rules cannot (context pack 06, section 4).
-  Lines are plain objects { id, title, ... }. Returns new objects with kind, moduleType, pairedToLineId, suggestion and matchedRule.
+  Lines are plain objects { id, title, ... }. Returns new objects with kind, moduleType, pairedToLineId, suggestion,
+  matchedRule, and for a paired line pairingSource ('rule'), pairRule and pairCheck.
 */
-export function classifyLines(lines, rules = DEFAULT_RULES) {
+export function classifyLines(lines, rules = DEFAULT_RULES, { keepManual = false } = {}) {
+  // with keepManual (running the rules again), a line a person changed stays exactly as it is, and the rules read it so
+  const kept = (line) => keepManual && line.classificationSource === 'manual';
   const result = lines.map((line) => {
+    if (kept(line)) return { ...line };
     const c = classifyTitle(line.title, rules);
     return {
       ...line,
@@ -116,13 +169,16 @@ export function classifyLines(lines, rules = DEFAULT_RULES) {
       moduleType: c.moduleType,
       matchedRule: c.rule,
       pairedToLineId: null,
+      pairingSource: null,
+      pairRule: null,
+      pairCheck: false,
       suggestion: null,
       classificationSource: 'rule',
     };
   });
 
   result.forEach((line, index) => {
-    if (line.kind !== 'service') return;
+    if (line.kind !== 'service' || kept(line)) return;
     const earlier = result.slice(0, index).filter(isProduct).reverse();
     let match = null;
     if (line.moduleType) {
@@ -132,8 +188,9 @@ export function classifyLines(lines, rules = DEFAULT_RULES) {
       match = earlier.find((p) => own.some((b) => brandsIn(p.title, rules.brands).includes(b))) ?? null;
       if (match) line.moduleType = match.moduleType;
     }
-    if (match) line.pairedToLineId = match.id;
+    if (match) Object.assign(line, { pairedToLineId: match.id, pairingSource: 'rule' });
     else if (!line.moduleType && earlier.length) line.suggestion = { moduleType: earlier[0].moduleType, pairedToLineId: earlier[0].id };
   });
+  pairWindowsServerLines(result, kept);
   return result;
 }

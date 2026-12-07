@@ -477,6 +477,16 @@
   .lines .select.pair {
     font-size: var(--fs-caption);
   }
+  /* where the pairing came from, and "Please check" beside it when the rules were unsure */
+  .lines .pair-source {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-6);
+  }
+  .lines .pair-source .source {
+    margin-top: 0;
+  }
   .lines td .input {
     width: 100%;
     border-radius: var(--rad-sheet);

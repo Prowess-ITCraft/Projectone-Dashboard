@@ -52,7 +52,11 @@ export function StageActions({ snapshot, extra = null, extraNote = null }) {
     );
   }
   if (intake.state === 'done' && classify.state !== 'done') {
-    notes.push(classify.state !== 'todo' ? classify.reason : 'One module is created for each product or subscription.');
+    notes.push(
+      classify.state !== 'todo'
+        ? classify.reason
+        : 'One module is created for each product or subscription that is not paired with another line.',
+    );
   }
   if (intake.state === 'done' && !can(actor, 'reopen')) notes.push('Only an Admin can reopen a confirmed review.');
   if (extraNote) notes.push(extraNote);
