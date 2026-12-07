@@ -9,8 +9,12 @@ import { ReasonDialog } from './ReasonDialog';
 /*
   The buttons that move a project through intake and classification, with the reason a button is unavailable.
   Used on the overview and under the order lines so the next step is always at hand.
+
+  Every button sits in ONE row: the step to take now in the primary style, the others secondary, all the same height.
+  `extra` adds buttons at the end of that row (the order lines add "Run the rules again") and `extraNote` their note.
+  The notes and any error go BELOW the row, so the buttons never move when a note changes or an error appears.
 */
-export function StageActions({ snapshot }) {
+export function StageActions({ snapshot, extra = null, extraNote = null }) {
   const api = useApi();
   const { actor } = useActor();
   const [run, { busy, error, clear }] = useAction();
@@ -32,13 +36,31 @@ export function StageActions({ snapshot }) {
     });
     if (ok) setReopen(null);
   };
+  const askReopen = (target) => {
+    clear();
+    setReopen(target);
+  };
+
+  const notes = [];
+  if (intake.state !== 'done') {
+    notes.push(
+      !can(actor, 'confirm_intake')
+        ? 'Only an Admin can confirm the lines.'
+        : intake.state !== 'todo'
+          ? intake.reason
+          : 'You are confirming that the lines match the order.',
+    );
+  }
+  if (intake.state === 'done' && classify.state !== 'done') {
+    notes.push(classify.state !== 'todo' ? classify.reason : 'One module is created for each product or subscription.');
+  }
+  if (intake.state === 'done' && !can(actor, 'reopen')) notes.push('Only an Admin can reopen a confirmed review.');
+  if (extraNote) notes.push(extraNote);
 
   return (
     <div className="stage-actions">
-      {error && <Notice tone="error">{error}</Notice>}
-
-      {intake.state !== 'done' && (
-        <div className="action-row">
+      <div className="action-row next-actions">
+        {intake.state !== 'done' && (
           <button
             type="button"
             className="btn"
@@ -47,18 +69,8 @@ export function StageActions({ snapshot }) {
           >
             Confirm intake lines
           </button>
-          <small>
-            {!can(actor, 'confirm_intake')
-              ? 'Only an Admin can confirm the lines.'
-              : intake.state !== 'todo'
-                ? intake.reason
-                : 'You are confirming that the lines match the order.'}
-          </small>
-        </div>
-      )}
-
-      {intake.state === 'done' && classify.state !== 'done' && (
-        <div className="action-row">
+        )}
+        {intake.state === 'done' && classify.state !== 'done' && (
           <button
             type="button"
             className="btn"
@@ -67,40 +79,29 @@ export function StageActions({ snapshot }) {
           >
             Confirm classification and create modules
           </button>
-          <small>{classify.state !== 'todo' ? classify.reason : 'One module is created for each product or subscription.'}</small>
-        </div>
-      )}
-
-      {intake.state === 'done' && (
-        <div className="action-row">
-          {classify.state === 'done' ? (
-            <button
-              type="button"
-              className="btn ghost sm"
-              disabled={!can(actor, 'reopen')}
-              onClick={() => {
-                clear();
-                setReopen('classify');
-              }}
-            >
+        )}
+        {intake.state === 'done' &&
+          (classify.state === 'done' ? (
+            <button type="button" className="btn ghost" disabled={!can(actor, 'reopen')} onClick={() => askReopen('classify')}>
               Reopen classification
             </button>
           ) : (
-            <button
-              type="button"
-              className="btn ghost sm"
-              disabled={!can(actor, 'reopen')}
-              onClick={() => {
-                clear();
-                setReopen('intake');
-              }}
-            >
+            <button type="button" className="btn ghost" disabled={!can(actor, 'reopen')} onClick={() => askReopen('intake')}>
               Reopen intake review
             </button>
-          )}
-          {!can(actor, 'reopen') && <small>Only an Admin can reopen a confirmed review.</small>}
-        </div>
+          ))}
+        {extra}
+      </div>
+      {notes.length > 0 && (
+        <ul className="next-notes">
+          {notes.map((n) => (
+            <li key={n}>
+              <small>{n}</small>
+            </li>
+          ))}
+        </ul>
       )}
+      {error && <Notice tone="error">{error}</Notice>}
 
       <ReasonDialog
         open={Boolean(reopen)}

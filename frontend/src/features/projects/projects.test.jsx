@@ -227,6 +227,38 @@ describe('documents and review', () => {
     expect((await api.getProject(project.id)).modules).toHaveLength(5);
   });
 
+  it('puts the Next step buttons in one row, the main action first, and keeps the row in place', async () => {
+    const api = apiRecognising('pi');
+    await openDocuments(api, pdf(), { path: 'lines' });
+    await screen.findByLabelText('Description of line 1');
+    const rowOf = (name) => screen.getByRole('button', { name }).closest('.next-actions');
+    // before intake is confirmed: Confirm intake lines and Run the rules again share the row
+    expect(rowOf('Run the rules again')).toBe(rowOf('Confirm intake lines'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm intake lines' }));
+    const confirm = await screen.findByRole('button', { name: 'Confirm classification and create modules' });
+    const row = confirm.closest('.next-actions');
+    expect([...row.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      'Confirm classification and create modules',
+      'Reopen intake review',
+      'Run the rules again',
+    ]);
+    // one primary, two secondary, all the same size
+    expect(confirm).not.toHaveClass('ghost');
+    for (const b of row.querySelectorAll('button')) expect(b).not.toHaveClass('sm');
+    expect(screen.getByRole('button', { name: 'Reopen intake review' })).toHaveClass('ghost');
+    expect(screen.getByRole('button', { name: 'Run the rules again' })).toHaveClass('ghost');
+    // notes sit below the row, not inside it, so a changing note cannot move the buttons
+    expect(row.querySelector('small')).toBeNull();
+    expect(row.nextElementSibling).toHaveTextContent('lines a person has changed are left as they are');
+
+    // the buttons keep their behaviour
+    fireEvent.click(screen.getByRole('button', { name: 'Run the rules again' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run the rules again' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen intake review' }));
+    expect(await screen.findByRole('dialog', { name: 'Reopen intake review' })).toBeInTheDocument();
+  });
+
   it('shows no money fields on the order lines', async () => {
     await openDocuments(apiRecognising('pi'), pdf(), { path: 'lines' });
     await screen.findByLabelText('Description of line 1');
