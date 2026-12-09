@@ -1,6 +1,8 @@
 import { useId } from 'react';
 import { createPortal } from 'react-dom';
 import { XIcon } from '@phosphor-icons/react';
+import { ErrorBoundary, WENT_WRONG } from './ErrorBoundary';
+import { Notice } from './Notice';
 import { useModal } from './useModal';
 
 /*
@@ -35,7 +37,7 @@ function DialogPanel({ title, description, actions, onClose, role = 'dialog', wi
         </div>
         <div className="dialog-body">
           {description && <p id={`${id}-desc`}>{description}</p>}
-          {children}
+          <ErrorBoundary fallback={<Notice tone="error">{WENT_WRONG}</Notice>}>{children}</ErrorBoundary>
         </div>
         {actions && <div className="dialog-actions">{actions}</div>}
       </div>
