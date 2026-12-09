@@ -612,7 +612,8 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
         const doc = await requireDocument(documentId);
         requireOpen(await requireProject(doc.projectId));
         if (!doc.pendingDuplicate) fail('This document is not waiting for a decision.');
-        const existing = await requireDocument(doc.duplicateOfId);
+        // the earlier document can be gone (removed, or in a project this screen cannot read): the decision still works
+        const existing = doc.duplicateOfId ? ((await storage.get('documents', doc.duplicateOfId)) ?? null) : null;
         if (decision === 'cancel') {
           await dropLines(doc.id);
           await storage.delete('files', doc.fileId);
@@ -623,11 +624,14 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
           });
           return null;
         }
-        if (existing.projectId !== doc.projectId) fail('That number is used by a document in another project. Remove it there first.');
-        const lines = (await all('lines')).filter((l) => l.documentId === existing.id);
-        await Promise.all(lines.map((l) => storage.put('lines', l.id, { ...l, archived: true })));
-        await storage.put('documents', existing.id, { ...existing, active: false, supersededBy: doc.id });
-        const next = { ...doc, active: true, pendingDuplicate: false, duplicateOfId: null, supersedes: existing.id };
+        if (existing && existing.projectId !== doc.projectId)
+          fail('That number is used by a document in another project. Remove it there first.');
+        if (existing) {
+          const lines = (await all('lines')).filter((l) => l.documentId === existing.id);
+          await Promise.all(lines.map((l) => storage.put('lines', l.id, { ...l, archived: true })));
+          await storage.put('documents', existing.id, { ...existing, active: false, supersededBy: doc.id });
+        }
+        const next = { ...doc, active: true, pendingDuplicate: false, duplicateOfId: null, ...(existing && { supersedes: existing.id }) };
         await storage.put('documents', doc.id, next);
         const project = await requireProject(doc.projectId);
         if (project.intake || project.classify) await resetConfirmations(doc.projectId, 'intake');
@@ -696,6 +700,8 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
         return rest;
       }),
 
+    /* One document by id, whichever project it is in, or null when it is gone or cannot be read */
+    getDocument: async (documentId) => (documentId ? ((await storage.get('documents', documentId)) ?? null) : null),
     getDocumentLines: async (documentId) => (await all('lines')).filter((l) => l.documentId === documentId).sort((a, b) => a.no - b.no),
 
     getFile: async (fileId) => (fileId ? ((await storage.get('files', fileId)) ?? null) : null),
