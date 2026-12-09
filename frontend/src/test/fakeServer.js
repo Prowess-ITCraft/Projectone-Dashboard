@@ -425,5 +425,22 @@ export function withServer(
       return changed(null);
     },
   });
+
+  /* Reopening answers as the server does: 409 with a published checklist, otherwise the project's drafts go with it */
+  for (const name of ['reopenIntake', 'reopenClassification']) {
+    const reopen = api[name];
+    api[name] = async (projectId, ...rest) => {
+      const lists = state.checklists[projectId] ?? [];
+      if (lists.some((c) => c.status === 'published'))
+        fail('The classification is locked because a checklist was published for this project.', 'classification_locked', 409);
+      const result = await reopen(projectId, ...rest);
+      state.checklists[projectId] = lists.filter((c) => c.status !== 'draft');
+      state.steps[projectId] = (state.steps[projectId] ?? []).filter((s) =>
+        state.checklists[projectId].some((c) => c.id === s.checklistId),
+      );
+      state.calls.push(['draftsDiscardedByReopen', projectId, lists.length - state.checklists[projectId].length]);
+      return result;
+    };
+  }
   return api;
 }
