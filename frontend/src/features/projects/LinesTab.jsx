@@ -13,6 +13,7 @@ import { LineTable } from './LineTable';
 import { ReasonDialog } from './ReasonDialog';
 import { StageActions } from './StageActions';
 import { formatDate } from './labels';
+import { useClassificationLock } from './useClassificationLock';
 
 function OrderSection({ doc, lines, snapshot, onField, onClassify, onAccept, onDelete, onError, onAdd }) {
   const { actor } = useActor();
@@ -78,6 +79,7 @@ export default function LinesTab({ snapshot }) {
   const [problem, setProblem] = useState('');
   const [pending, setPending] = useState(null);
   const { project, documents, lines } = snapshot;
+  const { locked } = useClassificationLock(project, can(actor, 'reopen'));
   const orders = documents.filter((d) => d.active && ORDER_DOCUMENT_TYPES.includes(d.type));
   const needDetails = orders.filter((d) => d.status === 'needs_manual');
 
@@ -157,7 +159,12 @@ export default function LinesTab({ snapshot }) {
           extra={
             !project.classify &&
             can(actor, 'classify') && (
-              <button type="button" className="btn ghost" disabled={busy} onClick={() => run(() => api.rerunRules(project.id, { actor }))}>
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={busy || locked}
+                onClick={() => run(() => api.rerunRules(project.id, { actor }))}
+              >
                 Run the rules again
               </button>
             )

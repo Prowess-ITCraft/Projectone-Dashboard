@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Notice } from '@/components';
+import { Dialog, Notice } from '@/components';
 import { useActor } from '@/app/actor';
 import { useApi } from '@/data/api';
 import { can } from '@/domain/permissions';
 import { useAction } from '@/lib/useAction';
 import { ReasonDialog } from './ReasonDialog';
+import { LOCK_MESSAGE, useClassificationLock } from './useClassificationLock';
 
 /*
   The buttons that move a project through intake and classification, with the reason a button is unavailable.
@@ -19,7 +20,9 @@ export function StageActions({ snapshot, extra = null, extraNote = null }) {
   const { actor } = useActor();
   const [run, { busy, error, clear }] = useAction();
   const [reopen, setReopen] = useState(null);
+  const [warn, setWarn] = useState(null);
   const { project, tracker } = snapshot;
+  const { locked, drafts } = useClassificationLock(project, can(actor, 'reopen'));
   const stage = (id) => tracker.find((s) => s.id === id);
   const intake = stage('intake');
   const classify = stage('classify');
@@ -38,7 +41,9 @@ export function StageActions({ snapshot, extra = null, extraNote = null }) {
   };
   const askReopen = (target) => {
     clear();
-    setReopen(target);
+    // drafts are discarded with the reopen, so the Admin is told first
+    if (drafts.length) setWarn(target);
+    else setReopen(target);
   };
 
   const notes = [];
@@ -59,6 +64,7 @@ export function StageActions({ snapshot, extra = null, extraNote = null }) {
     );
   }
   if (intake.state === 'done' && !can(actor, 'reopen')) notes.push('Only an Admin can reopen a confirmed review.');
+  if (locked && can(actor, 'reopen') && (intake.state === 'done' || extra)) notes.push(LOCK_MESSAGE);
   if (extraNote) notes.push(extraNote);
 
   return (
@@ -86,11 +92,11 @@ export function StageActions({ snapshot, extra = null, extraNote = null }) {
         )}
         {intake.state === 'done' &&
           (classify.state === 'done' ? (
-            <button type="button" className="btn ghost" disabled={!can(actor, 'reopen')} onClick={() => askReopen('classify')}>
+            <button type="button" className="btn ghost" disabled={!can(actor, 'reopen') || locked} onClick={() => askReopen('classify')}>
               Reopen classification
             </button>
           ) : (
-            <button type="button" className="btn ghost" disabled={!can(actor, 'reopen')} onClick={() => askReopen('intake')}>
+            <button type="button" className="btn ghost" disabled={!can(actor, 'reopen') || locked} onClick={() => askReopen('intake')}>
               Reopen intake review
             </button>
           ))}
@@ -106,6 +112,31 @@ export function StageActions({ snapshot, extra = null, extraNote = null }) {
         </ul>
       )}
       {error && <Notice tone="error">{error}</Notice>}
+
+      <Dialog
+        open={Boolean(warn)}
+        role="alertdialog"
+        title="Discard draft checklists?"
+        description={`Draft checklists for this project will be discarded: ${drafts.join(', ')}. Continue?`}
+        onClose={() => setWarn(null)}
+        actions={
+          <>
+            <button type="button" className="btn ghost sm" onClick={() => setWarn(null)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn sm"
+              onClick={() => {
+                setReopen(warn);
+                setWarn(null);
+              }}
+            >
+              Continue
+            </button>
+          </>
+        }
+      />
 
       <ReasonDialog
         open={Boolean(reopen)}
