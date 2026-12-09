@@ -10,6 +10,8 @@ from sqlalchemy import func, select
 
 from app.models import AuditLog, ChecklistStep, ProjectChecklist
 from tests.test_checklist_drafts import Desk, desk, set_status  # noqa: F401
+from tests.test_hyperv_choice import generate, seed_all_versions
+from tests.test_lookups import Office, office  # noqa: F401
 
 CONFIRMED = {"at": 1, "by": "Admin", "role": "admin"}
 
@@ -146,3 +148,19 @@ async def test_a_project_not_in_progress_keeps_today_behaviour(desk: Desk) -> No
     await set_status(desk.database, desk.project, "on_hold")
     response = await reopen(desk, ref)
     assert response.status_code == 409 and response.json()["code"] == "project_locked"
+
+
+async def test_the_hyper_v_choice_still_works_after_a_reopen_with_no_checklist(office: Office) -> None:  # noqa: F811
+    await seed_all_versions(office.database)
+    project = (await office.admin.get(f"/store/projects/{office.project}")).json()
+    confirmed = {**project, "intake": CONFIRMED, "classify": CONFIRMED}
+    assert (
+        await batch(office.admin, [{"op": "put", "store": "projects", "id": office.project, "data": confirmed}])
+    ).status_code == 204
+    reopened = {**confirmed, "classify": None}
+    assert (
+        await batch(office.admin, [{"op": "put", "store": "projects", "id": office.project, "data": reopened}])
+    ).status_code == 204
+    made = await generate(office, {"hyper_v": True})
+    assert made.status_code == 201 and made.json()["steps"] == 41, made.text
+    assert (await office.admin.get(f"/projects/{office.project}/checklists")).json()[0]["options"] == {"hyper_v": True}
