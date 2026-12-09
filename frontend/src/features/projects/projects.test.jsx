@@ -227,6 +227,38 @@ describe('documents and review', () => {
     expect((await api.getProject(project.id)).modules).toHaveLength(5);
   });
 
+  it('puts the Next step buttons in one row, the main action first, and keeps the row in place', async () => {
+    const api = apiRecognising('pi');
+    await openDocuments(api, pdf(), { path: 'lines' });
+    await screen.findByLabelText('Description of line 1');
+    const rowOf = (name) => screen.getByRole('button', { name }).closest('.next-actions');
+    // before intake is confirmed: Confirm intake lines and Run the rules again share the row
+    expect(rowOf('Run the rules again')).toBe(rowOf('Confirm intake lines'));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm intake lines' }));
+    const confirm = await screen.findByRole('button', { name: 'Confirm classification and create modules' });
+    const row = confirm.closest('.next-actions');
+    expect([...row.querySelectorAll('button')].map((b) => b.textContent)).toEqual([
+      'Confirm classification and create modules',
+      'Reopen intake review',
+      'Run the rules again',
+    ]);
+    // one primary, two secondary, all the same size
+    expect(confirm).not.toHaveClass('ghost');
+    for (const b of row.querySelectorAll('button')) expect(b).not.toHaveClass('sm');
+    expect(screen.getByRole('button', { name: 'Reopen intake review' })).toHaveClass('ghost');
+    expect(screen.getByRole('button', { name: 'Run the rules again' })).toHaveClass('ghost');
+    // notes sit below the row, not inside it, so a changing note cannot move the buttons
+    expect(row.querySelector('small')).toBeNull();
+    expect(row.nextElementSibling).toHaveTextContent('lines a person has changed are left as they are');
+
+    // the buttons keep their behaviour
+    fireEvent.click(screen.getByRole('button', { name: 'Run the rules again' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run the rules again' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Reopen intake review' }));
+    expect(await screen.findByRole('dialog', { name: 'Reopen intake review' })).toBeInTheDocument();
+  });
+
   it('shows no money fields on the order lines', async () => {
     await openDocuments(apiRecognising('pi'), pdf(), { path: 'lines' });
     await screen.findByLabelText('Description of line 1');
@@ -248,6 +280,58 @@ describe('documents and review', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await waitFor(() => expect(screen.getByLabelText('Kind of line 3')).toHaveValue('service'));
     expect((await api.listAudit(project.id)).find((a) => a.action === 'line_classified').reason).toBe('Setup only, no licence');
+  });
+
+  describe('pairing', () => {
+    /* Invented lines shaped like a real order, for customer XXXXXX */
+    const SERVER = 'Dell PowerEdge server with 2x Xeon CPU, 64 GB RAM';
+    const LICENCE = 'Windows Server 2022 Standard 16 Core License OEM Pack';
+    const SETUP = 'Windows Server setup, Installation, Configuration along with Active Directory Domain Setup';
+
+    async function openOrder(titles) {
+      const api = apiRecognising(null);
+      const project = await projectWith(api, { customer: { name: 'XXXXXX' } });
+      const file = new File(['invented order'], 'order.pdf', { type: 'application/pdf' });
+      const { document } = await api.addDocument({ projectId: project.id, type: 'pi', file, actor: ADMIN });
+      await api.saveDocumentDetails(document.id, {
+        header: { number: 'PI/TEST/1', date: '2026-12-01', billTo: {} },
+        lines: titles.map((title, i) => ({ no: i + 1, title, qty: 1, scopeItems: [] })),
+        actor: ADMIN,
+      });
+      renderApp(<AppRoutes />, { path: `/projects/${project.id}/lines`, api });
+      await screen.findByLabelText('Description of line 1');
+      return { api, project };
+    }
+    const cellOf = (no) => screen.getByLabelText(`Paired product of line ${no}`).closest('td');
+
+    it('offers the pairing on every line and says where each pairing came from', async () => {
+      await openOrder(['Cisco Catalyst 24 port switch', SERVER, LICENCE, SETUP]);
+      for (const no of [1, 2, 3, 4]) expect(screen.getByLabelText(`Paired product of line ${no}`)).toBeInTheDocument();
+      const selected = (no) => {
+        const box = screen.getByLabelText(`Paired product of line ${no}`);
+        return box.options[box.selectedIndex].textContent;
+      };
+      expect(selected(3)).toMatch(/^Paired with line 2:/);
+      expect(selected(4)).toMatch(/^Paired with line 2:/);
+      expect(selected(2)).toBe('Not paired with a product');
+      expect(within(cellOf(3)).getByText('By rule')).toBeInTheDocument();
+      expect(within(cellOf(4)).getByText('By rule')).toBeInTheDocument();
+      expect(within(cellOf(2)).queryByText(/By rule|Set by a person/)).not.toBeInTheDocument();
+      expect(screen.queryByText('Please check')).not.toBeInTheDocument();
+    });
+
+    it('marks an unclear pairing Please check, and the Admin choice Set by a person', async () => {
+      await openOrder([LICENCE, 'Cisco Catalyst 24 port switch', SERVER]);
+      expect(within(cellOf(1)).getByText('Please check')).toBeInTheDocument(); // its server is below it
+
+      // the Admin pairs the product line 2 with the server, which was not possible before
+      const box = screen.getByLabelText('Paired product of line 2');
+      fireEvent.change(box, { target: { value: within(box).getByRole('option', { name: /^Paired with line 3:/ }).value } });
+      const dialog = await screen.findByRole('dialog', { name: 'Change the classification' });
+      fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'Switch is inside the server rack' } });
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save change' }));
+      await waitFor(() => expect(within(cellOf(2)).getByText('Set by a person')).toBeInTheDocument());
+    });
   });
 
   it('sends an unrecognised file to manual entry and saves typed lines', async () => {

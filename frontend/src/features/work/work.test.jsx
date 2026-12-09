@@ -127,7 +127,7 @@ describe('My work', () => {
     api.addStep(newer.id, { state: 'complete' });
     api.addStep(newer.id, {});
     renderApp(<App />, { path: '/my-work', api, actor: ENGINEER, session: engineerSession });
-    const list = await screen.findByRole('list', { name: 'My projects' });
+    const list = await screen.findByRole('list', { name: 'Active projects' });
     const rows = within(list).getAllByRole('link');
     expect(rows).toHaveLength(2);
     expect(rows[0]).toHaveTextContent('Gamma Ltd');
@@ -145,7 +145,7 @@ describe('My work', () => {
     const [project] = await withProjects(api, ['Alpha Ltd']);
     api.assign(project.id, ENGINEER.id);
     renderApp(<App />, { path: '/my-work', api, actor: ENGINEER, session: engineerSession });
-    const list = await screen.findByRole('list', { name: 'My projects' });
+    const list = await screen.findByRole('list', { name: 'Active projects' });
     const row = within(list).getByRole('link');
     expect(row).toHaveAttribute('href', `/projects/${project.id}`);
     expect(row.tagName).toBe('A');
@@ -166,6 +166,108 @@ describe('My work', () => {
     expect(await screen.findByText('You have 1 new alert')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'New project assigned: PRJ-2627-0001, Alpha Ltd' })).toHaveAttribute('href', '/projects/p1');
     expect(screen.getByText(/No projects are assigned to you yet/)).toBeInTheDocument();
+  });
+});
+
+describe('past projects', () => {
+  const ENGINEER_ACCOUNT = { id: ENGINEER.id, name: ENGINEER.name, email: 'eng@test.com', role: 'engineer' };
+
+  async function engineerWith() {
+    const api = makeApi({ users: [ADMIN_ACCOUNT, ENGINEER_ACCOUNT] });
+    api.server.me = api.server.users[1];
+    const [active, handed, closed, cancelled, removed] = await withProjects(api, [
+      'Alpha Ltd',
+      'Beta Ltd',
+      'Gamma Ltd',
+      'Delta Ltd',
+      'Echo Ltd',
+    ]);
+    api.assign(active.id, ENGINEER.id, Date.UTC(2026, 10, 20));
+    api.server.handedOver.add(handed.id);
+    api.assign(closed.id, ENGINEER.id, Date.UTC(2026, 10, 12));
+    api.server.statuses[closed.id] = 'closed';
+    api.assign(cancelled.id, ENGINEER.id, Date.UTC(2026, 10, 11));
+    api.server.statuses[cancelled.id] = 'cancelled';
+    api.server.removed.add(removed.id);
+    return { api, active, handed, closed, cancelled, removed };
+  }
+
+  it('lists active and past projects in two sections, each past one with its chip', async () => {
+    const { api } = await engineerWith();
+    renderApp(<App />, { path: '/my-work', api, actor: ENGINEER, session: engineerSession });
+    const active = await screen.findByRole('list', { name: 'Active projects' });
+    expect(
+      within(active)
+        .getAllByRole('link')
+        .map((r) => r.textContent),
+    ).toEqual([expect.stringContaining('Alpha Ltd')]);
+    expect(within(active).queryByText(/Completed|Cancelled|Handed over/)).not.toBeInTheDocument();
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Active projects' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: 'Past projects' })).toBeInTheDocument();
+    const past = screen.getByRole('list', { name: 'Past projects' });
+    const chipOf = (name) =>
+      within(within(past).getByText(name).closest('a')).getByText(/Completed|Cancelled|Handed over|No longer assigned/);
+    expect(chipOf('Beta Ltd')).toHaveTextContent('Handed over');
+    expect(chipOf('Gamma Ltd')).toHaveTextContent('Completed');
+    expect(chipOf('Delta Ltd')).toHaveTextContent('Cancelled');
+    expect(chipOf('Echo Ltd')).toHaveTextContent('No longer assigned');
+    expect(within(past).getAllByRole('link')).toHaveLength(4);
+    expect(screen.queryByText('Closed')).not.toBeInTheDocument(); // engineers read "Completed"
+    expect(within(past).getAllByText('View only').length).toBeGreaterThan(0);
+  });
+
+  it('has no Past projects section while every project is active', async () => {
+    const api = makeApi({ users: [ADMIN_ACCOUNT, ENGINEER_ACCOUNT] });
+    api.server.me = api.server.users[1];
+    const [project] = await withProjects(api, ['Alpha Ltd']);
+    api.assign(project.id, ENGINEER.id);
+    renderApp(<App />, { path: '/my-work', api, actor: ENGINEER, session: engineerSession });
+    await screen.findByRole('list', { name: 'Active projects' });
+    expect(screen.queryByRole('heading', { name: 'Past projects' })).not.toBeInTheDocument();
+  });
+
+  it('opens a past project from its row in view only', async () => {
+    const { api } = await engineerWith();
+    renderApp(<App />, { path: '/my-work', api, actor: ENGINEER, session: engineerSession });
+    const past = await screen.findByRole('list', { name: 'Past projects' });
+    fireEvent.click(within(past).getByText('Gamma Ltd'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Gamma Ltd' })).toBeInTheDocument();
+    expect(await screen.findByText('This project is completed. You can view it only.')).toBeInTheDocument();
+  });
+
+  it('links a removal alert to the project, which opens view only', async () => {
+    const { api, removed } = await engineerWith();
+    api.server.notifications.push({
+      id: 'n9',
+      type: 'project_removed',
+      message: `Removed from project: ${removed.number}, Echo Ltd`,
+      projectId: removed.id,
+      read: false,
+      createdAt: 0,
+    });
+    renderApp(<App />, { path: '/my-work', api, actor: ENGINEER, session: engineerSession });
+    fireEvent.click(await screen.findByRole('link', { name: `Removed from project: ${removed.number}, Echo Ltd` }));
+    expect(await screen.findByText('This project is no longer assigned to you. You can view it only.')).toBeInTheDocument();
+  });
+
+  it('lists the active and the past projects in Ctrl+K, the past ones labelled Past', async () => {
+    const { api, active } = await engineerWith();
+    renderApp(<App />, { path: '/my-work', api, actor: ENGINEER, session: engineerSession });
+    await screen.findByRole('list', { name: 'Active projects' });
+    fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
+    const dialog = await screen.findByRole('dialog');
+    const option = (name) => within(dialog).getByRole('button', { name: new RegExp(name) });
+    await waitFor(() => expect(option('Gamma Ltd')).toBeInTheDocument());
+    expect(option('Alpha Ltd')).toHaveTextContent(`${active.number} Alpha Ltd`);
+    expect(option('Alpha Ltd')).toHaveTextContent(/Project$/);
+    for (const name of ['Beta Ltd', 'Gamma Ltd', 'Delta Ltd', 'Echo Ltd']) expect(option(name)).toHaveTextContent(/Past$/);
+    // only past ones when searching for them
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'past' } });
+    expect(within(dialog).queryByRole('button', { name: /Alpha Ltd/ })).not.toBeInTheDocument();
+    fireEvent.click(option('Gamma Ltd'));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Gamma Ltd' })).toBeInTheDocument();
+    expect(screen.getByText('This project is completed. You can view it only.')).toBeInTheDocument();
   });
 });
 

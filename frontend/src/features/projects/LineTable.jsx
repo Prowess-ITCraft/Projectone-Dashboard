@@ -31,8 +31,36 @@ function Cell({ value, onCommit, label, disabled, className = 'input', inputMode
 }
 
 /*
+  Where a line's pairing came from. Lines stored before pairings carried their own source take the line's source.
+  A pairing the rules were unsure of (the server is below, far away, or the line sits between two servers) asks the
+  Admin to check it; a pairing set by a person never does.
+*/
+export function pairingSourceOf(line) {
+  if (line.pairingSource) return line.pairingSource;
+  if (!line.pairedToLineId) return null;
+  return line.classificationSource === 'manual' ? 'manual' : 'rule';
+}
+
+function PairingSource({ line }) {
+  const source = pairingSourceOf(line);
+  if (!source) return null;
+  const check = source === 'rule' && line.pairCheck && line.pairedToLineId;
+  return (
+    <span className="pair-source">
+      <small className="source">{source === 'manual' ? 'Set by a person' : 'By rule'}</small>
+      {check && (
+        <StatusBadge tone="warning" title="The rules were not sure which server this line belongs to.">
+          Please check
+        </StatusBadge>
+      )}
+    </span>
+  );
+}
+
+/*
   The parsed lines of one document, editable until the intake review is confirmed (text, quantity) and until the
-  classification is confirmed (kind, module, pairing). Changing a classification asks for a reason first.
+  classification is confirmed (kind, module, pairing). Changing a classification asks for a reason first. Every line
+  can be paired with a product or subscription line; a paired product or subscription makes no module of its own.
 */
 export function LineTable({
   lines,
@@ -158,26 +186,28 @@ export function LineTable({
                     </button>
                   </div>
                 )}
-                {line.kind === 'service' &&
-                  (classOff ? (
+                {classOff ? (
+                  (line.kind === 'service' || pairedLine(line)) && (
                     <small className="source">
                       {pairedLine(line) ? `Paired with line ${pairedLine(line).no}` : 'Not paired with a product'}
                     </small>
-                  ) : (
-                    <select
-                      className="input select pair"
-                      aria-label={`Paired product of line ${line.no}`}
-                      value={line.pairedToLineId ?? ''}
-                      onChange={(e) => onClassify(line, { pairedToLineId: e.target.value || null })}
-                    >
-                      <option value="">Not paired with a product</option>
-                      {pairOptions.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {`Paired with line ${p.no}: ${truncate(p.title, 34)}`}
-                        </option>
-                      ))}
-                    </select>
-                  ))}
+                  )
+                ) : (
+                  <select
+                    className="input select pair"
+                    aria-label={`Paired product of line ${line.no}`}
+                    value={line.pairedToLineId ?? ''}
+                    onChange={(e) => onClassify(line, { pairedToLineId: e.target.value || null })}
+                  >
+                    <option value="">Not paired with a product</option>
+                    {pairOptions.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {`Paired with line ${p.no}: ${truncate(p.title, 34)}`}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <PairingSource line={line} />
               </div>
             </td>
             <td>

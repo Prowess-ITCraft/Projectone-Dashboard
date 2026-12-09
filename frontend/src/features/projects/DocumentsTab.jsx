@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { Card, DataTable, Dialog, Notice, StatusBadge } from '@/components';
+import { Card, DataTable, Dialog, DialogBoundary, Notice, StatusBadge } from '@/components';
 import { useActor } from '@/app/actor';
 import { useApi } from '@/data/api';
 import { DOCUMENT_TYPES } from '@/domain/documents';
@@ -96,13 +96,36 @@ export default function DocumentsTab({ snapshot }) {
                 <td className="num">{d.type === 'prismsuite' ? `${d.recommendations?.length ?? 0} recommendations` : count}</td>
                 <td className="row-actions">
                   {d.pendingDuplicate ? (
-                    <button
-                      type="button"
-                      className="btn sm"
-                      onClick={() => setComparing({ document: d, existing: documents.find((x) => x.id === d.duplicateOfId) })}
-                    >
-                      Compare
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        className="btn sm"
+                        onClick={() => setComparing({ document: d, existing: documents.find((x) => x.id === d.duplicateOfId) ?? null })}
+                      >
+                        Compare
+                      </button>
+                      {d.fileId && (
+                        <button type="button" className="btn ghost sm" onClick={() => setViewing(d)}>
+                          View original
+                        </button>
+                      )}
+                      {allowed && (
+                        <button
+                          type="button"
+                          className="btn ghost sm"
+                          disabled={locked && d.type !== 'prismsuite'}
+                          onClick={() => {
+                            clear();
+                            setRemoving(d);
+                          }}
+                        >
+                          Remove
+                        </button>
+                      )}
+                      {allowed && locked && d.type !== 'prismsuite' && (
+                        <small className="muted">The intake review is confirmed. Reopen it to remove this document.</small>
+                      )}
+                    </>
                   ) : (
                     <>
                       {d.fileId && (
@@ -141,24 +164,28 @@ export default function DocumentsTab({ snapshot }) {
       </Dialog>
 
       {editing && (
-        <ManualEntryDialog
-          document={editing}
-          lines={lines.filter((l) => l.documentId === editing.id)}
-          onClose={() => setEditing(null)}
-          onDuplicate={(document, existing) => {
-            setEditing(null);
-            setComparing({ document, existing });
-          }}
-        />
+        <DialogBoundary onClose={() => setEditing(null)}>
+          <ManualEntryDialog
+            document={editing}
+            lines={lines.filter((l) => l.documentId === editing.id)}
+            onClose={() => setEditing(null)}
+            onDuplicate={(document, existing) => {
+              setEditing(null);
+              setComparing({ document, existing });
+            }}
+          />
+        </DialogBoundary>
       )}
 
       {comparing && (
-        <DuplicateDialog
-          candidate={comparing.document}
-          existing={comparing.existing}
-          projectId={project.id}
-          onClose={() => setComparing(null)}
-        />
+        <DialogBoundary onClose={() => setComparing(null)}>
+          <DuplicateDialog
+            candidate={comparing.document}
+            existing={comparing.existing}
+            projectId={project.id}
+            onClose={() => setComparing(null)}
+          />
+        </DialogBoundary>
       )}
 
       <Dialog

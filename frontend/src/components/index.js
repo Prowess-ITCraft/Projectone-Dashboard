@@ -4,6 +4,8 @@ export { CountUp } from './CountUp';
 export { DataTable } from './DataTable';
 export { Dialog } from './Dialog';
 export { EmptyState } from './EmptyState';
+export { DialogBoundary } from './DialogBoundary';
+export { ErrorBoundary, WENT_WRONG } from './ErrorBoundary';
 export { ErrorState } from './ErrorState';
 export { FormField } from './FormField';
 export { Icon } from './Icon';

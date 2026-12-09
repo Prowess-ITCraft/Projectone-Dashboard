@@ -169,9 +169,9 @@ async def test_who_reads_the_lookup(office: Office) -> None:
     assert (await office.eng["first"].get(office.url())).status_code == 200  # handed over, view only
     await office.set_status("on_hold")
     assert (await office.eng["first"].get(office.url())).status_code == 200
-    for status in ("closed", "cancelled"):
+    for status in ("closed", "cancelled"):  # still readable once the project has ended
         await office.set_status(status)
-        assert (await office.eng["first"].get(office.url())).status_code == 403
+        assert (await office.eng["first"].get(office.url())).status_code == 200
     assert (await office.eng["never"].get(office.url())).status_code == 404
 
 

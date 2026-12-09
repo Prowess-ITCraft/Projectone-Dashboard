@@ -24,3 +24,15 @@ export const formatDate = (iso) => {
 
 export const formatTimestamp = (ms) =>
   new Date(ms).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' });
+
+/*
+  What an engineer's past project is called, for its chip on My work: the project's end when it has ended (the code's
+  "closed" is shown to engineers as "Completed"), otherwise how the engineer left it.
+*/
+export function pastChip(p) {
+  if (p.status === 'closed') return { label: 'Completed', tone: 'positive' };
+  if (p.status === 'cancelled') return { label: 'Cancelled', tone: 'muted' };
+  if (p.handedOver) return { label: 'Handed over', tone: 'neutral' };
+  if (p.status === 'on_hold') return { label: 'On hold', tone: 'warning' };
+  return { label: 'No longer assigned', tone: 'neutral' };
+}

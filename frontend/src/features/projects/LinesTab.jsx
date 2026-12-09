@@ -13,6 +13,7 @@ import { LineTable } from './LineTable';
 import { ReasonDialog } from './ReasonDialog';
 import { StageActions } from './StageActions';
 import { formatDate } from './labels';
+import { useClassificationLock } from './useClassificationLock';
 
 function OrderSection({ doc, lines, snapshot, onField, onClassify, onAccept, onDelete, onError, onAdd }) {
   const { actor } = useActor();
@@ -78,6 +79,7 @@ export default function LinesTab({ snapshot }) {
   const [problem, setProblem] = useState('');
   const [pending, setPending] = useState(null);
   const { project, documents, lines } = snapshot;
+  const { locked } = useClassificationLock(project, can(actor, 'reopen'));
   const orders = documents.filter((d) => d.active && ORDER_DOCUMENT_TYPES.includes(d.type));
   const needDetails = orders.filter((d) => d.status === 'needs_manual');
 
@@ -152,15 +154,25 @@ export default function LinesTab({ snapshot }) {
         ))}
 
       <Card title="Next step">
-        <StageActions snapshot={snapshot} />
-        {!project.classify && can(actor, 'classify') && (
-          <div className="action-row">
-            <button type="button" className="btn ghost sm" disabled={busy} onClick={() => run(() => api.rerunRules(project.id, { actor }))}>
-              Run the rules again
-            </button>
-            <small>Lines a person has changed are left as they are.</small>
-          </div>
-        )}
+        <StageActions
+          snapshot={snapshot}
+          extra={
+            !project.classify &&
+            can(actor, 'classify') && (
+              <button
+                type="button"
+                className="btn ghost"
+                disabled={busy || locked}
+                onClick={() => run(() => api.rerunRules(project.id, { actor }))}
+              >
+                Run the rules again
+              </button>
+            )
+          }
+          extraNote={
+            !project.classify && can(actor, 'classify') ? 'Run the rules again: lines a person has changed are left as they are.' : null
+          }
+        />
       </Card>
 
       <ReasonDialog

@@ -228,20 +228,18 @@ async def test_a_handed_over_engineer_is_refused_with_403_even_while_the_project
 
 
 @pytest.mark.parametrize("status", ["closed", "cancelled"])
-async def test_view_only_access_ends_when_the_project_is_closed_or_cancelled(team: Team, status: str) -> None:
+async def test_view_only_access_stays_when_the_project_is_closed_or_cancelled(team: Team, status: str) -> None:
     await team.finish(team.first, 0)
     assert (await team.reassign()).status_code == 200
-    assert (await team.first.get(team.url())).status_code == 200
     await team.set_status(status)
     first = team.first
-    assert (await first.get(team.url())).status_code == 403
-    assert (await first.get(team.url("/export.csv"))).status_code == 403
-    assert (await first.get(f"/projects/{team.project}/checklists")).status_code == 403
-    assert (await first.get(f"/projects/{team.project}/work")).status_code == 403
-    assert (await first.get(f"/projects/{team.project}/assignments")).status_code == 403
+    for path in (team.url(), f"/projects/{team.project}/checklists", f"/projects/{team.project}/work"):
+        assert (await first.get(path)).status_code == 200, path
+    assert (await first.get(f"/projects/{team.project}/assignments")).status_code == 200
+    assert (await first.get(team.url("/export.csv"))).status_code == 403  # Admin only, as before
     assert (await first.post(team.url(f"/steps/{team.steps[1]}/complete"))).status_code == 403
-    assert (await first.get("/my/projects")).json() == []
-    assert team.project not in {a["project_id"] for a in (await first.get("/assignments")).json()}
+    mine = (await first.get("/my/projects")).json()
+    assert [(p["status"], p["relation"], p["handed_over"]) for p in mine] == [(status, "past", True)]
     # the current engineer and the Admin still read it
     assert (await team.second.get(team.url())).status_code == 200
     assert (await team.admin.get(team.url())).status_code == 200
@@ -261,26 +259,30 @@ async def test_an_engineer_never_assigned_cannot_see_the_project_at_all(team: Te
     assert (await third.get("/assignments")).json() == []
 
 
-async def test_plain_removal_still_gives_no_access(team: Team) -> None:
+async def test_a_plain_removal_leaves_the_project_view_only(team: Team) -> None:
     await team.finish(team.first, 0)
     assert (await team.admin.delete(f"/projects/{team.project}/assignments/{team.ids['first']}")).status_code == 204
-    assert (await team.first.get("/my/projects")).json() == []
-    assert (await team.first.get(team.url())).status_code == 404
-    assert (await team.first.get(f"/projects/{team.project}/work")).status_code == 404
-    assert (await team.first.post(team.url(f"/steps/{team.steps[1]}/complete"))).status_code == 404
+    mine = (await team.first.get("/my/projects")).json()
+    assert [(p["relation"], p["handed_over"]) for p in mine] == [("past", False)]
+    assert (await team.first.get(team.url())).status_code == 200
+    assert (await team.first.get(f"/projects/{team.project}/work")).status_code == 200
+    assert (await team.first.post(team.url(f"/steps/{team.steps[1]}/complete"))).status_code == 403
     # replacing the whole list without him is a removal too
     await team.assign("second")
     await team.assign()
-    assert (await team.second.get(team.url())).status_code == 404
+    assert (await team.second.get(team.url())).status_code == 200
+    assert (await team.second.post(team.url(f"/steps/{team.steps[1]}/complete"))).status_code == 403
 
 
-async def test_a_handover_followed_by_a_plain_removal_ends_all_access(team: Team) -> None:
+async def test_a_handover_followed_by_a_plain_removal_leaves_the_project_view_only(team: Team) -> None:
     assert (await team.reassign()).status_code == 200
     await team.assign("first", "second")
     assert (await team.first.post(team.url(f"/steps/{team.steps[0]}/complete"))).status_code == 204  # assigned again
     assert (await team.admin.delete(f"/projects/{team.project}/assignments/{team.ids['first']}")).status_code == 204
-    assert (await team.first.get(team.url())).status_code == 404  # the old handover must not bring access back
-    assert (await team.first.get("/my/projects")).json() == []
+    assert (await team.first.get(team.url())).status_code == 200
+    assert (await team.first.post(team.url(f"/steps/{team.steps[0]}/untick"))).status_code == 403
+    mine = (await team.first.get("/my/projects")).json()
+    assert [(p["relation"], p["handed_over"]) for p in mine] == [("past", False)]  # his latest row was a removal
 
 
 async def test_a_handed_over_engineer_assigned_again_has_full_access(team: Team) -> None:

@@ -27,7 +27,18 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.errors import AppError, forbidden, not_found
-from app.models import AppRecord, AuditLog, Counter, Customer, Project, ProjectRecord, Site, StoredFile, User
+from app.models import (
+    AppRecord,
+    AuditLog,
+    Counter,
+    Customer,
+    Project,
+    ProjectChecklist,
+    ProjectRecord,
+    Site,
+    StoredFile,
+    User,
+)
 from app.models.work import PROJECT_RECORD_STORES
 from app.services import audit
 from app.services.access import parse_uuid, visible_project_ids
@@ -51,6 +62,7 @@ WRITE_ACTIONS: dict[str, tuple[str, ...]] = {
     "rules": ("view_all_projects",),
     "checklist": ("view_all_projects",),
 }
+CLASSIFICATION_FIELDS = ("kind", "moduleType", "pairedToLineId")
 AUDIT_FIELDS = ("id", "at", "actor", "action", "reason", "before", "after")
 
 
@@ -322,6 +334,7 @@ class Store:
         data = {**(op.data or {}), "id": op.id}
         if row is not None:
             await self._guard_locked_project(row, data)
+            await self._guard_reopen(row, data)
         fields = {
             "number": _text(data, "number", 20),
             "customer_id": parse_uuid(data.get("customerId")) or self._bad_id(),
@@ -334,10 +347,81 @@ class Store:
             for name, value in fields.items():
                 setattr(row, name, value)
 
+    async def _checklists_of(self, project_id: uuid.UUID) -> list[ProjectChecklist]:
+        """The project's checklists, locked, so a publish at the same moment either finishes first (and is seen here)
+        or waits and finds the draft gone."""
+        found = await self.session.execute(
+            select(ProjectChecklist).where(ProjectChecklist.project_id == project_id).with_for_update()
+        )
+        return list(found.scalars())
+
+    @staticmethod
+    def _locked_by_checklist() -> AppError:
+        return AppError(
+            "classification_locked",
+            "The classification is locked because a checklist was published for this project.",
+            status=409,
+            reason="To change the order lines, discard the checklist first (Admin), or contact the lead.",
+        )
+
+    async def _guard_reopen(self, row: Project, data: dict[str, Any]) -> None:
+        """Reopening the intake review or the classification (the stored project loses its `intake` or `classify`
+        confirmation) removes the modules the checklists were made for. With a published checklist that is refused
+        (409). Draft checklists, which engineers never see, are discarded in the same transaction, with their steps."""
+        reopened = any(row.data.get(key) and not data.get(key) for key in ("intake", "classify"))
+        if not reopened:
+            return
+        checklists = await self._checklists_of(row.id)
+        if any(c.status == "published" for c in checklists):
+            raise self._locked_by_checklist()
+        for draft in checklists:
+            await audit.record(
+                self.session,
+                actor=self.user,
+                action="checklist_discarded",
+                subject_type="project",
+                subject_id=str(row.id),
+                subject_label=row.number,
+                reason="The review was reopened.",
+                details={
+                    "checklistId": str(draft.id),
+                    "moduleRef": draft.module_ref,
+                    "actor": audit.actor_details(self.user),
+                },
+            )
+            await self.session.delete(draft)  # its steps go with it (ON DELETE CASCADE)
+
+    async def _guard_published_module(self, row: ProjectRecord, data: dict[str, Any] | None) -> None:
+        """A module with a published checklist is never deleted, and an order line is never re-classified by the rules
+        while one exists and the classification is not confirmed (a person's own change, marked manual, is not the
+        rules). Both would leave real work 'no longer in the order'."""
+        if row.store in ("modules", "entitlements") and data is None:
+            module_id = row.id if row.store == "modules" else str(row.data.get("moduleId") or "")
+            if not module_id:
+                return
+            published = await self.session.execute(
+                select(ProjectChecklist.id).where(
+                    ProjectChecklist.project_id == row.project_id,
+                    ProjectChecklist.module_ref == module_id,
+                    ProjectChecklist.status == "published",
+                )
+            )
+            if published.first() is not None:
+                raise self._locked_by_checklist()
+        elif row.store == "lines" and data is not None and data.get("classificationSource") != "manual":
+            if all(row.data.get(k) == data.get(k) for k in CLASSIFICATION_FIELDS):
+                return
+            project = await self.session.get(Project, row.project_id)
+            if project is None or project.data.get("classify"):
+                return
+            if any(c.status == "published" for c in await self._checklists_of(row.project_id)):
+                raise self._locked_by_checklist()
+
     async def _record(self, op: Op) -> None:
         row = await self.session.get(ProjectRecord, (op.store, op.id))
         if row is not None:
             await self._open_project(row.project_id)
+            await self._guard_published_module(row, op.data if op.op == "put" else None)
         if op.op == "delete":
             if row:
                 await self.session.delete(row)

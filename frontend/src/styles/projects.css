@@ -477,6 +477,16 @@
   .lines .select.pair {
     font-size: var(--fs-caption);
   }
+  /* where the pairing came from, and "Please check" beside it when the rules were unsure */
+  .lines .pair-source {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-6);
+  }
+  .lines .pair-source .source {
+    margin-top: 0;
+  }
   .lines td .input {
     width: 100%;
     border-radius: var(--rad-sheet);
@@ -698,4 +708,31 @@
   padding: var(--space-16);
   border: 1px solid var(--line-2);
   border-radius: var(--rad-sheet);
+}
+
+/* The "Next step" buttons: one row, all the same height, wrapping neatly on a narrow screen */
+@layer base {
+  .next-actions {
+    align-items: stretch;
+    gap: var(--space-8) var(--space-12);
+  }
+  .next-actions .btn {
+    justify-content: center;
+    margin-left: 0;
+    white-space: nowrap;
+  }
+  .next-notes {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: var(--space-4);
+    color: var(--faint);
+  }
+  @media (max-width: 560px) {
+    .next-actions .btn {
+      flex: 1 1 100%;
+      white-space: normal;
+    }
+  }
 }

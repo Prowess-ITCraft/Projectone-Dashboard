@@ -1,5 +1,6 @@
 import uuid
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
@@ -77,7 +78,8 @@ class AssignmentOut(BaseModel):
     project_id: uuid.UUID
     engineer_id: uuid.UUID
     full_name: str
-    email: str
+    # None for an engineer who may only view the project (past): they get the names, never the addresses
+    email: str | None
     assigned_at: datetime
 
 
@@ -375,6 +377,8 @@ class MyProjectOut(BaseModel):
     number: str
     customer_name: str
     assigned_at: datetime
+    status: str
+    relation: Literal["active", "past"]
     handed_over: bool = False
     handed_over_at: datetime | None = None
     step_count: int

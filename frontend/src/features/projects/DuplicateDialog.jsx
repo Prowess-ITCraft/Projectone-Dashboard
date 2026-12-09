@@ -55,13 +55,21 @@ function Side({ title, doc, lines }) {
   Two documents with the same number (or the same file) side by side. The user chooses to replace the earlier one,
   which is kept as history, or to cancel the new upload. A number already used in another project can only be cancelled.
 */
-export function DuplicateDialog({ candidate, existing, projectId, onClose }) {
+export function DuplicateDialog({ candidate, existing: given, projectId, onClose }) {
   const api = useApi();
   const { actor } = useActor();
   const [run, { busy, error }] = useAction();
-  const earlier = useApiQuery((a) => a.getDocumentLines(existing.id), [existing.id]);
+  // the earlier document may be in another project this screen has not loaded, so it is looked up when not handed over
+  const found = useApiQuery(
+    (a) => (given ? Promise.resolve(given) : a.getDocument(candidate.duplicateOfId)),
+    [given?.id, candidate.duplicateOfId],
+  );
+  const existing = found.data ?? null;
+  const missing = !found.loading && !existing;
+  const earlier = useApiQuery((a) => (existing ? a.getDocumentLines(existing.id) : Promise.resolve([])), [existing?.id]);
   const later = useApiQuery((a) => a.getDocumentLines(candidate.id), [candidate.id]);
-  const sameProject = existing.projectId === projectId;
+  // with no earlier document there is nothing to replace, so "replace" simply keeps the new one
+  const sameProject = !existing || existing.projectId === projectId;
   const allowed = can(actor, 'resolve_duplicate');
   const [reason, setReason] = useState('');
 
@@ -73,7 +81,7 @@ export function DuplicateDialog({ candidate, existing, projectId, onClose }) {
     if (ok) onClose();
   };
 
-  const ready = earlier.data && later.data;
+  const ready = !found.loading && earlier.data && later.data;
   const diff = ready ? compareLines(earlier.data, later.data) : null;
 
   return (
@@ -104,12 +112,13 @@ export function DuplicateDialog({ candidate, existing, projectId, onClose }) {
       {!allowed && (
         <Notice tone="warning">Only an Admin can decide which version to keep. The new file stays waiting until an Admin decides.</Notice>
       )}
+      {missing && <Notice tone="warning">The matching document could not be found. You can keep this document or remove it.</Notice>}
       {!sameProject && (
         <Notice tone="warning">
           The earlier document belongs to another project, so it cannot be replaced from here. Cancel this upload or remove it there first.
         </Notice>
       )}
-      {sameProject && (
+      {sameProject && !missing && (
         <Notice tone="info">
           Replacing keeps the earlier document as history. If the lines were confirmed, the confirmations are reset.
         </Notice>
@@ -126,7 +135,14 @@ export function DuplicateDialog({ candidate, existing, projectId, onClose }) {
         <LoadingState label="Loading the lines" />
       ) : (
         <div className="compare">
-          <Side title="Already stored" doc={existing} lines={diff.earlier} />
+          {existing ? (
+            <Side title="Already stored" doc={existing} lines={diff.earlier} />
+          ) : (
+            <section className="compare-side" aria-label="Already stored">
+              <h3>Already stored</h3>
+              <p className="muted">Not found.</p>
+            </section>
+          )}
           <Side title="New upload" doc={candidate} lines={diff.later} />
         </div>
       )}

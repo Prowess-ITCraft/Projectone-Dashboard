@@ -126,14 +126,36 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
     await Promise.all(lines.map((l) => storage.delete('lines', l.id)));
   }
 
+  /*
+    The line a line is finally paired to, following pairings through (a setup paired to a licence paired to a server
+    belongs to the server). Null when the line is not paired, or the pairing leads nowhere (a deleted line, a circle).
+  */
+  function pairedRoot(line, byId) {
+    const seen = new Set([line.id]);
+    let target = byId.get(line.pairedToLineId);
+    while (target?.pairedToLineId && !seen.has(target.id)) {
+      seen.add(target.id);
+      target = byId.get(target.pairedToLineId);
+    }
+    return target && !seen.has(target.id) && !target.pairedToLineId ? target : null;
+  }
+
+  /*
+    One module for each product or subscription that is not paired to another line. A paired product or subscription
+    (a Windows Server licence paired to its server) joins the module of the line it is paired to, as `pairedLineIds`,
+    and never makes a module of its own; services join theirs as `serviceLineIds`, as before.
+  */
   async function buildModules(projectId) {
     const lines = await liveLines(projectId);
-    const products = lines.filter((l) => l.kind === 'product' || l.kind === 'subscription');
+    const byId = new Map(lines.map((l) => [l.id, l]));
+    const root = (l) => (l.pairedToLineId ? pairedRoot(l, byId) : null);
+    const products = lines.filter((l) => (l.kind === 'product' || l.kind === 'subscription') && !root(l));
+    const joined = lines.filter((l) => (l.kind === 'product' || l.kind === 'subscription') && root(l));
     const services = lines.filter((l) => l.kind === 'service');
     const createdAt = now();
     for (const product of products) {
       const attached = services.filter((s) => {
-        if (s.pairedToLineId) return s.pairedToLineId === product.id;
+        if (s.pairedToLineId) return root(s)?.id === product.id;
         return s.moduleType && s.moduleType === product.moduleType && products.filter((p) => p.moduleType === s.moduleType).length === 1;
       });
       const { scopeItems, entitlements } = splitScope(attached);
@@ -143,6 +165,7 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
         moduleType: product.moduleType,
         productLineId: product.id,
         serviceLineIds: attached.map((s) => s.id),
+        pairedLineIds: joined.filter((l) => root(l).id === product.id).map((l) => l.id),
         status: 'awaiting_delivery',
         deliveredOn: null,
         scopeItems,
@@ -589,7 +612,8 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
         const doc = await requireDocument(documentId);
         requireOpen(await requireProject(doc.projectId));
         if (!doc.pendingDuplicate) fail('This document is not waiting for a decision.');
-        const existing = await requireDocument(doc.duplicateOfId);
+        // the earlier document can be gone (removed, or in a project this screen cannot read): the decision still works
+        const existing = doc.duplicateOfId ? ((await storage.get('documents', doc.duplicateOfId)) ?? null) : null;
         if (decision === 'cancel') {
           await dropLines(doc.id);
           await storage.delete('files', doc.fileId);
@@ -600,11 +624,14 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
           });
           return null;
         }
-        if (existing.projectId !== doc.projectId) fail('That number is used by a document in another project. Remove it there first.');
-        const lines = (await all('lines')).filter((l) => l.documentId === existing.id);
-        await Promise.all(lines.map((l) => storage.put('lines', l.id, { ...l, archived: true })));
-        await storage.put('documents', existing.id, { ...existing, active: false, supersededBy: doc.id });
-        const next = { ...doc, active: true, pendingDuplicate: false, duplicateOfId: null, supersedes: existing.id };
+        if (existing && existing.projectId !== doc.projectId)
+          fail('That number is used by a document in another project. Remove it there first.');
+        if (existing) {
+          const lines = (await all('lines')).filter((l) => l.documentId === existing.id);
+          await Promise.all(lines.map((l) => storage.put('lines', l.id, { ...l, archived: true })));
+          await storage.put('documents', existing.id, { ...existing, active: false, supersededBy: doc.id });
+        }
+        const next = { ...doc, active: true, pendingDuplicate: false, duplicateOfId: null, ...(existing && { supersedes: existing.id }) };
         await storage.put('documents', doc.id, next);
         const project = await requireProject(doc.projectId);
         if (project.intake || project.classify) await resetConfirmations(doc.projectId, 'intake');
@@ -673,6 +700,8 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
         return rest;
       }),
 
+    /* One document by id, whichever project it is in, or null when it is gone or cannot be read */
+    getDocument: async (documentId) => (documentId ? ((await storage.get('documents', documentId)) ?? null) : null),
     getDocumentLines: async (documentId) => (await all('lines')).filter((l) => l.documentId === documentId).sort((a, b) => a.no - b.no),
 
     getFile: async (fileId) => (fileId ? ((await storage.get('files', fileId)) ?? null) : null),
@@ -689,10 +718,20 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
           if (project.classify) fail('Classification is confirmed. Reopen it to change lines.');
           if (!reason.trim()) fail('Give a reason for changing the classification.');
           if (patch.pairedToLineId) {
+            // any line may be paired (docs/adr/0015), to another line of the same project, never to itself or in a circle
             const product = await requireLine(patch.pairedToLineId);
+            if (product.id === line.id) fail('A line cannot be paired with itself.');
+            if (product.projectId !== line.projectId) fail('That line is not in this project.');
+            const byId = new Map((await byProject('lines', line.projectId)).map((l) => [l.id, l]));
+            byId.set(line.id, next);
+            if (!pairedRoot(next, byId))
+              fail(`Line ${product.no} is paired back to line ${line.no}. Remove one of the two pairings first.`);
             if (!('moduleType' in patch)) next.moduleType = product.moduleType;
           }
-          if (next.kind !== 'service') next.pairedToLineId = null;
+          if ('pairedToLineId' in patch) {
+            // a person decided the pairing, or that there is none: the rules never change it again, and it needs no check
+            Object.assign(next, { pairingSource: 'manual', pairRule: null, pairCheck: false });
+          }
           Object.assign(next, { classificationSource: 'manual', suggestion: null, reviewedBy: stamp(actor) });
           await record(actor, 'line_classified', line.projectId, {
             subject: `Line ${line.no}: ${line.title}`,
@@ -759,7 +798,7 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
         for (const doc of await activeDocuments(projectId)) {
           const lines = (await all('lines')).filter((l) => l.documentId === doc.id && !l.archived).sort((a, b) => a.no - b.no);
           if (!lines.length) continue;
-          const fresh = classifyLines(lines, rules);
+          const fresh = classifyLines(lines, rules, { keepManual: true });
           await Promise.all(
             fresh.map((f, i) =>
               lines[i].classificationSource === 'manual'
@@ -770,6 +809,9 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
                     moduleType: f.moduleType,
                     matchedRule: f.matchedRule,
                     pairedToLineId: f.pairedToLineId,
+                    pairingSource: f.pairingSource,
+                    pairRule: f.pairRule,
+                    pairCheck: f.pairCheck,
                     suggestion: f.suggestion,
                   }),
             ),
