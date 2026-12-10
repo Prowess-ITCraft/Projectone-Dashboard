@@ -19,6 +19,22 @@ export const MODULE_TYPES = {
 
 export const moduleLabel = (type) => MODULE_TYPES[type]?.label ?? 'Not set';
 
+/*
+  Wording that says a line is a physical server: a known server brand or model, or the word "server" with a tower,
+  rack or blade model. "Server rack" (the cabinet) does not count.
+*/
+export const SERVER_HARDWARE_PATTERNS = [
+  'thinksystem',
+  'poweredge',
+  'proliant',
+  'primergy',
+  'cisco\\s*ucs\\b',
+  'supermicro',
+  '\\blenovo\\b.*\\b(st|sr)\\s?\\d{2,3}\\b',
+  '\\b(tower|blade|rack([\\s-]*mount(ed|able)?)?)[\\s-]+server\\b',
+  '\\bserver\\b.*\\b(tower|blade|rack[\\s-]*mount(ed|able)?)\\b',
+];
+
 /* First match wins, so the more specific types come first (a "hosted VM Server" is hosted DR, not a server) */
 export const DEFAULT_MODULE_RULES = [
   { moduleType: 'hosted_dr', patterns: ['phoenyx', 'hosted vm', 'live backup storage'] },
@@ -34,7 +50,7 @@ export const DEFAULT_MODULE_RULES = [
   { moduleType: 'network_router', patterns: ['router', 'asus rt-', 'wi-?fi'] },
   { moduleType: 'pam', patterns: ['\\bpam\\b', 'privileged access'] },
   { moduleType: 'domain_controller', patterns: ['ad ds', 'domain controller'] },
-  { moduleType: 'server', patterns: ['thinksystem', 'poweredge', '\\bserver\\b'] },
+  { moduleType: 'server', patterns: [...SERVER_HARDWARE_PATTERNS, '\\bserver\\b'] },
 ];
 
 /* Brands used to pair a service line with the product it follows when the service names no product type */

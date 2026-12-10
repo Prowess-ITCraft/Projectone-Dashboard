@@ -1,8 +1,9 @@
-import { DEFAULT_BRANDS, DEFAULT_MODULE_RULES } from './modules';
+import { DEFAULT_BRANDS, DEFAULT_MODULE_RULES, SERVER_HARDWARE_PATTERNS } from './modules';
 
 /*
   Product, service or subscription? Rules run in order and the first hit wins (context pack 06, section 3):
-  service words first, then hardware models, then subscription words. No hit means "unknown", which blocks the
+  service words first, then hardware models, then subscription words. A rule with a `moduleType` applies only to a line
+  of that module, so "protection for Server" (endpoint protection) or "hosted VM Server" is never read as server hardware. No hit means "unknown", which blocks the
   classify stage until a person decides. Hardware comes before subscription so "XGS-88 with 3 years protection" stays a product.
 */
 export const DEFAULT_KIND_RULES = [
@@ -40,6 +41,7 @@ export const DEFAULT_KIND_RULES = [
       '\\bnas\\b',
     ],
   },
+  { id: 'server-hardware', kind: 'product', moduleType: 'server', patterns: SERVER_HARDWARE_PATTERNS },
   {
     id: 'subscription-words',
     kind: 'subscription',
@@ -79,8 +81,8 @@ const hits = (patterns, text) => patterns.some((p) => new RegExp(p, 'i').test(te
 /* Kind and module type for one line title. `rule` names the rule that decided, for the audit trail. */
 export function classifyTitle(title, rules = DEFAULT_RULES) {
   const text = String(title ?? '');
-  const kindRule = rules.kind.find((r) => hits(r.patterns, text));
   const moduleRule = rules.module.find((r) => hits(r.patterns, text));
+  const kindRule = rules.kind.find((r) => (!r.moduleType || r.moduleType === moduleRule?.moduleType) && hits(r.patterns, text));
   return {
     kind: kindRule ? kindRule.kind : 'unknown',
     moduleType: moduleRule ? moduleRule.moduleType : null,
