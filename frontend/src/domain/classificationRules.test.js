@@ -7,6 +7,8 @@ const TOWER = 'Lenovo ST50 v2 Tower Server Genuine';
 const WINDOWS_SETUP =
   'Microsoft Windows Setup Installation, Configuration along with Domain Setup, User creation, User Profile ' +
   'configuration, Group Policy defining and One year tech support maintenance charges';
+const EPS_CLIENT = 'Sophos Intercept X Advanced with XDR for Client 1 Year';
+const EPS_SERVER = 'Sophos Intercept X Advanced with XDR for Server for 1 Year';
 
 describe('server hardware lines', () => {
   it.each([
@@ -82,5 +84,25 @@ describe('Windows setup lines that do not say "Windows Server"', () => {
   it('leaves endpoint protection set up on Windows with its own module', () => {
     const result = classifyLines(lines(TOWER, 'Endpoint protection installation and configuration on Windows'));
     expect(result[1]).toMatchObject({ moduleType: 'eps', pairedToLineId: null });
+  });
+});
+
+describe('lines of a per-project module type', () => {
+  it('pairs the second endpoint protection line to the first', () => {
+    const [client, server] = classifyLines(lines(EPS_CLIENT, EPS_SERVER));
+    expect(client).toMatchObject({ kind: 'subscription', moduleType: 'eps', pairedToLineId: null });
+    expect(server).toMatchObject({ kind: 'subscription', moduleType: 'eps', pairedToLineId: 'l1', pairingSource: 'rule' });
+    expect(server.pairCheck).toBe(false);
+  });
+
+  it('keeps each physical machine on its own', () => {
+    const result = classifyLines(lines(TOWER, TOWER, 'QNAP TS-000 NAS', 'QNAP TS-000 NAS'));
+    expect(result.map((l) => l.pairedToLineId)).toEqual([null, null, null, null]);
+  });
+
+  it('does not pair again a line a person unpaired', () => {
+    const stored = classifyLines(lines(EPS_CLIENT, EPS_SERVER));
+    stored[1] = { ...stored[1], pairedToLineId: null, pairingSource: 'manual', classificationSource: 'manual' };
+    expect(classifyLines(stored, undefined, { keepManual: true })[1]).toMatchObject({ pairedToLineId: null, pairingSource: 'manual' });
   });
 });

@@ -1,20 +1,22 @@
 /*
   Module types and the keyword rules that map an order line to one. Both are data, seeded into storage so an
   Admin screen can edit them later (context pack 06, section 6). `procedure` says whether a documented procedure exists.
+  `perProject` marks software and services: a project has one module of that type however many lines sell it. The
+  other types are physical or virtual machines, with one module for each.
 */
 export const MODULE_TYPES = {
   server: { label: 'Server', procedure: true },
   domain_controller: { label: 'Domain controller', procedure: true },
   firewall: { label: 'Firewall', procedure: true },
   nas: { label: 'NAS', procedure: true },
-  eps: { label: 'Endpoint protection', procedure: true },
-  backup_software: { label: 'Backup software', procedure: false },
-  cloud_backup: { label: 'Cloud backup', procedure: false },
-  hosted_dr: { label: 'Hosted disaster recovery', procedure: false },
+  eps: { label: 'Endpoint protection', procedure: true, perProject: true },
+  backup_software: { label: 'Backup software', procedure: false, perProject: true },
+  cloud_backup: { label: 'Cloud backup', procedure: false, perProject: true },
+  hosted_dr: { label: 'Hosted disaster recovery', procedure: false, perProject: true },
   network_router: { label: 'Router', procedure: false },
   network_switch: { label: 'Managed switch', procedure: false },
   access_switch: { label: 'Access switch', procedure: false },
-  pam: { label: 'Privileged access (PAM)', procedure: false },
+  pam: { label: 'Privileged access (PAM)', procedure: false, perProject: true },
 };
 
 export const moduleLabel = (type) => MODULE_TYPES[type]?.label ?? 'Not set';

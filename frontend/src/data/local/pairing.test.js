@@ -107,3 +107,31 @@ describe('pairing Windows Server lines to their server', () => {
     expect((await api.getProject(project.id)).modules.map((m) => m.id)).toEqual(before.map((m) => m.id));
   });
 });
+
+describe('an order with a tower server, a Windows setup and endpoint protection', () => {
+  const TOWER = 'Lenovo ST50 v2 Tower Server Genuine';
+  const WINDOWS_SETUP =
+    'Microsoft Windows Setup Installation, Configuration along with Domain Setup, User creation, User Profile ' +
+    'configuration, Group Policy defining and One year tech support maintenance charges';
+  const EPS_CLIENT = 'Sophos Intercept X Advanced with XDR for Client 1 Year';
+  const EPS_SERVER = 'Sophos Intercept X Advanced with XDR for Server for 1 Year';
+
+  it('makes one Server module and one Endpoint protection module', async () => {
+    const project = await orderWith([TOWER, WINDOWS_SETUP, EPS_CLIENT, EPS_SERVER]);
+    const [server, setup, client, forServer] = await linesOf(project);
+    const modules = await confirm(project);
+    expect(modules).toHaveLength(2);
+    expect(modules.find((m) => m.moduleType === 'server')).toMatchObject({ productLineId: server.id, serviceLineIds: [setup.id] });
+    expect(modules.find((m) => m.moduleType === 'eps')).toMatchObject({ productLineId: client.id, pairedLineIds: [forServer.id] });
+  });
+
+  it('keeps the pairings a person set when the rules run again', async () => {
+    const project = await orderWith([TOWER, TOWER, WINDOWS_SETUP, EPS_CLIENT, EPS_SERVER]);
+    const [first, , setup, , forServer] = await linesOf(project);
+    await api.updateLine(setup.id, { pairedToLineId: first.id }, { actor: admin, reason: because });
+    await api.updateLine(forServer.id, { pairedToLineId: null }, { actor: admin, reason: because });
+    await api.rerunRules(project.id, { actor: admin });
+    expect(await line(project, 3)).toMatchObject({ pairedToLineId: first.id, pairingSource: 'manual' });
+    expect(await line(project, 5)).toMatchObject({ pairedToLineId: null, pairingSource: 'manual' });
+  });
+});

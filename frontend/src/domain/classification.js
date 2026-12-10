@@ -1,4 +1,4 @@
-import { DEFAULT_BRANDS, DEFAULT_MODULE_RULES, SERVER_HARDWARE_PATTERNS } from './modules';
+import { DEFAULT_BRANDS, DEFAULT_MODULE_RULES, MODULE_TYPES, SERVER_HARDWARE_PATTERNS } from './modules';
 
 /*
   Product, service or subscription? Rules run in order and the first hit wins (context pack 06, section 3):
@@ -167,9 +167,29 @@ function pairWindowsServerLines(result, kept = () => false) {
   });
 }
 
+export const SAME_MODULE_RULE = 'same-module-pairing';
+
+/*
+  For a module type that is per project, every further product or subscription line is paired to the first one that
+  is not itself paired, so they make one module. Changes `result` in place.
+*/
+function pairPerProjectLines(result, kept) {
+  const first = new Map();
+  result.forEach((line) => {
+    if (isProduct(line) && !line.pairedToLineId && MODULE_TYPES[line.moduleType]?.perProject && !first.has(line.moduleType))
+      first.set(line.moduleType, line);
+  });
+  result.forEach((line) => {
+    const target = first.get(line.moduleType);
+    if (!target || target === line || !isProduct(line) || line.pairedToLineId || kept(line)) return;
+    Object.assign(line, { pairedToLineId: target.id, pairingSource: 'rule', pairRule: SAME_MODULE_RULE, pairCheck: false });
+  });
+}
+
 /*
   Classify every line of a document, then pair each service to the product or subscription it belongs to, and each
-  Windows Server licence or setup line to its physical server (pairWindowsServerLines, which has the last word).
+  Windows Server licence or setup line to its physical server (pairWindowsServerLines). Last, further lines of a
+  per-project module type are paired to the first (pairPerProjectLines).
   A service pairs to the nearest earlier line of the same module type; a service that names no module type pairs
   by brand to the nearest earlier product. A service that still cannot be placed is left alone with a suggestion
   (the adjacent product), because a person decides whatever the rules cannot (context pack 06, section 4).
@@ -211,5 +231,6 @@ export function classifyLines(lines, rules = DEFAULT_RULES, { keepManual = false
     else if (!line.moduleType && earlier.length) line.suggestion = { moduleType: earlier[0].moduleType, pairedToLineId: earlier[0].id };
   });
   pairWindowsServerLines(result, kept);
+  pairPerProjectLines(result, kept);
   return result;
 }
