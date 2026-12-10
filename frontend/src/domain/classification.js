@@ -6,6 +6,9 @@ import { DEFAULT_BRANDS, DEFAULT_MODULE_RULES, SERVER_HARDWARE_PATTERNS } from '
   of that module, so "protection for Server" (endpoint protection) or "hosted VM Server" is never read as server hardware. No hit means "unknown", which blocks the
   classify stage until a person decides. Hardware comes before subscription so "XGS-88 with 3 years protection" stays a product.
 */
+/* A line sold for a length of time. "Year" on a line that speaks of a warranty is about the warranty, so it does not count. */
+const TERM_WORDS = ['^(?!.*\\bwarranty\\b).*\\byears?\\b', '\\bsubscription\\b', '\\brenewal\\b'];
+
 export const DEFAULT_KIND_RULES = [
   {
     id: 'service-words',
@@ -54,6 +57,7 @@ export const DEFAULT_KIND_RULES = [
       'hosted',
       '\\d+\\s*years?\\s*(xtreme\\s*)?protection',
       '\\d+\\s*users?\\b.*\\d+\\s*years?',
+      ...TERM_WORDS,
     ],
   },
 ];
