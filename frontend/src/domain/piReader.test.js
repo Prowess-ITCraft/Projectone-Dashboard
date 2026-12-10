@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { extractPdfText } from '@/lib/pdfText';
 import { CLIENT_ROW, FULL_LINE, makePi, ROWS, SERVER_ROW } from '@/test/makePi';
 import { makePdf } from '@/test/makePdf';
-import { readPi, splitNameAndScope, toIsoDate } from './piReader';
+import { CHECK_REASONS, readPi, rowNumberProblems, splitNameAndScope, toIsoDate } from './piReader';
 
 /* Every PDF here is generated in the test with invented data */
 beforeAll(() => {
@@ -51,6 +51,10 @@ describe('reading a proforma invoice', () => {
   it('never reads a price, a total, a tax, the terms or the bank details', async () => {
     const { extraction } = await read(makePi());
     expect(JSON.stringify(extraction)).not.toMatch(/11,111|22,222|33,333|GST @|Total|Payment|Bank|000011112222/);
+    const withExtra = await read(
+      makePi({ number: '', pages: [[{ ...CLIENT_ROW, text: ['XXXXXX Licence', 'XXXXXX Add-on'], extra: 'XXXXXX Add-on' }]] }),
+    );
+    expect(JSON.stringify(withExtra)).not.toMatch(/11,111|22,222|33,333|44,444|55,555|GST @|Total|Payment|Bank|000011112222/);
   });
 
   it('follows the table over pages, with the header repeated and a row carried over', async () => {
@@ -62,13 +66,45 @@ describe('reading a proforma invoice', () => {
     expect(problems).toEqual([]);
     expect(extraction.lines.map((l) => l.no)).toEqual([1, 2, 3, 4]);
     expect(extraction.lines[1].scope_items).toEqual(['Redundant power supply']); // part of row 2, from page 2
+    expect(extraction.lines.map((l) => l.check)).toEqual([undefined, CHECK_REASONS.pageBreak, undefined, undefined]);
+  });
+
+  it('keeps an unnumbered extra item out of the name, as its own specification line, and asks to check', async () => {
+    // the first line runs to the edge of the column, so without its own price the next line would join the name
+    const row = { qty: 1, text: [FULL_LINE, 'XXXXXX Replication Enterprise'], extra: 'XXXXXX Replication Enterprise' };
+    const { extraction, problems } = await read(makePi({ pages: [[row, CLIENT_ROW]] }));
+    expect(problems).toEqual([]);
+    expect(extraction.lines).toHaveLength(2);
+    expect(extraction.lines[0]).toMatchObject({ title: FULL_LINE, scope_items: ['XXXXXX Replication Enterprise'] });
+    expect(extraction.lines[0].check).toContain(CHECK_REASONS.extraItem);
+    expect(extraction.lines[1].check).toBeUndefined();
+  });
+
+  it('leaves a missing quantity blank', async () => {
+    const { extraction } = await read(makePi({ pages: [[{ ...CLIENT_ROW, qty: null }]] }));
+    expect(extraction.lines[0].qty).toBe('');
+  });
+
+  it('cannot read a table with a different layout', async () => {
+    const other = makePdf([
+      [
+        { x: 60, y: 700, text: 'Item code' },
+        { x: 200, y: 700, text: 'Particulars of goods' },
+        { x: 420, y: 700, text: 'Units' },
+        { x: 60, y: 685, text: '1' },
+        { x: 200, y: 685, text: 'XXXXXX Tower Server' },
+        { x: 420, y: 685, text: '1' },
+      ],
+    ]);
+    expect((await read(other)).extraction).toBeNull();
   });
 
   it.each([
     [{ number: '' }, 'The PI number was not found.'],
     [{ date: '' }, 'The PI date was not found.'],
     [{ pages: [[{ ...CLIENT_ROW, qty: null }]] }, 'No quantity was read for line 1.'],
-    [{ pages: [[CLIENT_ROW, { ...CLIENT_ROW, no: 3 }]] }, 'The row numbers do not run in order, so a line may be missing.'],
+    [{ pages: [[CLIENT_ROW, { ...CLIENT_ROW, no: 2 }, { ...CLIENT_ROW, no: 4 }]] }, 'Row 3 missing.'],
+    [{ pages: [[CLIENT_ROW, { ...CLIENT_ROW, no: 1 }]] }, 'Row 1 repeated.'],
   ])('keeps what it read and says what is missing: %o', async (options, problem) => {
     const { extraction, problems } = await read(makePi(options));
     expect(extraction.lines.length).toBeGreaterThan(0);
@@ -97,12 +133,43 @@ describe('item name and specification', () => {
   });
 
   it('starts the specification at a shorter line or a bullet', () => {
-    expect(split(['XXXXXX Server'], ['8 Core CPU'])).toEqual({ title: 'XXXXXX Server', scope: ['8 Core CPU'] });
+    expect(split(['XXXXXX Server'], ['8 Core CPU'])).toEqual({ title: 'XXXXXX Server', scope: ['8 Core CPU'], unsure: false });
     expect(split(['XXXXXX Server'], ['iDRAC Basic']).scope).toEqual(['iDRAC Basic']);
     expect(split(['Support that includes:', 0.95], ['• Monthly report'])).toEqual({
       title: 'Support that includes:',
       scope: ['Monthly report'],
+      unsure: false,
     });
+  });
+
+  it('says it is unsure only when a width close to the limit decided', () => {
+    expect(split(['Nearly full', 0.88], ['Next line']).unsure).toBe(true);
+    expect(split(['Just full', 0.91], ['Next line']).unsure).toBe(true);
+    expect(split(['Clearly short', 0.6], ['Next line']).unsure).toBe(false);
+    expect(split(['Clearly full', 0.97], ['Next line']).unsure).toBe(false);
+    expect(split(['Nearly full,', 0.88], ['Next line']).unsure).toBe(false); // the comma settles it
+  });
+
+  it('does not join a second item under a name that only nearly fills the column', () => {
+    expect(split(['XXXXXX Backup Licence per year', 0.895], ['XXXXXX Replication Enterprise'])).toEqual({
+      title: 'XXXXXX Backup Licence per year',
+      scope: ['XXXXXX Replication Enterprise'],
+      unsure: true,
+    });
+  });
+});
+
+describe('row numbers', () => {
+  it.each([
+    [[1, 2, 3], []],
+    [[1, 2, 4], ['Row 3 missing.']],
+    [[2, 3], ['Row 1 missing.']],
+    [[1, 4], ['Rows 2, 3 missing.']],
+    [[1, 2, 2], ['Row 2 repeated.']],
+    [[1, 3, 2], ['Rows out of order.']],
+    [[1, 90], ['Rows out of order.']],
+  ])('%j', (numbers, problems) => {
+    expect(rowNumberProblems(numbers)).toEqual(problems);
   });
 });
 

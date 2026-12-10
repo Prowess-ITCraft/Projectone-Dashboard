@@ -3,8 +3,9 @@
   extraction (data/fixtures/pi_sample.json), so extractionToDocument and the classification rules treat it the same.
 
   The order table is found by its header words, and their positions give the columns: row number, description and
-  quantity. Project One holds no financial data (docs/adr/0009): text in the price and amount columns is never looked
-  at, and the table ends at the first "Total" label, so totals, taxes, terms and bank details are never reached.
+  quantity. Project One holds no financial data (docs/adr/0009): what the price and amount columns say is never read
+  (only whether a line has something there, to spot an extra item), and the table ends at the first "Total" label, so
+  totals, taxes, terms and bank details are never reached.
 */
 export const UNREADABLE_MESSAGE = 'Could not read this PDF, please enter the lines by hand';
 /* Recorded on a document this reader filled in */
@@ -15,7 +16,9 @@ const MIN_TEXT = 40;
 /* Text pieces whose baselines are this close are on the same visual line */
 const SAME_LINE = 3;
 /* A line of a description that fills this much of its column wraps onto the next line */
-const RUNS_TO_EDGE = 0.875;
+const RUNS_TO_EDGE = 0.9;
+/* This close to RUNS_TO_EDGE, the width alone cannot tell a wrapped line from a short one */
+const UNSURE_MARGIN = 0.03;
 const CONTINUES = /(,|&|\bwith|\band)\s*$/i;
 /* A line that starts with a plain lower case word is the middle of a sentence ("iDRAC" and the like are not) */
 const MID_SENTENCE = /^[a-z]+(\s|,|$)/;
@@ -28,6 +31,13 @@ const ROW_NUMBER = /^\s*(\d{1,3})\s*\.?\s*$/;
 const QUANTITY = /^\s*\d+(\.\d+)?\s*$/;
 const TOTAL_LABEL = /^\s*(sub[\s-]*|grand\s+)?total\b\s*(:|$)/i;
 const TERMS = /^\s*terms\s*(&|and)/i;
+
+/* Why a line asks the Admin to "Please check" it */
+export const CHECK_REASONS = {
+  extraItem: 'An extra item with its own price is listed in this row. It is kept in the specification.',
+  split: 'Not sure where the item name ends and the specification starts.',
+  pageBreak: 'This row continues over a page break.',
+};
 
 /* Pieces of text joined left to right, with a space where the page shows a gap */
 function join(cells) {
@@ -65,10 +75,13 @@ function headerColumns({ cells }) {
   return { description: sr.x + 15, quantity: qty.x - 10, end: next ? (qty.x + next.x) / 2 : qty.x + 30 };
 }
 
-/* The rows of the order table, across all pages: { no, qty, text: [{ value, fill }] } */
+/*
+  The rows of the order table, across all pages: { no, qty, priced, pageBreak, text: [{ value, fill, extra }] }. `extra`
+  marks an unnumbered line with a price of its own, in a row whose first line already has one.
+*/
 function tableRows(pages) {
   const rows = [];
-  for (const items of pages) {
+  for (const [page, items] of pages.entries()) {
     // the header repeats on each page, sometimes with nothing under it, and the columns are read from it each time
     let columns = null;
     for (const line of toLines(items)) {
@@ -81,14 +94,20 @@ function tableRows(pages) {
       if (line.cells.some((c) => c.x > columns.description + 40 && TOTAL_LABEL.test(c.text)) || TERMS.test(line.text)) return rows;
 
       const number = line.cells.find((c) => c.x < columns.description && ROW_NUMBER.test(c.text));
-      if (number) rows.push({ no: Number(ROW_NUMBER.exec(number.text)[1]), qty: null, text: [] });
+      const priced = line.cells.some((c) => c.x >= columns.end && /\d/.test(c.text));
+      if (number) rows.push({ no: Number(ROW_NUMBER.exec(number.text)[1]), qty: null, priced, page, pageBreak: false, text: [] });
       const row = rows.at(-1);
       if (!row) continue;
       const description = line.cells.filter((c) => c.x >= columns.description && c.x < columns.quantity);
       if (description.length) {
         const left = description[0].x;
         const right = Math.max(...description.map((c) => c.x + c.width));
-        row.text.push({ value: join(description), fill: (right - left) / (columns.quantity - left) });
+        row.text.push({
+          value: join(description),
+          fill: (right - left) / (columns.quantity - left),
+          extra: !number && priced && row.priced,
+        });
+        if (page !== row.page) row.pageBreak = true;
       }
       const qty = line.cells.find((c) => c.x >= columns.quantity && c.x < columns.end && QUANTITY.test(c.text));
       if (qty && row.qty === null) row.qty = Number(qty.text);
@@ -100,13 +119,19 @@ function tableRows(pages) {
 /*
   The item name is the first line of a row plus the lines that continue it: the line before runs to the edge of the
   column or ends in a comma, "&", "with" or "and", or the line itself starts mid sentence. Everything from the first
-  other line, or the first bullet, is the specification.
+  other line, bullet or extra item is the specification. `unsure` is true when only a width close to the limit decided.
 */
 export function splitNameAndScope(text) {
-  const continues = (before, line) =>
-    !BULLET.test(line.value) && (before.fill >= RUNS_TO_EDGE || CONTINUES.test(before.value) || MID_SENTENCE.test(line.value));
   let n = 1;
-  while (n < text.length && continues(text[n - 1], text[n])) n++;
+  let unsure = false;
+  for (; n < text.length; n++) {
+    const before = text[n - 1];
+    const line = text[n];
+    if (line.extra || BULLET.test(line.value)) break;
+    if (CONTINUES.test(before.value) || MID_SENTENCE.test(line.value)) continue;
+    if (Math.abs(before.fill - RUNS_TO_EDGE) <= UNSURE_MARGIN) unsure = true;
+    if (before.fill < RUNS_TO_EDGE) break;
+  }
   return {
     title: text
       .slice(0, n)
@@ -116,7 +141,23 @@ export function splitNameAndScope(text) {
       .slice(n)
       .map((t) => t.value.replace(BULLET, '').trim())
       .filter(Boolean),
+    unsure,
   };
+}
+
+/* What is wrong with the row numbers, which must run 1, 2, 3: one short sentence for each problem */
+export function rowNumberProblems(numbers) {
+  const seen = new Set(numbers);
+  const list = (rows) => `${rows.length === 1 ? 'Row' : 'Rows'} ${rows.join(', ')}`;
+  const repeated = [...seen].filter((n) => numbers.indexOf(n) !== numbers.lastIndexOf(n));
+  const missing = [];
+  for (let n = 1; n < Math.max(0, ...numbers) && missing.length <= 5; n++) if (!seen.has(n)) missing.push(n);
+  const problems = [];
+  if (missing.length > 5) problems.push('Rows out of order.');
+  else if (missing.length) problems.push(`${list(missing)} missing.`);
+  if (repeated.length) problems.push(`${list(repeated)} repeated.`);
+  if (!problems.length && numbers.some((n, i) => n !== i + 1)) problems.push('Rows out of order.');
+  return problems;
 }
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -180,14 +221,26 @@ export function readPi(pages) {
   const number = found(first, /\bPI\s*(?:Ref(?:erence)?\.?\s*)?(?:No|Number)\s*[.:#]+\s*(\S+)/i);
   const date = toIsoDate(found(first, new RegExp(String.raw`(?<!PO\s*)\bDate\s*:\s*${DATE}`, 'i')));
   const lines = rows.map((row) => {
-    const { title, scope } = splitNameAndScope(row.text);
-    return { no: row.no, title, qty: row.qty ?? '', scope_items: scope, support_scope: false };
+    const { title, scope, unsure } = splitNameAndScope(row.text);
+    const check = [
+      row.text.some((t) => t.extra) && CHECK_REASONS.extraItem,
+      unsure && CHECK_REASONS.split,
+      row.pageBreak && CHECK_REASONS.pageBreak,
+    ].filter(Boolean);
+    return {
+      no: row.no,
+      title,
+      qty: row.qty ?? '',
+      scope_items: scope,
+      support_scope: false,
+      ...(check.length && { check: check.join(' ') }),
+    };
   });
 
   const problems = [];
   if (!number) problems.push('The PI number was not found.');
   if (!date) problems.push('The PI date was not found.');
-  if (lines.some((l, i) => l.no !== i + 1)) problems.push('The row numbers do not run in order, so a line may be missing.');
+  problems.push(...rowNumberProblems(lines.map((l) => l.no)));
   const noName = lines.filter((l) => !l.title).map((l) => l.no);
   if (noName.length) problems.push(`No description was read for line ${noName.join(', ')}.`);
   const noQty = lines.filter((l) => !(l.qty > 0)).map((l) => l.no);

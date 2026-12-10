@@ -52,6 +52,8 @@ export function extractionToDocument(json) {
       scopeItems: [...(l.scope_items ?? [])],
       supportScope: l.support_scope === true,
       perEndpoint: l.per_endpoint === true,
+      // set by the PI reader on a line it was unsure about
+      ...(l.check && { readCheck: l.check }),
     })),
   };
 }

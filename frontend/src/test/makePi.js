@@ -43,8 +43,9 @@ const tableHeader = (y) => [
 ];
 
 /*
-  `pages` is a list of pages, each a list of rows { no?, qty, text }. A row with `continued` has no number or quantity:
-  its text carries on from the page before. `number` and `date` can be left empty.
+  `pages` is a list of pages, each a list of rows { no?, qty, text, extra? }. `extra` names the line of `text` that has
+  a price of its own. A row with `continued` has no number or quantity: its text carries on from the page before.
+  `number` and `date` can be left empty.
 */
 export function makePi({ pages = [ROWS], number = 'TEST/PI/0001', date = '5th March, 2026', trailingHeaderPage = false } = {}) {
   let no = 0;
@@ -67,11 +68,12 @@ export function makePi({ pages = [ROWS], number = 'TEST/PI/0001', date = '5th Ma
         no = row.no ?? no + 1;
         out.push(at(X.rowNo, y, String(no)));
         if (row.qty !== null) out.push(at(X.qtyValue, y, String(row.qty)));
-        // the amounts sit half a line off the row, as centred cells do
-        out.push(at(X.price, y + 6, '11,111.00'), at(X.amount, y - 6, '22,222.00'));
+        out.push(at(X.price, y, '11,111.00'), at(X.amount, y, '22,222.00'));
       }
-      for (const text of row.text) {
+      for (const [k, text] of row.text.entries()) {
         out.push(at(X.description, y, text));
+        // an extra item has no row number but a price of its own
+        if (k > 0 && row.extra === text) out.push(at(X.price, y, '44,444.00'), at(X.amount, y, '55,555.00'));
         y -= 13;
       }
     }
