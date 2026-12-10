@@ -1,10 +1,14 @@
-import { DEFAULT_BRANDS, DEFAULT_MODULE_RULES } from './modules';
+import { DEFAULT_BRANDS, DEFAULT_MODULE_RULES, MODULE_TYPES, SERVER_HARDWARE_PATTERNS } from './modules';
 
 /*
   Product, service or subscription? Rules run in order and the first hit wins (context pack 06, section 3):
-  service words first, then hardware models, then subscription words. No hit means "unknown", which blocks the
+  service words first, then hardware models, then subscription words. A rule with a `moduleType` applies only to a line
+  of that module, so "protection for Server" (endpoint protection) or "hosted VM Server" is never read as server hardware. No hit means "unknown", which blocks the
   classify stage until a person decides. Hardware comes before subscription so "XGS-88 with 3 years protection" stays a product.
 */
+/* A line sold for a length of time. "Year" on a line that speaks of a warranty is about the warranty, so it does not count. */
+const TERM_WORDS = ['^(?!.*\\bwarranty\\b).*\\byears?\\b', '\\bsubscription\\b', '\\brenewal\\b'];
+
 export const DEFAULT_KIND_RULES = [
   {
     id: 'service-words',
@@ -40,6 +44,7 @@ export const DEFAULT_KIND_RULES = [
       '\\bnas\\b',
     ],
   },
+  { id: 'server-hardware', kind: 'product', moduleType: 'server', patterns: SERVER_HARDWARE_PATTERNS },
   {
     id: 'subscription-words',
     kind: 'subscription',
@@ -52,6 +57,7 @@ export const DEFAULT_KIND_RULES = [
       'hosted',
       '\\d+\\s*years?\\s*(xtreme\\s*)?protection',
       '\\d+\\s*users?\\b.*\\d+\\s*years?',
+      ...TERM_WORDS,
     ],
   },
 ];
@@ -79,8 +85,8 @@ const hits = (patterns, text) => patterns.some((p) => new RegExp(p, 'i').test(te
 /* Kind and module type for one line title. `rule` names the rule that decided, for the audit trail. */
 export function classifyTitle(title, rules = DEFAULT_RULES) {
   const text = String(title ?? '');
-  const kindRule = rules.kind.find((r) => hits(r.patterns, text));
   const moduleRule = rules.module.find((r) => hits(r.patterns, text));
+  const kindRule = rules.kind.find((r) => (!r.moduleType || r.moduleType === moduleRule?.moduleType) && hits(r.patterns, text));
   return {
     kind: kindRule ? kindRule.kind : 'unknown',
     moduleType: moduleRule ? moduleRule.moduleType : null,
@@ -102,55 +108,102 @@ const isProduct = (line) => line.kind === 'product' || line.kind === 'subscripti
 
 /*
   Windows Server licences and Windows Server setup belong to the physical server they run on, not to a server of their
-  own. A line is such a line when it says "Windows Server" together with licence wording or setup wording.
+  own. A line is such a line when it says "Windows Server" together with licence wording or setup wording, or says
+  "Windows" with at least two different setup words. Lines about a client Windows (7 to 11, laptops) are never taken
+  by the second form.
 */
 const WINDOWS_SERVER = /windows\s*server/i;
 const LICENCE_WORDS = /licen[cs]e|\boem\b|\bcals?\b|\bcores?\b/i;
 const SETUP_WORDS = /setup|installation|configuration|active directory|domain setup|user creation|group policy/i;
+const WINDOWS = /\bwindows\b/i;
+// "domain setup" comes before "setup", so the phrase counts as one word
+const EACH_SETUP_WORD = /domain setup|setup|installation|configuration|active directory|user creation|user profile|group policy/gi;
+const CLIENT_WINDOWS = /\bwindows\s*(7|8(\.1)?|10|11)\b|\blaptops?\b|\bnotebooks?\b/i;
+const setupWordCount = (text) => new Set((text.match(EACH_SETUP_WORD) ?? []).map((w) => w.toLowerCase())).size;
 export const WINDOWS_SERVER_RULE = 'windows-server-pairing';
 export const isWindowsServerLine = (title) => {
   const text = String(title ?? '');
-  return WINDOWS_SERVER.test(text) && (LICENCE_WORDS.test(text) || SETUP_WORDS.test(text));
+  if (WINDOWS_SERVER.test(text)) return LICENCE_WORDS.test(text) || SETUP_WORDS.test(text);
+  return WINDOWS.test(text) && !CLIENT_WINDOWS.test(text) && setupWordCount(text) >= 2;
 };
 
-/* A physical server: a product of the server module that is not itself a Windows Server licence or setup line */
-const isServer = (line) => line.kind === 'product' && line.moduleType === 'server' && !isWindowsServerLine(line.title);
+/* A product, or a line another module claims (endpoint protection set up on Windows), is not moved to a server */
+const belongsToServer = (line) =>
+  isWindowsServerLine(line.title) &&
+  (WINDOWS_SERVER.test(line.title) || (line.kind !== 'product' && [null, 'server', 'domain_controller'].includes(line.moduleType)));
+
+/*
+  Protection or backup bought FOR A SERVER belongs with that server, not with the project's module of its type. A line
+  that also names clients, endpoints, workstations or desktops is not one of these.
+*/
+const PROTECTION_TYPES = ['eps', 'backup_software', 'cloud_backup'];
+const FOR_SERVER = /\bfor\s+servers?\b|\bserver\s+(edition|licen[cs]e|protection)\b/i;
+const FOR_CLIENT = /\bfor\s+(clients?|endpoints?|workstations?|desktops?)\b/i;
+export const FOR_SERVER_RULE = 'for-server-pairing';
+const saysForServer = (title) => FOR_SERVER.test(title) && !FOR_CLIENT.test(title);
+const isForServerLine = (line) => isProduct(line) && PROTECTION_TYPES.includes(line.moduleType) && saysForServer(line.title);
+
+/* A physical server: a product of the server module that is not itself a licence, setup or protection line for one */
+const isServer = (line) =>
+  line.kind === 'product' && line.moduleType === 'server' && !isWindowsServerLine(line.title) && !saysForServer(line.title);
 
 /* Lines between a line and its server, beyond which the pairing is called far and shown with "Please check" */
 export const FAR_LINES = 3;
 
 /*
-  Pairs each Windows Server licence or setup line to the nearest server line ABOVE it, or the nearest one below when
-  none is above. With no server line at all the line is left as the other rules made it. A pairing is marked
+  Pairs each Windows Server licence or setup line, and each protection line for a server, to the nearest server line
+  ABOVE it, or the nearest one below when none is above. With no server line at all the line is left as the other rules made it. A pairing is marked
   `pairCheck` ("Please check") when it is unclear: the server is below the line, or the line sits between two servers
-  with other lines between it and the server above, or it is FAR_LINES or more lines from its server (other Windows
-  Server lines of the same server do not count). Changes `result` in place.
+  with other lines between it and the server above, or it is FAR_LINES or more lines from its server (other lines
+  that belong to a server do not count). Changes `result` in place.
 */
-function pairWindowsServerLines(result, kept = () => false) {
+function pairServerLines(result, kept = () => false) {
   const servers = result.map((line, index) => (isServer(line) ? index : -1)).filter((index) => index >= 0);
   if (!servers.length) return;
+  // read before any line is moved to the server module
+  const rule = result.map((line) => (isForServerLine(line) ? FOR_SERVER_RULE : belongsToServer(line) ? WINDOWS_SERVER_RULE : null));
   result.forEach((line, index) => {
-    if (!isWindowsServerLine(line.title) || isServer(line) || kept(line)) return;
+    if (!rule[index] || isServer(line) || kept(line)) return;
     const above = servers.filter((i) => i < index).pop();
     const below = servers.find((i) => i > index);
     const target = above ?? below;
     const [from, to] = target < index ? [target, index] : [index, target];
-    const gap = result.slice(from + 1, to).filter((l) => !isWindowsServerLine(l.title)).length;
+    const gap = result.slice(from + 1, to).filter((l, i) => !rule[from + 1 + i] && !isWindowsServerLine(l.title)).length;
     const unclear = above === undefined || (below !== undefined && gap > 0) || gap >= FAR_LINES;
     Object.assign(line, {
       moduleType: 'server',
       pairedToLineId: result[target].id,
       pairingSource: 'rule',
-      pairRule: WINDOWS_SERVER_RULE,
+      pairRule: rule[index],
       pairCheck: unclear,
       suggestion: null,
     });
   });
 }
 
+export const SAME_MODULE_RULE = 'same-module-pairing';
+
+/*
+  For a module type that is per project, every further product or subscription line is paired to the first one that
+  is not itself paired, so they make one module. Changes `result` in place.
+*/
+function pairPerProjectLines(result, kept) {
+  const first = new Map();
+  result.forEach((line) => {
+    if (isProduct(line) && !line.pairedToLineId && MODULE_TYPES[line.moduleType]?.perProject && !first.has(line.moduleType))
+      first.set(line.moduleType, line);
+  });
+  result.forEach((line) => {
+    const target = first.get(line.moduleType);
+    if (!target || target === line || !isProduct(line) || line.pairedToLineId || kept(line)) return;
+    Object.assign(line, { pairedToLineId: target.id, pairingSource: 'rule', pairRule: SAME_MODULE_RULE, pairCheck: false });
+  });
+}
+
 /*
   Classify every line of a document, then pair each service to the product or subscription it belongs to, and each
-  Windows Server licence or setup line to its physical server (pairWindowsServerLines, which has the last word).
+  Windows Server licence or setup line and protection line for a server to its physical server (pairServerLines).
+  Last, further lines of a per-project module type are paired to the first (pairPerProjectLines).
   A service pairs to the nearest earlier line of the same module type; a service that names no module type pairs
   by brand to the nearest earlier product. A service that still cannot be placed is left alone with a suggestion
   (the adjacent product), because a person decides whatever the rules cannot (context pack 06, section 4).
@@ -177,9 +230,16 @@ export function classifyLines(lines, rules = DEFAULT_RULES, { keepManual = false
     };
   });
 
+  // a line that is about to move to a server takes no services of its old module type with it
+  const hasServer = result.some(isServer);
+  const movesToServer = (line) => hasServer && !kept(line) && isForServerLine(line);
+
   result.forEach((line, index) => {
     if (line.kind !== 'service' || kept(line)) return;
-    const earlier = result.slice(0, index).filter(isProduct).reverse();
+    const earlier = result
+      .slice(0, index)
+      .filter((p) => isProduct(p) && !movesToServer(p))
+      .reverse();
     let match = null;
     if (line.moduleType) {
       match = earlier.find((p) => p.moduleType === line.moduleType) ?? null;
@@ -191,6 +251,7 @@ export function classifyLines(lines, rules = DEFAULT_RULES, { keepManual = false
     if (match) Object.assign(line, { pairedToLineId: match.id, pairingSource: 'rule' });
     else if (!line.moduleType && earlier.length) line.suggestion = { moduleType: earlier[0].moduleType, pairedToLineId: earlier[0].id };
   });
-  pairWindowsServerLines(result, kept);
+  pairServerLines(result, kept);
+  pairPerProjectLines(result, kept);
   return result;
 }

@@ -1,23 +1,41 @@
 /*
   Module types and the keyword rules that map an order line to one. Both are data, seeded into storage so an
   Admin screen can edit them later (context pack 06, section 6). `procedure` says whether a documented procedure exists.
+  `perProject` marks software and services: a project has one module of that type however many lines sell it. The
+  other types are physical or virtual machines, with one module for each.
 */
 export const MODULE_TYPES = {
   server: { label: 'Server', procedure: true },
   domain_controller: { label: 'Domain controller', procedure: true },
   firewall: { label: 'Firewall', procedure: true },
   nas: { label: 'NAS', procedure: true },
-  eps: { label: 'Endpoint protection', procedure: true },
-  backup_software: { label: 'Backup software', procedure: false },
-  cloud_backup: { label: 'Cloud backup', procedure: false },
-  hosted_dr: { label: 'Hosted disaster recovery', procedure: false },
+  eps: { label: 'Endpoint protection', procedure: true, perProject: true },
+  backup_software: { label: 'Backup software', procedure: false, perProject: true },
+  cloud_backup: { label: 'Cloud backup', procedure: false, perProject: true },
+  hosted_dr: { label: 'Hosted disaster recovery', procedure: false, perProject: true },
   network_router: { label: 'Router', procedure: false },
   network_switch: { label: 'Managed switch', procedure: false },
   access_switch: { label: 'Access switch', procedure: false },
-  pam: { label: 'Privileged access (PAM)', procedure: false },
+  pam: { label: 'Privileged access (PAM)', procedure: false, perProject: true },
 };
 
 export const moduleLabel = (type) => MODULE_TYPES[type]?.label ?? 'Not set';
+
+/*
+  Wording that says a line is a physical server: a known server brand or model, or the word "server" with a tower,
+  rack or blade model. "Server rack" (the cabinet) does not count.
+*/
+export const SERVER_HARDWARE_PATTERNS = [
+  'thinksystem',
+  'poweredge',
+  'proliant',
+  'primergy',
+  'cisco\\s*ucs\\b',
+  'supermicro',
+  '\\blenovo\\b.*\\b(st|sr)\\s?\\d{2,3}\\b',
+  '\\b(tower|blade|rack([\\s-]*mount(ed|able)?)?)[\\s-]+server\\b',
+  '\\bserver\\b.*\\b(tower|blade|rack[\\s-]*mount(ed|able)?)\\b',
+];
 
 /* First match wins, so the more specific types come first (a "hosted VM Server" is hosted DR, not a server) */
 export const DEFAULT_MODULE_RULES = [
@@ -34,7 +52,7 @@ export const DEFAULT_MODULE_RULES = [
   { moduleType: 'network_router', patterns: ['router', 'asus rt-', 'wi-?fi'] },
   { moduleType: 'pam', patterns: ['\\bpam\\b', 'privileged access'] },
   { moduleType: 'domain_controller', patterns: ['ad ds', 'domain controller'] },
-  { moduleType: 'server', patterns: ['thinksystem', 'poweredge', '\\bserver\\b'] },
+  { moduleType: 'server', patterns: [...SERVER_HARDWARE_PATTERNS, '\\bserver\\b'] },
 ];
 
 /* Brands used to pair a service line with the product it follows when the service names no product type */
