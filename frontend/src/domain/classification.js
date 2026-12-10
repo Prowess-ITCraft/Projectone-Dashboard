@@ -1,4 +1,4 @@
-import { DEFAULT_BRANDS, DEFAULT_MODULE_RULES, MODULE_TYPES, SERVER_HARDWARE_PATTERNS } from './modules';
+import { DEFAULT_BRANDS, DEFAULT_MODULE_RULES, MODULE_TYPES, SERVER_HARDWARE_PATTERNS, SERVER_NAMED_PATTERNS } from './modules';
 
 /*
   Product, service or subscription? Rules run in order and the first hit wins (context pack 06, section 3):
@@ -82,16 +82,37 @@ export function upgradeStoredRules(stored) {
 
 const hits = (patterns, text) => patterns.some((p) => new RegExp(p, 'i').test(text));
 
+/*
+  A server operating system licence or CAL, whether or not it says "licence": it names Windows Server, or Microsoft
+  Windows with a server release year or edition wording, AND carries licence wording. A client Windows (7 to 11,
+  laptop, notebook, desktop; "Remote Desktop" is a server product) and a line that names server hardware never match.
+*/
+const SERVER_OS = /windows\s*server/i;
+const MICROSOFT_WINDOWS = /\bmicrosoft\s+windows\b/i;
+const SERVER_OS_HINT = /\b20(12|16|19|22|25)\b|\b(standard|datacenter|essentials|cals?|rds)\b|\bper[\s-]core\b/i;
+const OS_LICENCE_SIGNAL = /licen[cs]e|\boem\b|\bcals?\b|cores?\b|\bedition\b|\bstandard\b|\bdatacenter\b|\bessentials\b/i;
+const CLIENT_WINDOWS = /\bwindows\s*(7|8(\.1)?|10|11)\b|\blaptops?\b|\bnotebooks?\b/i;
+const DESKTOP = /(?<!remote[\s-])\bdesktops?\b/i;
+export const isServerOsLicence = (title) => {
+  const text = String(title ?? '');
+  if (CLIENT_WINDOWS.test(text) || DESKTOP.test(text) || hits(SERVER_NAMED_PATTERNS, text)) return false;
+  const serverOs = SERVER_OS.test(text) || (MICROSOFT_WINDOWS.test(text) && SERVER_OS_HINT.test(text));
+  return serverOs && OS_LICENCE_SIGNAL.test(text);
+};
+
 /* Kind and module type for one line title. `rule` names the rule that decided, for the audit trail. */
 export function classifyTitle(title, rules = DEFAULT_RULES) {
   const text = String(title ?? '');
   const moduleRule = rules.module.find((r) => hits(r.patterns, text));
   const kindRule = rules.kind.find((r) => (!r.moduleType || r.moduleType === moduleRule?.moduleType) && hits(r.patterns, text));
-  return {
-    kind: kindRule ? kindRule.kind : 'unknown',
-    moduleType: moduleRule ? moduleRule.moduleType : null,
-    rule: kindRule ? kindRule.id : null,
-  };
+  const moduleType = moduleRule ? moduleRule.moduleType : null;
+  if (kindRule?.kind !== 'service' && [null, 'server', 'domain_controller'].includes(moduleType) && isServerOsLicence(text))
+    return { kind: 'subscription', moduleType: 'server', rule: 'server-os-licence' };
+  // protection and backup bought for the whole project are subscriptions unless the line says otherwise
+  if (!kindRule && MODULE_TYPES[moduleType]?.perProject) {
+    return { kind: /\bcharges\b/i.test(text) ? 'service' : 'subscription', moduleType, rule: 'per-project-default' };
+  }
+  return { kind: kindRule ? kindRule.kind : 'unknown', moduleType, rule: kindRule ? kindRule.id : null };
 }
 
 const norm = (text) =>
@@ -110,27 +131,26 @@ const isProduct = (line) => line.kind === 'product' || line.kind === 'subscripti
   Windows Server licences and Windows Server setup belong to the physical server they run on, not to a server of their
   own. A line is such a line when it says "Windows Server" together with licence wording or setup wording, or says
   "Windows" with at least two different setup words. Lines about a client Windows (7 to 11, laptops) are never taken
-  by the second form.
+  by the second form. A server operating system licence or CAL (isServerOsLicence) is one too.
 */
-const WINDOWS_SERVER = /windows\s*server/i;
 const LICENCE_WORDS = /licen[cs]e|\boem\b|\bcals?\b|\bcores?\b/i;
 const SETUP_WORDS = /setup|installation|configuration|active directory|domain setup|user creation|group policy/i;
 const WINDOWS = /\bwindows\b/i;
 // "domain setup" comes before "setup", so the phrase counts as one word
 const EACH_SETUP_WORD = /domain setup|setup|installation|configuration|active directory|user creation|user profile|group policy/gi;
-const CLIENT_WINDOWS = /\bwindows\s*(7|8(\.1)?|10|11)\b|\blaptops?\b|\bnotebooks?\b/i;
 const setupWordCount = (text) => new Set((text.match(EACH_SETUP_WORD) ?? []).map((w) => w.toLowerCase())).size;
 export const WINDOWS_SERVER_RULE = 'windows-server-pairing';
 export const isWindowsServerLine = (title) => {
   const text = String(title ?? '');
-  if (WINDOWS_SERVER.test(text)) return LICENCE_WORDS.test(text) || SETUP_WORDS.test(text);
+  if (isServerOsLicence(text)) return true;
+  if (SERVER_OS.test(text)) return LICENCE_WORDS.test(text) || SETUP_WORDS.test(text);
   return WINDOWS.test(text) && !CLIENT_WINDOWS.test(text) && setupWordCount(text) >= 2;
 };
 
 /* A product, or a line another module claims (endpoint protection set up on Windows), is not moved to a server */
 const belongsToServer = (line) =>
   isWindowsServerLine(line.title) &&
-  (WINDOWS_SERVER.test(line.title) || (line.kind !== 'product' && [null, 'server', 'domain_controller'].includes(line.moduleType)));
+  (SERVER_OS.test(line.title) || (line.kind !== 'product' && [null, 'server', 'domain_controller'].includes(line.moduleType)));
 
 /*
   Protection or backup bought FOR A SERVER belongs with that server, not with the project's module of its type. A line

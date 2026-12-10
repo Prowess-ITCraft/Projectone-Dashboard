@@ -37,13 +37,16 @@ export const SERVER_HARDWARE_PATTERNS = [
   '\\bserver\\b.*\\b(tower|blade|rack[\\s-]*mount(ed|able)?)\\b',
 ];
 
+/* The part of the wording above that names a server outright, whatever else the line mentions (a rack, a battery) */
+export const SERVER_NAMED_PATTERNS = [...SERVER_HARDWARE_PATTERNS.slice(0, -1), '\\bserver\\b.*\\b(tower|blade)\\b'];
+
 /* First match wins, so the more specific types come first (a "hosted VM Server" is hosted DR, not a server) */
 export const DEFAULT_MODULE_RULES = [
   { moduleType: 'hosted_dr', patterns: ['phoenyx', 'hosted vm', 'live backup storage'] },
   { moduleType: 'cloud_backup', patterns: ['one drive', 'onedrive', 'cloud back up', 'cloud backup'] },
   /* Acronis sells XDR too, so this must sit above the backup rule, which would otherwise win on 'acronis' */
   { moduleType: 'eps', patterns: ['\\bxdr\\b', 'extended detection'] },
-  { moduleType: 'backup_software', patterns: ['acronis', 'veeam'] },
+  { moduleType: 'backup_software', patterns: ['acronis', 'veeam', 'backup software'] },
   { moduleType: 'eps', patterns: ['intercept x', 'xdr', 'endpoint protection', '\\beps\\b', 'sanitization', 'sanitisation'] },
   { moduleType: 'firewall', patterns: ['sophos xgs', 'fortigate', 'sonicwall', 'firewall'] },
   { moduleType: 'nas', patterns: ['qnap', 'synology', '\\bnas\\b'] },
