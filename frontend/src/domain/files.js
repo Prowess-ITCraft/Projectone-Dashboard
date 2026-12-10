@@ -1,6 +1,7 @@
 /*
-  The file types a document may be uploaded as. Only PDFs can match a known sample; Word files are stored as
-  the original and opened in manual entry. Their contents are never read. Excel is not accepted.
+  The file types a document may be uploaded as. A proforma invoice PDF is read by rules (domain/piReader.js,
+  docs/adr/0018); Word files are stored as the original and opened in manual entry, and their contents are never read.
+  Excel is not accepted.
   The list is one place so the upload control and the adapter agree.
 */
 export const FILE_KINDS = {
