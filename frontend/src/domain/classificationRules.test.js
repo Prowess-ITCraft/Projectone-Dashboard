@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { classifyTitle } from './classification';
+import { classifyLines, classifyTitle } from './classification';
 
 /* Invented product names shaped like real order lines; no customer data */
+const lines = (...titles) => titles.map((title, i) => ({ id: `l${i + 1}`, no: i + 1, title }));
+const TOWER = 'Lenovo ST50 v2 Tower Server Genuine';
+const WINDOWS_SETUP =
+  'Microsoft Windows Setup Installation, Configuration along with Domain Setup, User creation, User Profile ' +
+  'configuration, Group Policy defining and One year tech support maintenance charges';
+
 describe('server hardware lines', () => {
   it.each([
     'Lenovo ST50 v2 Tower Server Genuine',
@@ -45,5 +51,36 @@ describe('subscription lines', () => {
     expect(classifyTitle('XXXXXX setup and one year support charges').kind).toBe('service');
     expect(classifyTitle('Sophos XGS-88 With 3 years Xtreme Protection').kind).toBe('product');
     expect(classifyTitle('XXXXXX UPS with 2 Years warranty').kind).toBe('unknown');
+  });
+});
+
+describe('Windows setup lines that do not say "Windows Server"', () => {
+  it('pairs the setup to the server', () => {
+    const [server, setup] = classifyLines(lines(TOWER, WINDOWS_SETUP));
+    expect(server).toMatchObject({ kind: 'product', moduleType: 'server', pairedToLineId: null });
+    expect(setup).toMatchObject({ kind: 'service', moduleType: 'server', pairedToLineId: 'l1', pairingSource: 'rule', pairCheck: false });
+  });
+
+  it('asks to check it when the server is below', () => {
+    expect(classifyLines(lines(WINDOWS_SETUP, TOWER))[0]).toMatchObject({ pairedToLineId: 'l2', pairCheck: true });
+  });
+
+  it('pairs nothing without a server line', () => {
+    expect(classifyLines(lines(WINDOWS_SETUP))[0]).toMatchObject({ moduleType: null, pairedToLineId: null });
+  });
+
+  it.each([
+    'XXXXXX Laptop with Windows 11 Pro, setup and installation',
+    'Windows 10 installation and configuration',
+    'Microsoft Windows 11 Pro licence',
+    'Windows installation charges',
+    'Windows domain setup',
+  ])('does not pair "%s"', (title) => {
+    expect(classifyLines(lines(TOWER, title))[1].pairedToLineId).toBeNull();
+  });
+
+  it('leaves endpoint protection set up on Windows with its own module', () => {
+    const result = classifyLines(lines(TOWER, 'Endpoint protection installation and configuration on Windows'));
+    expect(result[1]).toMatchObject({ moduleType: 'eps', pairedToLineId: null });
   });
 });

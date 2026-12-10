@@ -108,16 +108,29 @@ const isProduct = (line) => line.kind === 'product' || line.kind === 'subscripti
 
 /*
   Windows Server licences and Windows Server setup belong to the physical server they run on, not to a server of their
-  own. A line is such a line when it says "Windows Server" together with licence wording or setup wording.
+  own. A line is such a line when it says "Windows Server" together with licence wording or setup wording, or says
+  "Windows" with at least two different setup words. Lines about a client Windows (7 to 11, laptops) are never taken
+  by the second form.
 */
 const WINDOWS_SERVER = /windows\s*server/i;
 const LICENCE_WORDS = /licen[cs]e|\boem\b|\bcals?\b|\bcores?\b/i;
 const SETUP_WORDS = /setup|installation|configuration|active directory|domain setup|user creation|group policy/i;
+const WINDOWS = /\bwindows\b/i;
+// "domain setup" comes before "setup", so the phrase counts as one word
+const EACH_SETUP_WORD = /domain setup|setup|installation|configuration|active directory|user creation|user profile|group policy/gi;
+const CLIENT_WINDOWS = /\bwindows\s*(7|8(\.1)?|10|11)\b|\blaptops?\b|\bnotebooks?\b/i;
+const setupWordCount = (text) => new Set((text.match(EACH_SETUP_WORD) ?? []).map((w) => w.toLowerCase())).size;
 export const WINDOWS_SERVER_RULE = 'windows-server-pairing';
 export const isWindowsServerLine = (title) => {
   const text = String(title ?? '');
-  return WINDOWS_SERVER.test(text) && (LICENCE_WORDS.test(text) || SETUP_WORDS.test(text));
+  if (WINDOWS_SERVER.test(text)) return LICENCE_WORDS.test(text) || SETUP_WORDS.test(text);
+  return WINDOWS.test(text) && !CLIENT_WINDOWS.test(text) && setupWordCount(text) >= 2;
 };
+
+/* A product, or a line another module claims (endpoint protection set up on Windows), is not moved to a server */
+const belongsToServer = (line) =>
+  isWindowsServerLine(line.title) &&
+  (WINDOWS_SERVER.test(line.title) || (line.kind !== 'product' && [null, 'server', 'domain_controller'].includes(line.moduleType)));
 
 /* A physical server: a product of the server module that is not itself a Windows Server licence or setup line */
 const isServer = (line) => line.kind === 'product' && line.moduleType === 'server' && !isWindowsServerLine(line.title);
@@ -136,7 +149,7 @@ function pairWindowsServerLines(result, kept = () => false) {
   const servers = result.map((line, index) => (isServer(line) ? index : -1)).filter((index) => index >= 0);
   if (!servers.length) return;
   result.forEach((line, index) => {
-    if (!isWindowsServerLine(line.title) || isServer(line) || kept(line)) return;
+    if (!belongsToServer(line) || isServer(line) || kept(line)) return;
     const above = servers.filter((i) => i < index).pop();
     const below = servers.find((i) => i > index);
     const target = above ?? below;
