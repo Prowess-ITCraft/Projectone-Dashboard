@@ -106,3 +106,58 @@ describe('lines of a per-project module type', () => {
     expect(classifyLines(stored, undefined, { keepManual: true })[1]).toMatchObject({ pairedToLineId: null, pairingSource: 'manual' });
   });
 });
+
+describe('protection bought for a server', () => {
+  it('pairs it to the server, and leaves the client line in endpoint protection', () => {
+    const result = classifyLines(lines(TOWER, WINDOWS_SETUP, EPS_CLIENT, EPS_SERVER));
+    expect(result[2]).toMatchObject({ moduleType: 'eps', pairedToLineId: null });
+    expect(result[3]).toMatchObject({
+      kind: 'subscription',
+      moduleType: 'server',
+      pairedToLineId: 'l1',
+      pairingSource: 'rule',
+      pairRule: 'for-server-pairing',
+      pairCheck: false,
+    });
+  });
+
+  it.each([
+    'XXXXXX Endpoint Protection for Servers 1 Year',
+    'XXXXXX Endpoint Protection Server Edition 1 Year',
+    'XXXXXX Endpoint Protection server licence',
+    'XXXXXX XDR server protection subscription',
+    'Veeam Backup subscription for Server',
+    'XXXXXX Cloud Backup for Server 1 Year',
+  ])('pairs "%s" to the server', (title) => {
+    expect(classifyLines(lines(TOWER, title))[1]).toMatchObject({ moduleType: 'server', pairedToLineId: 'l1' });
+  });
+
+  it.each([
+    'XXXXXX Endpoint Protection for Client 1 Year',
+    'XXXXXX Endpoint Protection for Endpoint 1 Year',
+    'XXXXXX Endpoint Protection for Workstation 1 Year',
+    'XXXXXX Endpoint Protection for Desktop 1 Year',
+    'XXXXXX Endpoint Protection Server Edition for Desktop 1 Year',
+  ])('does not pair "%s" to the server', (title) => {
+    expect(classifyLines(lines(TOWER, title))[1]).toMatchObject({ moduleType: 'eps', pairedToLineId: null });
+  });
+
+  it('stays in endpoint protection when there is no server line', () => {
+    expect(classifyLines(lines(EPS_SERVER))[0]).toMatchObject({ moduleType: 'eps', pairedToLineId: null });
+  });
+
+  it('takes the nearest server, and asks to check when unsure', () => {
+    expect(classifyLines(lines(TOWER, TOWER, EPS_SERVER))[2]).toMatchObject({ pairedToLineId: 'l2', pairCheck: false });
+    expect(classifyLines(lines(TOWER, EPS_CLIENT, EPS_SERVER, TOWER))[2]).toMatchObject({ pairedToLineId: 'l1', pairCheck: true });
+    expect(classifyLines(lines(EPS_SERVER, TOWER))[0]).toMatchObject({ pairedToLineId: 'l2', pairCheck: true });
+  });
+
+  it('still joins two client lines into one', () => {
+    expect(classifyLines(lines(TOWER, EPS_CLIENT, EPS_CLIENT))[2]).toMatchObject({ moduleType: 'eps', pairedToLineId: 'l2' });
+  });
+
+  it('keeps an endpoint protection setup service with the client line', () => {
+    const result = classifyLines(lines(TOWER, EPS_CLIENT, EPS_SERVER, 'EPS implementation and configuration'));
+    expect(result[3]).toMatchObject({ moduleType: 'eps', pairedToLineId: 'l2' });
+  });
+});

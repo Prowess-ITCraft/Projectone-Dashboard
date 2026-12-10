@@ -132,35 +132,49 @@ const belongsToServer = (line) =>
   isWindowsServerLine(line.title) &&
   (WINDOWS_SERVER.test(line.title) || (line.kind !== 'product' && [null, 'server', 'domain_controller'].includes(line.moduleType)));
 
-/* A physical server: a product of the server module that is not itself a Windows Server licence or setup line */
-const isServer = (line) => line.kind === 'product' && line.moduleType === 'server' && !isWindowsServerLine(line.title);
+/*
+  Protection or backup bought FOR A SERVER belongs with that server, not with the project's module of its type. A line
+  that also names clients, endpoints, workstations or desktops is not one of these.
+*/
+const PROTECTION_TYPES = ['eps', 'backup_software', 'cloud_backup'];
+const FOR_SERVER = /\bfor\s+servers?\b|\bserver\s+(edition|licen[cs]e|protection)\b/i;
+const FOR_CLIENT = /\bfor\s+(clients?|endpoints?|workstations?|desktops?)\b/i;
+export const FOR_SERVER_RULE = 'for-server-pairing';
+const saysForServer = (title) => FOR_SERVER.test(title) && !FOR_CLIENT.test(title);
+const isForServerLine = (line) => isProduct(line) && PROTECTION_TYPES.includes(line.moduleType) && saysForServer(line.title);
+
+/* A physical server: a product of the server module that is not itself a licence, setup or protection line for one */
+const isServer = (line) =>
+  line.kind === 'product' && line.moduleType === 'server' && !isWindowsServerLine(line.title) && !saysForServer(line.title);
 
 /* Lines between a line and its server, beyond which the pairing is called far and shown with "Please check" */
 export const FAR_LINES = 3;
 
 /*
-  Pairs each Windows Server licence or setup line to the nearest server line ABOVE it, or the nearest one below when
-  none is above. With no server line at all the line is left as the other rules made it. A pairing is marked
+  Pairs each Windows Server licence or setup line, and each protection line for a server, to the nearest server line
+  ABOVE it, or the nearest one below when none is above. With no server line at all the line is left as the other rules made it. A pairing is marked
   `pairCheck` ("Please check") when it is unclear: the server is below the line, or the line sits between two servers
-  with other lines between it and the server above, or it is FAR_LINES or more lines from its server (other Windows
-  Server lines of the same server do not count). Changes `result` in place.
+  with other lines between it and the server above, or it is FAR_LINES or more lines from its server (other lines
+  that belong to a server do not count). Changes `result` in place.
 */
-function pairWindowsServerLines(result, kept = () => false) {
+function pairServerLines(result, kept = () => false) {
   const servers = result.map((line, index) => (isServer(line) ? index : -1)).filter((index) => index >= 0);
   if (!servers.length) return;
+  // read before any line is moved to the server module
+  const rule = result.map((line) => (isForServerLine(line) ? FOR_SERVER_RULE : belongsToServer(line) ? WINDOWS_SERVER_RULE : null));
   result.forEach((line, index) => {
-    if (!belongsToServer(line) || isServer(line) || kept(line)) return;
+    if (!rule[index] || isServer(line) || kept(line)) return;
     const above = servers.filter((i) => i < index).pop();
     const below = servers.find((i) => i > index);
     const target = above ?? below;
     const [from, to] = target < index ? [target, index] : [index, target];
-    const gap = result.slice(from + 1, to).filter((l) => !isWindowsServerLine(l.title)).length;
+    const gap = result.slice(from + 1, to).filter((l, i) => !rule[from + 1 + i] && !isWindowsServerLine(l.title)).length;
     const unclear = above === undefined || (below !== undefined && gap > 0) || gap >= FAR_LINES;
     Object.assign(line, {
       moduleType: 'server',
       pairedToLineId: result[target].id,
       pairingSource: 'rule',
-      pairRule: WINDOWS_SERVER_RULE,
+      pairRule: rule[index],
       pairCheck: unclear,
       suggestion: null,
     });
@@ -188,8 +202,8 @@ function pairPerProjectLines(result, kept) {
 
 /*
   Classify every line of a document, then pair each service to the product or subscription it belongs to, and each
-  Windows Server licence or setup line to its physical server (pairWindowsServerLines). Last, further lines of a
-  per-project module type are paired to the first (pairPerProjectLines).
+  Windows Server licence or setup line and protection line for a server to its physical server (pairServerLines).
+  Last, further lines of a per-project module type are paired to the first (pairPerProjectLines).
   A service pairs to the nearest earlier line of the same module type; a service that names no module type pairs
   by brand to the nearest earlier product. A service that still cannot be placed is left alone with a suggestion
   (the adjacent product), because a person decides whatever the rules cannot (context pack 06, section 4).
@@ -216,9 +230,16 @@ export function classifyLines(lines, rules = DEFAULT_RULES, { keepManual = false
     };
   });
 
+  // a line that is about to move to a server takes no services of its old module type with it
+  const hasServer = result.some(isServer);
+  const movesToServer = (line) => hasServer && !kept(line) && isForServerLine(line);
+
   result.forEach((line, index) => {
     if (line.kind !== 'service' || kept(line)) return;
-    const earlier = result.slice(0, index).filter(isProduct).reverse();
+    const earlier = result
+      .slice(0, index)
+      .filter((p) => isProduct(p) && !movesToServer(p))
+      .reverse();
     let match = null;
     if (line.moduleType) {
       match = earlier.find((p) => p.moduleType === line.moduleType) ?? null;
@@ -230,7 +251,7 @@ export function classifyLines(lines, rules = DEFAULT_RULES, { keepManual = false
     if (match) Object.assign(line, { pairedToLineId: match.id, pairingSource: 'rule' });
     else if (!line.moduleType && earlier.length) line.suggestion = { moduleType: earlier[0].moduleType, pairedToLineId: earlier[0].id };
   });
-  pairWindowsServerLines(result, kept);
+  pairServerLines(result, kept);
   pairPerProjectLines(result, kept);
   return result;
 }
