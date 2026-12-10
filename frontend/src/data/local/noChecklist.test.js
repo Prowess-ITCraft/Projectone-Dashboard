@@ -102,3 +102,24 @@ describe('services the rules cannot place', () => {
     expect((await api.getProject(project.id)).modules.map((m) => m.moduleType)).toEqual(['server']);
   });
 });
+
+describe('an order with a rack, a UPS and a battery', () => {
+  const ITEMS = [SERVER, 'XXXXXX 42U rack cabinet', 'XXXXXX UPS 6KVA', 'Exide 12V 42AH battery', 'UPS Installation Charges'];
+
+  it('marks them "No checklist needed" by rule and makes only the server module', async () => {
+    const project = await orderWith(ITEMS);
+    const [, ...rest] = await linesOf(project);
+    expect(rest.map((l) => [l.moduleType, l.classificationSource, l.pairedToLineId])).toEqual(Array(4).fill(['none', 'rule', null]));
+    await api.confirmIntake(project.id, { actor: admin });
+    await confirm(project);
+    expect((await api.getProject(project.id)).modules.map((m) => m.moduleType)).toEqual(['server']);
+  });
+
+  it('keeps the choice of a person who wants a checklist after all', async () => {
+    const project = await orderWith(ITEMS);
+    const ups = (await linesOf(project))[2];
+    await set(ups, { moduleType: 'server' });
+    await api.rerunRules(project.id, { actor: admin });
+    expect((await linesOf(project))[2]).toMatchObject({ moduleType: 'server', classificationSource: 'manual' });
+  });
+});

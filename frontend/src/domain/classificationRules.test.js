@@ -27,7 +27,7 @@ describe('server hardware lines', () => {
   });
 
   it('does not read a server cabinet or protection for a server as server hardware', () => {
-    expect(classifyTitle('XXXXXX 42U Server Rack').kind).toBe('unknown');
+    expect(classifyTitle('XXXXXX 42U Server Rack').moduleType).toBe('none'); // a cabinet needs no checklist
     expect(classifyTitle('Sophos Intercept X for Rack Server').kind).not.toBe('product');
   });
 });
@@ -52,7 +52,7 @@ describe('subscription lines', () => {
   it('leaves services, hardware and warranty wording as they were', () => {
     expect(classifyTitle('XXXXXX setup and one year support charges').kind).toBe('service');
     expect(classifyTitle('Sophos XGS-88 With 3 years Xtreme Protection').kind).toBe('product');
-    expect(classifyTitle('XXXXXX UPS with 2 Years warranty').kind).toBe('unknown');
+    expect(classifyTitle('XXXXXX Monitor with 2 Years warranty').kind).toBe('unknown');
   });
 });
 

@@ -107,12 +107,31 @@ export const isServerOsLicence = (title) => {
   return serverOs && OS_LICENCE_SIGNAL.test(text);
 };
 
+/*
+  Power equipment (UPS, batteries) and rack cabinets or accessories need no checklist and belong to no server. A line
+  that names a server outright, or Windows, or that another module claims, is not one of these.
+*/
+const POWER_ITEM = /\bups\b|\bbatter(y|ies)\b/i;
+const RACK_ACCESSORY = /\brack[\s-]*(dressing|mount(ing)?[\s-]*kit)\b|\bpdus?\b/i;
+const RACK = /rack\b/i;
+const CABINET_WORDS = /\b(12|22|42)\s*u\b|\bcabinet\b|\benclosure\b/i;
+const ITEM_SERVICE = /\bdressing\b|\bcharges\b/i;
+const isPowerOrRackItem = (text, moduleType) =>
+  [null, 'server'].includes(moduleType) &&
+  !/\bwindows\b/i.test(text) &&
+  !hits(SERVER_NAMED_PATTERNS, text) &&
+  (POWER_ITEM.test(text) || RACK_ACCESSORY.test(text) || (RACK.test(text) && CABINET_WORDS.test(text)));
+
 /* Kind and module type for one line title. `rule` names the rule that decided, for the audit trail. */
 export function classifyTitle(title, rules = DEFAULT_RULES) {
   const text = String(title ?? '');
   const moduleRule = rules.module.find((r) => hits(r.patterns, text));
   const kindRule = rules.kind.find((r) => (!r.moduleType || r.moduleType === moduleRule?.moduleType) && hits(r.patterns, text));
   const moduleType = moduleRule ? moduleRule.moduleType : null;
+  if (isPowerOrRackItem(text, moduleType)) {
+    const service = kindRule?.kind === 'service' || ITEM_SERVICE.test(text);
+    return { kind: service ? 'service' : 'product', moduleType: NO_CHECKLIST, rule: 'power-and-rack-items' };
+  }
   if (kindRule?.kind !== 'service' && [null, 'server', 'domain_controller'].includes(moduleType) && isServerOsLicence(text))
     return { kind: 'subscription', moduleType: 'server', rule: 'server-os-licence' };
   // protection and backup bought for the whole project are subscriptions unless the line says otherwise
@@ -263,10 +282,11 @@ export function classifyLines(lines, rules = DEFAULT_RULES, { keepManual = false
   const movesToServer = (line) => hasServer && !kept(line) && isForServerLine(line);
 
   result.forEach((line, index) => {
-    if (line.kind !== 'service' || kept(line)) return;
+    // a line that needs no checklist is not paired, and no service is paired to it
+    if (line.kind !== 'service' || line.moduleType === NO_CHECKLIST || kept(line)) return;
     const earlier = result
       .slice(0, index)
-      .filter((p) => isProduct(p) && !movesToServer(p))
+      .filter((p) => isProduct(p) && p.moduleType !== NO_CHECKLIST && !movesToServer(p))
       .reverse();
     let match = null;
     if (line.moduleType) {
