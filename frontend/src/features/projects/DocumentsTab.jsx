@@ -9,6 +9,7 @@ import { useAction } from '@/lib/useAction';
 import { DocumentViewer } from './DocumentViewer';
 import { DuplicateDialog } from './DuplicateDialog';
 import { ManualEntryDialog } from './ManualEntryDialog';
+import { ReadNotice } from './ReadNotice';
 import { DOCUMENT_STATUS, formatDate } from './labels';
 
 const COLUMNS = ['Type', 'Number', 'Date', 'File', 'Status', 'Lines', ''];
@@ -67,6 +68,11 @@ export default function DocumentsTab({ snapshot }) {
         </Notice>
       )}
       {message && <Notice tone="info">{message}</Notice>}
+      {documents
+        .filter((x) => x.active && x.status === 'needs_manual')
+        .map((x) => (
+          <ReadNotice key={x.id} doc={x} />
+        ))}
       {billToMismatch && (
         <Notice tone="warning" title="The bill-to GSTIN differs from this project's customer">
           {DOCUMENT_TYPES[billToMismatch.type]} {billToMismatch.number} is billed to GSTIN {billToMismatch.billTo.gstin}, the customer has{' '}
