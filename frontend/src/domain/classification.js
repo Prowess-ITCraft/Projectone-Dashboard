@@ -1,4 +1,11 @@
-import { DEFAULT_BRANDS, DEFAULT_MODULE_RULES, MODULE_TYPES, SERVER_HARDWARE_PATTERNS, SERVER_NAMED_PATTERNS } from './modules';
+import {
+  DEFAULT_BRANDS,
+  DEFAULT_MODULE_RULES,
+  MODULE_TYPES,
+  NO_CHECKLIST,
+  SERVER_HARDWARE_PATTERNS,
+  SERVER_NAMED_PATTERNS,
+} from './modules';
 
 /*
   Product, service or subscription? Rules run in order and the first hit wins (context pack 06, section 3):
@@ -226,7 +233,8 @@ function pairPerProjectLines(result, kept) {
   Last, further lines of a per-project module type are paired to the first (pairPerProjectLines).
   A service pairs to the nearest earlier line of the same module type; a service that names no module type pairs
   by brand to the nearest earlier product. A service that still cannot be placed is left alone with a suggestion
-  (the adjacent product), because a person decides whatever the rules cannot (context pack 06, section 4).
+  (the adjacent product), because a person decides whatever the rules cannot (context pack 06, section 4), and is
+  marked "No checklist needed" until then.
   Lines are plain objects { id, title, ... }. Returns new objects with kind, moduleType, pairedToLineId, suggestion,
   matchedRule, and for a paired line pairingSource ('rule'), pairRule and pairCheck.
 */
@@ -273,5 +281,9 @@ export function classifyLines(lines, rules = DEFAULT_RULES, { keepManual = false
   });
   pairServerLines(result, kept);
   pairPerProjectLines(result, kept);
+  // a service that names no module and belongs to no line has nothing to make a checklist from (a suggestion stays)
+  result.forEach((line) => {
+    if (line.kind === 'service' && !line.moduleType && !line.pairedToLineId && !kept(line)) line.moduleType = NO_CHECKLIST;
+  });
   return result;
 }

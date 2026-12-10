@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { DataTable, Icon, StatusBadge } from '@/components';
-import { MODULE_TYPES, moduleLabel } from '@/domain/modules';
+import { MODULE_TYPES, moduleLabel, NO_CHECKLIST, NO_CHECKLIST_LABEL } from '@/domain/modules';
 import { KIND_LABELS, KIND_OPTIONS } from './labels';
 
 const truncate = (text, n = 48) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
@@ -171,12 +171,19 @@ export function LineTable({
                     onChange={(e) => onClassify(line, { moduleType: e.target.value || null })}
                   >
                     <option value="">Not set</option>
+                    <option value={NO_CHECKLIST}>{NO_CHECKLIST_LABEL}</option>
                     {Object.entries(MODULE_TYPES).map(([k, m]) => (
                       <option key={k} value={k}>
                         {m.label}
                       </option>
                     ))}
                   </select>
+                )}
+                {line.moduleType === NO_CHECKLIST && (
+                  <span className="pair-source">
+                    <StatusBadge tone="neutral">No checklist, on purpose</StatusBadge>
+                    <small className="source">{line.classificationSource === 'manual' ? 'Set by a person' : 'By rule'}</small>
+                  </span>
                 )}
                 {line.suggestion && !classOff && (
                   <div className="suggestion">

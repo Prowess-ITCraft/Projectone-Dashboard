@@ -19,7 +19,14 @@ export const MODULE_TYPES = {
   pam: { label: 'Privileged access (PAM)', procedure: false, perProject: true },
 };
 
-export const moduleLabel = (type) => MODULE_TYPES[type]?.label ?? 'Not set';
+/*
+  A line's module is one of the types above, NO_CHECKLIST (decided: this item needs no checklist and makes no module),
+  or empty (not decided yet).
+*/
+export const NO_CHECKLIST = 'none';
+export const NO_CHECKLIST_LABEL = 'No checklist needed';
+
+export const moduleLabel = (type) => (type === NO_CHECKLIST ? NO_CHECKLIST_LABEL : (MODULE_TYPES[type]?.label ?? 'Not set'));
 
 /*
   Wording that says a line is a physical server: a known server brand or model, or the word "server" with a tower,

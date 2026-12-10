@@ -47,6 +47,13 @@ export const STAGES = [
 
 export const ORDER_DOCUMENT_TYPES = ['pi', 'po'];
 
+/* Lines nobody has decided yet: no module, not marked "No checklist needed", and not paired to another line */
+export const undecidedLines = (lines) => lines.filter((l) => !l.moduleType && !l.pairedToLineId);
+
+export const undecidedMessage = (lines) =>
+  `${lines.length} ${lines.length === 1 ? 'line is' : 'lines are'} not decided yet: ${lines.map((l) => l.no).join(', ')}. ` +
+  "Choose a module for each, or mark them 'No checklist needed'.";
+
 /*
   Where a project stands. `state` is done, todo (not done yet, shown red), blocked (cannot be done until something is fixed,
   shown red with the reason) or locked (an earlier stage is open, shown grey with the reason).
@@ -56,6 +63,7 @@ export function computeTracker({ project, documents, lines }) {
   const orders = active.filter((d) => ORDER_DOCUMENT_TYPES.includes(d.type));
   const needDetails = orders.filter((d) => d.status === 'needs_manual');
   const unknown = lines.filter((l) => l.kind === 'unknown');
+  const undecided = undecidedLines(lines);
   const states = {};
 
   const triggerDone = orders.length > 0 && Boolean(project.entryPath);
@@ -83,7 +91,9 @@ export function computeTracker({ project, documents, lines }) {
       ? { state: 'locked', reason: 'Confirm the intake lines first.' }
       : unknown.length
         ? { state: 'blocked', reason: `${unknown.length} ${unknown.length === 1 ? 'line is' : 'lines are'} still unknown.` }
-        : { state: 'todo', reason: 'Confirm the classification to create the modules.' };
+        : undecided.length
+          ? { state: 'blocked', reason: undecidedMessage(undecided) }
+          : { state: 'todo', reason: 'Confirm the classification to create the modules.' };
 
   let previousDone = classifyDone;
   const result = STAGES.map((stage) => {

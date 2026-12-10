@@ -6,7 +6,8 @@ import { ENTRY_PATHS, lockedByStatus, siteKey, statusChangeProblem, statusOf } f
 import { financialYear, customerNumber, newId, projectNumber } from '@/domain/ids';
 import { actorLabel, can } from '@/domain/permissions';
 import { splitScope } from '@/domain/scope';
-import { computeTracker, ORDER_DOCUMENT_TYPES } from '@/domain/stages';
+import { computeTracker, ORDER_DOCUMENT_TYPES, undecidedLines, undecidedMessage } from '@/domain/stages';
+import { NO_CHECKLIST } from '@/domain/modules';
 import { isValidGstin, normaliseGstin } from '@/domain/gstin';
 import { isAudited, isValidEmail, matchCustomers } from '@/domain/customers';
 import { sha256Hex } from '@/lib/sha256';
@@ -143,12 +144,14 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
   /*
     One module for each product or subscription that is not paired to another line. A paired product or subscription
     (a Windows Server licence paired to its server) joins the module of the line it is paired to, as `pairedLineIds`,
-    and never makes a module of its own; services join theirs as `serviceLineIds`, as before.
+    and never makes a module of its own; services join theirs as `serviceLineIds`, as before. A line marked
+    "No checklist needed" makes no module and joins none.
   */
   async function buildModules(projectId) {
-    const lines = await liveLines(projectId);
-    const byId = new Map(lines.map((l) => [l.id, l]));
+    const all = await liveLines(projectId);
+    const byId = new Map(all.map((l) => [l.id, l]));
     const root = (l) => (l.pairedToLineId ? pairedRoot(l, byId) : null);
+    const lines = all.filter((l) => l.moduleType !== NO_CHECKLIST);
     const products = lines.filter((l) => (l.kind === 'product' || l.kind === 'subscription') && !root(l));
     const joined = lines.filter((l) => (l.kind === 'product' || l.kind === 'subscription') && root(l));
     const services = lines.filter((l) => l.kind === 'service');
@@ -728,6 +731,10 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
               fail(`Line ${product.no} is paired back to line ${line.no}. Remove one of the two pairings first.`);
             if (!('moduleType' in patch)) next.moduleType = product.moduleType;
           }
+          if (patch.moduleType === NO_CHECKLIST && !patch.pairedToLineId && line.pairedToLineId) {
+            // a line that needs no checklist belongs to no other line's module either
+            Object.assign(next, { pairedToLineId: null, pairingSource: 'manual', pairRule: null, pairCheck: false });
+          }
           if ('pairedToLineId' in patch) {
             // a person decided the pairing, or that there is none: the rules never change it again, and it needs no check
             Object.assign(next, { pairingSource: 'manual', pairRule: null, pairCheck: false });
@@ -857,8 +864,8 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
         if (!project.intake) fail('Confirm the intake lines first.');
         const lines = await liveLines(projectId);
         if (lines.some((l) => l.kind === 'unknown')) fail('Classify every unknown line first.');
-        const noModule = lines.find((l) => (l.kind === 'product' || l.kind === 'subscription') && !l.moduleType);
-        if (noModule) fail(`Choose a module type for line ${noModule.no}.`);
+        const undecided = undecidedLines(lines);
+        if (undecided.length) fail(undecidedMessage(undecided));
         await clearModules(projectId);
         await buildModules(projectId);
         const next = { ...project, classify: stamp(actor) };

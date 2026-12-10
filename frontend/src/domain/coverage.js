@@ -1,4 +1,5 @@
 import { classifyTitle, DEFAULT_RULES } from './classification';
+import { NO_CHECKLIST } from './modules';
 
 /*
   Compares what a PrismSuite report recommends with what the order contains. Information only: it never changes
@@ -6,7 +7,7 @@ import { classifyTitle, DEFAULT_RULES } from './classification';
   "Remove Kaspersky and McAfee", are listed apart as other actions.
 */
 export function coverageCheck(recommendations, orderedModuleTypes, rules = DEFAULT_RULES) {
-  const ordered = new Set(orderedModuleTypes.filter(Boolean));
+  const ordered = new Set(orderedModuleTypes.filter((type) => type && type !== NO_CHECKLIST));
   const covered = [];
   const recommendedNotOrdered = [];
   const other = [];
@@ -14,7 +15,7 @@ export function coverageCheck(recommendations, orderedModuleTypes, rules = DEFAU
 
   recommendations.forEach((text) => {
     const { moduleType } = classifyTitle(text, { ...rules, kind: [] });
-    if (!moduleType) return other.push(text);
+    if (!moduleType || moduleType === NO_CHECKLIST) return other.push(text);
     recommendedTypes.add(moduleType);
     (ordered.has(moduleType) ? covered : recommendedNotOrdered).push({ text, moduleType });
   });

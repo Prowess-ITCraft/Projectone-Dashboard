@@ -68,7 +68,7 @@ describe('Windows setup lines that do not say "Windows Server"', () => {
   });
 
   it('pairs nothing without a server line', () => {
-    expect(classifyLines(lines(WINDOWS_SETUP))[0]).toMatchObject({ moduleType: null, pairedToLineId: null });
+    expect(classifyLines(lines(WINDOWS_SETUP))[0]).toMatchObject({ moduleType: 'none', pairedToLineId: null });
   });
 
   it.each([

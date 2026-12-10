@@ -274,7 +274,7 @@ describe('review, classification and modules', () => {
     const entry = (await api.listAudit(p.id)).find((a) => a.action === 'line_classified');
     expect(entry).toMatchObject({
       reason: 'Same visit as the router install',
-      before: { moduleType: null },
+      before: { moduleType: 'none' },
       after: { moduleType: 'network_router' },
     });
   });

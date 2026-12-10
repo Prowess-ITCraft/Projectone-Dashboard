@@ -227,6 +227,28 @@ describe('documents and review', () => {
     expect((await api.getProject(project.id)).modules).toHaveLength(5);
   });
 
+  it('names the lines not decided yet above the buttons, and offers "No checklist needed"', async () => {
+    const api = apiRecognising('pi');
+    const project = await openDocuments(api, pdf(), { path: 'lines' });
+    const { lines } = await api.getProject(project.id);
+    const first = lines.find((l) => l.no === 1);
+    const because = { actor: ADMIN, reason: 'Testing' };
+    await api.updateLine(first.id, { moduleType: null }, because);
+    await api.confirmIntake(project.id, { actor: ADMIN });
+
+    const message = await screen.findByText("1 line is not decided yet: 1. Choose a module for each, or mark them 'No checklist needed'.");
+    const confirm = screen.getByRole('button', { name: 'Confirm classification and create modules' });
+    expect(confirm).toBeDisabled();
+    expect(message.compareDocumentPosition(confirm) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const dropdown = screen.getByLabelText('Module of line 1');
+    expect([...dropdown.options].map((o) => o.textContent)).toEqual(expect.arrayContaining(['Not set', 'No checklist needed']));
+
+    await api.updateLine(first.id, { moduleType: 'none' }, because);
+    expect(await screen.findByText('No checklist, on purpose')).toBeInTheDocument();
+    await waitFor(() => expect(confirm).toBeEnabled());
+    expect(screen.queryByText(/not decided yet/)).not.toBeInTheDocument();
+  });
+
   it('puts the Next step buttons in one row, the main action first, and keeps the row in place', async () => {
     const api = apiRecognising('pi');
     await openDocuments(api, pdf(), { path: 'lines' });

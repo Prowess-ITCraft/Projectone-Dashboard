@@ -82,7 +82,7 @@ describe('classification rules against the sample extractions', () => {
     expect(result[2].pairedToLineId).toBe('L2');
     const last = result[4];
     expect(last.kind).toBe('service');
-    expect(last.moduleType).toBeNull();
+    expect(last.moduleType).toBe('none'); // no module and no pairing: no checklist needed, until a person says otherwise
     expect(last.pairedToLineId).toBeNull();
     expect(last.suggestion).toEqual({ moduleType: 'network_router', pairedToLineId: 'L4' });
   });
