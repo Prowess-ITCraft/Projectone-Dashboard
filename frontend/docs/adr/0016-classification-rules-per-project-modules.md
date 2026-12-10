@@ -15,6 +15,8 @@ Order lines for some server brands came out as Unknown, a Windows setup line tha
 - Per project: Endpoint protection, Backup software, Cloud backup, Hosted disaster recovery, Privileged access. Further product or subscription lines of these are paired to the first (`same-module-pairing`).
 - Per machine: Server, Domain controller, Firewall, NAS, Router, Managed switch, Access switch. Each line keeps its own module.
 
+Exception: an Endpoint protection, Backup software or Cloud backup product or subscription that says "for server(s)", "server edition", "server licence" or "server protection" belongs to the server. When the document has a server line it is paired to it (`for-server-pairing`, with the same choice of server and "Please check" as Windows setup lines) and does not join the project's module of its type. A line that also says "for Client", "for Endpoint", "for Workstation" or "for Desktop" is left alone, and so is every such line when there is no server line.
+
 ## Consequences
 
 - Pairing works within one document, as before.
