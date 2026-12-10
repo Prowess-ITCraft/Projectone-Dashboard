@@ -1,5 +1,6 @@
 import { applyAddRow, applyDeleteRow, applyPatchRow, applyTask, emptyChecklistState } from '@/domain/checklist';
 import { classifyLines, DEFAULT_RULES, upgradeStoredRules } from '@/domain/classification';
+import { PI_READER, UNREADABLE_MESSAGE } from '@/domain/piReader';
 import { DOCUMENT_TYPES, extractionToDocument } from '@/domain/documents';
 import { ACCEPTED_TEXT, FILE_KINDS, LOOKUP_ACCEPTED_TEXT, LOOKUP_KINDS, MAX_FILE_BYTES, fileKind, lookupKind } from '@/domain/files';
 import { ENTRY_PATHS, lockedByStatus, siteKey, statusChangeProblem, statusOf } from '@/domain/projects';
@@ -11,6 +12,7 @@ import { NO_CHECKLIST } from '@/domain/modules';
 import { isValidGstin, normaliseGstin } from '@/domain/gstin';
 import { isAudited, isValidEmail, matchCustomers } from '@/domain/customers';
 import { sha256Hex } from '@/lib/sha256';
+import { readPiFile } from './readPiFile';
 
 const fail = (message) => {
   throw new Error(message);
@@ -527,9 +529,14 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
         const bytes = await file.arrayBuffer();
         const fileHash = await sha256Hex(bytes);
         const sample = kind === 'pdf' ? fixtures.lookupByHash(fileHash) : null;
-        const json = sample ? await fixtures.load(sample) : null;
+        // a proforma invoice PDF that is not a known sample is read here; the Admin reviews what was read
+        const read = !sample && kind === 'pdf' && type === 'pi' ? await readPiFile(bytes) : null;
+        const json = sample ? await fixtures.load(sample) : (read?.extraction ?? null);
         const parsed = json ? extractionToDocument(json) : null;
         const docType = parsed ? parsed.document.type : type;
+        // anything missing is filled in by hand, in a form that already holds what was read
+        const missing = read?.problems ?? [];
+        const status = docType === 'prismsuite' ? 'attached' : parsed && !missing.length ? 'parsed' : 'needs_manual';
 
         const fileId = newId();
         await storage.put('files', fileId, {
@@ -549,8 +556,9 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
           fileName: file.name,
           fileHash,
           fileKind: kind,
-          status: parsed ? (docType === 'prismsuite' ? 'attached' : 'parsed') : docType === 'prismsuite' ? 'attached' : 'needs_manual',
-          parser: parsed ? { name: 'sample extraction', version: '1' } : null,
+          status,
+          parser: parsed ? (read ? PI_READER : { name: 'sample extraction', version: '1' }) : null,
+          readProblems: read ? (parsed ? missing : [UNREADABLE_MESSAGE]) : [],
           number: '',
           date: '',
           billTo: { name: '', address: '', gstin: '', contact: '', email: '' },
@@ -590,7 +598,13 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
             if (!(Number(l.qty) > 0)) fail(`Line ${i + 1} needs a quantity above zero.`);
           });
         }
-        const next = { ...doc, ...header, number: header.number?.trim() ?? '', status: isOrder ? 'entered' : 'attached' };
+        const next = {
+          ...doc,
+          ...header,
+          number: header.number?.trim() ?? '',
+          status: isOrder ? 'entered' : 'attached',
+          readProblems: [],
+        };
         const duplicate = doc.active || doc.pendingDuplicate ? await findDuplicate(next, next.number) : null;
         if (duplicate && !doc.pendingDuplicate) fail(`${DOCUMENT_TYPES[doc.type]} ${next.number} is already stored in another document.`);
         if (duplicate) Object.assign(next, { active: false, pendingDuplicate: true, duplicateOfId: duplicate.id });

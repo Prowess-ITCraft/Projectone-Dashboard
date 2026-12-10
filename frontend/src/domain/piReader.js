@@ -7,6 +7,8 @@
   at, and the table ends at the first "Total" label, so totals, taxes, terms and bank details are never reached.
 */
 export const UNREADABLE_MESSAGE = 'Could not read this PDF, please enter the lines by hand';
+/* Recorded on a document this reader filled in */
+export const PI_READER = { name: 'pi reader', version: '1' };
 
 /* A PDF with less text than this is a picture of a page (a scan) */
 const MIN_TEXT = 40;
