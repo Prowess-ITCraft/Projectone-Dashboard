@@ -4,6 +4,7 @@ import { Card, FormField, Icon, Notice, PageHead, SegmentedControl } from '@/com
 import { useActor } from '@/app/actor';
 import { useApi, useApiQuery } from '@/data/api';
 import { isValidEmail } from '@/domain/customers';
+import { fileKind } from '@/domain/files';
 import { isValidGstin } from '@/domain/gstin';
 import { ENTRY_PATHS } from '@/domain/projects';
 import { can } from '@/domain/permissions';
@@ -56,6 +57,8 @@ export default function NewProjectPage() {
   };
   const invalid = Object.values(errors).some(Boolean);
 
+  const [reading, setReading] = useState(false);
+
   const submit = async (e) => {
     e.preventDefault();
     setTouched(true);
@@ -75,10 +78,13 @@ export default function NewProjectPage() {
         [docs.report, 'prismsuite'],
       ]) {
         if (!file) continue;
+        setReading(type === 'pi' && fileKind(file) === 'pdf');
         try {
           await api.addDocument({ projectId: project.id, type, file, actor });
         } catch (e) {
           notices.push(`${file.name} could not be added: ${e instanceof Error ? e.message : 'Something went wrong.'}`);
+        } finally {
+          setReading(false);
         }
       }
       return { project, notice: notices.join(' ') };
@@ -182,6 +188,11 @@ export default function NewProjectPage() {
         </Card>
 
         {error && <Notice tone="error">{error}</Notice>}
+        {reading && (
+          <p role="status" className="muted">
+            Reading the PDF...
+          </p>
+        )}
         <div className="action-row">
           <button type="submit" className="btn" disabled={busy}>
             Create project

@@ -764,6 +764,7 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
           need(actor, 'edit_lines', 'Your role cannot edit lines.');
           if (project.intake) fail('The intake review is confirmed. Reopen it to edit lines.');
           if ('qty' in patch && !(Number(patch.qty) > 0)) fail('Quantity must be above zero.');
+          delete next.readCheck; // a person has looked at the line
           await record(actor, 'line_edited', line.projectId, { subject: `Line ${line.no}: ${line.title}`, reason: null });
         }
         await storage.put('lines', lineId, next);

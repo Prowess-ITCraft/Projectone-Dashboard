@@ -1,10 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
 import { createFixtures } from '@/data/fixtures';
 import { createLocalApi } from '@/data/local/localApi';
 import { createMemoryStorage } from '@/data/local/storage';
-import { makePi } from '@/test/makePi';
+import { CLIENT_ROW, FULL_LINE, makePi } from '@/test/makePi';
 import { makePdf } from '@/test/makePdf';
 import { ADMIN, renderApp } from '@/test/providers.jsx';
 import ProjectPage from './ProjectPage.jsx';
@@ -35,10 +35,40 @@ describe('what the Admin sees after uploading a PI', () => {
     expect(screen.getByText('TEST/PI/0001')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('link', { name: /Order lines/ }));
-    expect(await screen.findByText(/These lines were read from the PDF/)).toBeInTheDocument();
+    expect(await screen.findByText('Read from the PDF. Check against the original before confirming.')).toBeInTheDocument();
+    expect(screen.queryByText('Please check')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Description of line 1')).toHaveValue('XXXXXX Tower Server');
     expect(screen.getByLabelText('Quantity of line 3')).toHaveValue('9');
     expect(screen.getByRole('button', { name: 'Confirm intake lines' })).toBeEnabled();
+  });
+
+  it('marks a doubtful line "Please check" with the reason, until a person edits it', async () => {
+    const row = { qty: 1, text: [FULL_LINE, 'XXXXXX Replication Enterprise'], extra: 'XXXXXX Replication Enterprise' };
+    const { api, project } = await openWith(makePi({ pages: [[row, CLIENT_ROW]] }), 'lines');
+    expect(await screen.findByText('Please check')).toBeInTheDocument();
+    expect(screen.getByText(/An extra item with its own price is listed in this row/)).toBeInTheDocument();
+
+    const first = (await api.getProject(project.id)).lines.find((l) => l.no === 1);
+    await api.updateLine(first.id, { qty: 2 }, { actor: ADMIN });
+    await waitFor(() => expect(screen.queryByText('Please check')).not.toBeInTheDocument());
+  });
+
+  it('leaves a missing quantity blank in the form, and names a missing row', async () => {
+    await openWith(
+      makePi({
+        pages: [
+          [
+            { ...CLIENT_ROW, qty: null },
+            { ...CLIENT_ROW, no: 3 },
+          ],
+        ],
+      }),
+      'documents',
+    );
+    expect(await screen.findByText(/Row 2 missing\. No quantity was read for line 1\./)).toBeInTheDocument();
+    expect(screen.getByText('Needs details')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Enter details' }));
+    expect(within(await screen.findByRole('dialog')).getAllByLabelText('Quantity')[0]).toHaveValue('');
   });
 
   it('says what is missing, and opens the form with what was read', async () => {

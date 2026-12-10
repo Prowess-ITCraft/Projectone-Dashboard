@@ -76,10 +76,28 @@ describe('uploading a proforma invoice PDF', () => {
     expect(lines).toEqual([]);
   });
 
-  it('notices the same PI number again', async () => {
+  it('notices the same PI number again, straight at upload, even in a different file', async () => {
     const first = await upload(makePi());
     const again = await upload(makePi({ pages: [[CLIENT_ROW]] }));
+    expect(again.document.fileHash).not.toBe(first.document.fileHash);
     expect(again.duplicateOf?.id).toBe(first.document.id);
+    expect(again.document).toMatchObject({ pendingDuplicate: true, active: false, duplicateOfId: first.document.id });
+  });
+
+  it('notices a repeated number also when something else is missing', async () => {
+    const first = await upload(makePi());
+    const again = await upload(makePi({ date: '' }));
+    expect(again.document).toMatchObject({ status: 'needs_manual', pendingDuplicate: true, duplicateOfId: first.document.id });
+  });
+
+  it.each([
+    ['the date', { date: '' }, 'The PI date was not found.'],
+    ['a row number', { pages: [[CLIENT_ROW, { ...CLIENT_ROW, no: 3 }]] }, 'Row 2 missing.'],
+    ['a quantity', { pages: [[{ ...CLIENT_ROW, qty: null }]] }, 'No quantity was read for line 1.'],
+  ])('needs details when %s is missing', async (_, options, problem) => {
+    const { document, lines } = await upload(makePi(options));
+    expect(document).toMatchObject({ status: 'needs_manual', readProblems: [problem] });
+    expect(lines.length).toBeGreaterThan(0);
   });
 
   it('does not read a purchase order', async () => {

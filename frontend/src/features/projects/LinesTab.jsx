@@ -41,7 +41,7 @@ function OrderSection({ doc, lines, snapshot, onField, onClassify, onAccept, onD
       )}
       {doc.referencePi && <Notice tone="info">This order refers to proforma invoice {doc.referencePi}.</Notice>}
       {doc.status === 'parsed' && doc.parser?.name === PI_READER.name && !project.intake && (
-        <Notice tone="info">These lines were read from the PDF. Check them against the original before you confirm.</Notice>
+        <Notice tone="info">Read from the PDF. Check against the original before confirming.</Notice>
       )}
       {issues.map((i) => (
         <Notice key={i.id} tone="warning">

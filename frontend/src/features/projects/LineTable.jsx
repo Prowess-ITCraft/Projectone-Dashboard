@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { DataTable, Icon, StatusBadge } from '@/components';
 import { MODULE_TYPES, moduleLabel, NO_CHECKLIST, NO_CHECKLIST_LABEL } from '@/domain/modules';
 import { KIND_LABELS, KIND_OPTIONS } from './labels';
+import { PleaseCheck } from './PleaseCheck';
 
 const truncate = (text, n = 48) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
 
@@ -48,11 +49,7 @@ function PairingSource({ line }) {
   return (
     <span className="pair-source">
       <small className="source">{source === 'manual' ? 'Set by a person' : 'By rule'}</small>
-      {check && (
-        <StatusBadge tone="warning" title="The rules were not sure which server this line belongs to.">
-          Please check
-        </StatusBadge>
-      )}
+      {check && <PleaseCheck title="The rules were not sure which server this line belongs to." />}
     </span>
   );
 }
@@ -108,6 +105,8 @@ export function LineTable({
                   return true;
                 }}
               />
+              {/* until the lines are confirmed, say where reading the PDF was not certain */}
+              {line.readCheck && !textLocked && <PleaseCheck reason={line.readCheck} />}
               {line.scopeItems?.length > 0 && (
                 <details className="scope">
                   <summary>
