@@ -63,6 +63,7 @@ from app.schemas.common import (
     ChecklistSummaryOut,
     CommentOut,
     DraftOptionOut,
+    DraftOptionSourceOut,
     DraftOptionsOut,
     EvidenceLimitsOut,
     EvidenceOut,
@@ -1081,33 +1082,48 @@ async def _module_of(
     return module_type or recorded
 
 
-async def _pi_texts(session: AsyncSession, project: Project) -> list[str]:
-    """The text (description and scope bullets) of the order lines of the project's active proforma invoices, in order.
-    Purchase orders, replaced or waiting documents and archived lines are left out."""
+async def _module_lines(
+    session: AsyncSession, project: Project, module_ref: str | None, module_type: str | None
+) -> list[tuple[int | None, list[str]]]:
+    """The number and text (description and scope bullets) of the proforma invoice lines that belong to one module, in
+    order: its own line and the lines joined to it. Without a `module_ref` they are the lines of that module type.
+    Lines of other modules, lines that need no checklist, archived lines, purchase orders and replaced or waiting
+    documents are left out."""
     records = (
         await session.execute(
             select(ProjectRecord).where(
-                ProjectRecord.project_id == project.id, ProjectRecord.store.in_(("documents", "lines"))
+                ProjectRecord.project_id == project.id, ProjectRecord.store.in_(("documents", "lines", "modules"))
             )
         )
     ).scalars()
     documents: set[str] = set()
-    lines: list[dict[str, Any]] = []
+    lines: list[tuple[str, dict[str, Any]]] = []
+    module: dict[str, Any] = {}
     for record in records:
         data = record.data
         if record.store == "lines":
-            lines.append(data)
+            lines.append((record.id, data))
+        elif record.store == "modules":
+            if record.id == module_ref:
+                module = data
         elif data.get("type") == "pi" and data.get("active") and not data.get("pendingDuplicate"):
             documents.add(record.id)
-    lines.sort(key=lambda ln: (str(ln.get("documentOrder") or ""), str(ln.get("no") or "").zfill(6)))
-    texts: list[str] = []
-    for line in lines:
-        if line.get("archived") or str(line.get("documentId")) not in documents:
+    joined = {module.get("productLineId")}
+    for key in ("serviceLineIds", "pairedLineIds"):
+        ids = module.get(key)
+        joined.update(ids if isinstance(ids, list) else [])
+    lines.sort(key=lambda ln: (str(ln[1].get("documentOrder") or ""), str(ln[1].get("no") or "").zfill(6)))
+    out: list[tuple[int | None, list[str]]] = []
+    for line_id, line in lines:
+        if line.get("archived") or str(line.get("documentId")) not in documents or line.get("moduleType") == "none":
+            continue
+        if not (line_id in joined if module_ref else module_type and line.get("moduleType") == module_type):
             continue
         scope = line.get("scopeItems")
         parts = [line.get("title"), *(scope if isinstance(scope, list) else [])]
-        texts.extend(p for p in parts if isinstance(p, str))
-    return texts
+        number = line.get("no")
+        out.append((number if isinstance(number, int) else None, [p for p in parts if isinstance(p, str)]))
+    return out
 
 
 async def draft_choices(
@@ -1119,7 +1135,7 @@ async def draft_choices(
     work_type: str,
 ) -> DraftOptionsOut:
     """What the Admin is asked before generating: the options the SOP that would be copied depends on, each with the
-    suggestion read from the PI. Saves nothing; the Admin's own choice is what generating uses."""
+    suggestion read from the module's PI lines. Saves nothing; the Admin's own choice is what generating uses."""
     await require(session, user, "manage_checklist", "Only an Admin can change the checklist.")
     module_ref = module_ref.strip() if module_ref else None
     module_type = await _module_of(session, project, module_ref or None, module_type)
@@ -1127,8 +1143,21 @@ async def draft_choices(
     keys = {draft_options.option_of(step.params) for step in sop.steps} if sop else set()
     out: list[DraftOptionOut] = []
     if draft_options.HYPER_V in keys:
-        word = draft_options.hyper_v_word(await _pi_texts(session, project))
-        out.append(DraftOptionOut(key=draft_options.HYPER_V, suggested=word is not None, matched=word))
+        lines = await _module_lines(session, project, module_ref or None, module_type)
+        matches = draft_options.hyper_v_matches(lines)
+        first = matches[0] if matches else None
+        source = None
+        if first and first.line is not None:
+            source = DraftOptionSourceOut(line=first.line, word=first.word, snippet=first.snippet)
+        out.append(
+            DraftOptionOut(
+                key=draft_options.HYPER_V,
+                suggested=first is not None,
+                matched=first.word if first else None,
+                source=source,
+                more=max(len(matches) - 1, 0),
+            )
+        )
     return DraftOptionsOut(options=out)
 
 

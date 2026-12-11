@@ -14,6 +14,7 @@ from tests.test_lookups import VIEWS_BY_TITLE, Office, seed, server_definition
 from tests.test_lookups import office as office
 
 ROLES = [f"Server Manager: install the {r} role" for r in ("AD DS", "DNS", "DHCP")]
+NOT_SUGGESTED = {"key": "hyper_v", "suggested": False, "matched": None, "source": None, "more": 0}
 HV_ROLE = "Server Manager: install the Hyper-V role (Add roles and features)"
 HV_STEPS = [
     "Hyper-V: open Hyper-V Manager",
@@ -47,24 +48,39 @@ async def seed_all_versions(database: Database) -> None:
         assert await seed(database, server_definition(version)) is True
 
 
-async def put_document(office: Office, kind: str, titles: list[str], **extra: Any) -> None:
-    """A document and its lines, written where the frontend's data layer writes them (the record store)."""
+async def put_document(office: Office, kind: str, titles: list[str], **extra: Any) -> list[str]:
+    """A document and its lines, written where the frontend's data layer writes them (the record store). Returns the
+    ids of the lines."""
     project, document = uuid.UUID(office.project), str(uuid.uuid4())
     scope = extra.pop("scope", [])
     archived = extra.pop("archived", False)
+    module_type = extra.pop("module_type", "server")
+    ids = [str(uuid.uuid4()) for _ in titles]
     async with office.database.sessions() as session, session.begin():
         data = {"id": document, "type": kind, "active": True, "pendingDuplicate": False} | extra
         session.add(ProjectRecord(store="documents", id=document, project_id=project, data=data))
-        for number, title in enumerate(titles, start=1):
-            line = str(uuid.uuid4())
+        for number, (line, title) in enumerate(zip(ids, titles, strict=True), start=1):
             data = {"id": line, "documentId": document, "no": number, "title": title, "scopeItems": scope}
-            session.add(ProjectRecord(store="lines", id=line, project_id=project, data=data | {"archived": archived}))
+            data |= {"moduleType": module_type, "archived": archived}
+            session.add(ProjectRecord(store="lines", id=line, project_id=project, data=data))
+    return ids
 
 
-async def choices(office: Office, module_type: str = "server") -> list[dict[str, Any]]:
-    response = await office.admin.get(
-        base(office, "/draft-options"), params={"module_type": module_type, "work_type": "new"}
-    )
+async def put_module(office: Office, product: str, services: list[str], paired: list[str]) -> str:
+    """A server module of customer XXXXXX's project, as confirming the classification saves it."""
+    module = str(uuid.uuid4())
+    data: dict[str, Any] = {"id": module, "moduleType": "server", "productLineId": product}
+    data |= {"serviceLineIds": services, "pairedLineIds": paired}
+    async with office.database.sessions() as session, session.begin():
+        session.add(ProjectRecord(store="modules", id=module, project_id=uuid.UUID(office.project), data=data))
+    return module
+
+
+async def choices(office: Office, module_type: str = "server", module_ref: str | None = None) -> list[dict[str, Any]]:
+    params = {"module_type": module_type, "work_type": "new"}
+    if module_ref:
+        params["module_ref"] = module_ref
+    response = await office.admin.get(base(office, "/draft-options"), params=params)
     assert response.status_code == 200, response.text
     found: list[dict[str, Any]] = response.json()["options"]
     return found
@@ -210,13 +226,29 @@ async def test_a_version_4_checklist_resolves_the_same_by_title(office: Office) 
     ],
 )
 def test_the_words_that_suggest_hyper_v(text: str, word: str | None) -> None:
-    assert draft_options.hyper_v_word([text]) == word
+    assert [m.word for m in draft_options.hyper_v_matches([(1, [text])])] == ([word] if word else [])
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "VM " + "x " * 100,
+        "x " * 100 + "VM",
+        "x " * 50 + "includes 2 VM for XXXXXX " + "y " * 50,
+    ],
+)
+def test_a_long_text_is_cut_to_a_short_snippet_around_the_word(text: str) -> None:
+    snippet = draft_options.hyper_v_matches([(1, [text])])[0].snippet
+    assert len(snippet) <= 60 and "VM" in snippet and "..." in snippet
 
 
 async def test_a_pi_line_suggests_yes_and_the_admin_may_still_say_no(office: Office) -> None:
     await seed_all_versions(office.database)
     await put_document(office, "pi", ["Rack server", "Windows Server with 2 VMs"])
-    assert await choices(office) == [{"key": "hyper_v", "suggested": True, "matched": "VMs"}]
+    source = {"line": 2, "word": "VMs", "snippet": "Windows Server with 2 VMs"}
+    assert await choices(office) == [
+        {"key": "hyper_v", "suggested": True, "matched": "VMs", "source": source, "more": 0}
+    ]
     assert (await generate(office, {"hyper_v": False})).json()["steps"] == 35
 
 
@@ -239,4 +271,63 @@ async def test_a_scope_bullet_of_a_pi_line_counts(office: Office) -> None:
 async def test_nothing_else_suggests_it(office: Office, kind: str, title: str, extra: dict[str, Any]) -> None:
     await seed_all_versions(office.database)
     await put_document(office, kind, [title], **extra)
-    assert await choices(office) == [{"key": "hyper_v", "suggested": False, "matched": None}]
+    assert await choices(office) == [NOT_SUGGESTED]
+
+
+async def test_a_hosted_service_of_another_module_does_not_suggest_it_for_the_server(office: Office) -> None:
+    await seed_all_versions(office.database)
+    [server] = await put_document(office, "pi", ["Rack server for XXXXXX"])
+    await put_document(office, "pi", ["Disaster recovery through hosted VM Server"], module_type="hosted_dr")
+    module = await put_module(office, server, [], [])
+    assert await choices(office, module_ref=module) == [NOT_SUGGESTED]
+    assert await choices(office) == [NOT_SUGGESTED]
+
+
+@pytest.mark.parametrize("joined_as", ["paired", "service"])
+@pytest.mark.parametrize(
+    ("title", "word"), [("Licence for 2 VMs", "VMs"), ("Setup of Hyper-V virtual machines", "Hyper-V")]
+)
+async def test_a_line_joined_to_the_server_suggests_it_and_is_named(
+    office: Office, joined_as: str, title: str, word: str
+) -> None:
+    await seed_all_versions(office.database)
+    server, joined = await put_document(office, "pi", ["Rack server for XXXXXX", title])
+    paired, services = ([joined], []) if joined_as == "paired" else ([], [joined])
+    module = await put_module(office, server, services, paired)
+    source = {"line": 2, "word": word, "snippet": title}
+    assert await choices(office, module_ref=module) == [
+        {"key": "hyper_v", "suggested": True, "matched": word, "source": source, "more": 0}
+    ]
+
+
+async def test_a_scope_bullet_of_the_server_line_is_read(office: Office) -> None:
+    await seed_all_versions(office.database)
+    [server] = await put_document(office, "pi", ["Rack server"], scope=["Create 2 VMs for XXXXXX"])
+    found = await choices(office, module_ref=await put_module(office, server, [], []))
+    assert found[0]["source"] == {"line": 1, "word": "VMs", "snippet": "Create 2 VMs for XXXXXX"}
+
+
+async def test_a_server_line_that_belongs_to_another_server_is_not_read(office: Office) -> None:
+    await seed_all_versions(office.database)
+    first, second = await put_document(office, "pi", ["Rack server", "Tower server with 2 VMs"])
+    assert await choices(office, module_ref=await put_module(office, first, [], [])) == [NOT_SUGGESTED]
+    assert (await choices(office, module_ref=await put_module(office, second, [], [])))[0]["suggested"] is True
+
+
+async def test_a_line_that_needs_no_checklist_is_ignored(office: Office) -> None:
+    await seed_all_versions(office.database)
+    [server] = await put_document(office, "pi", ["Rack server"])
+    [other] = await put_document(office, "pi", ["Battery bank for the VM host"], module_type="none")
+    module = await put_module(office, server, [other], [])
+    assert await choices(office, module_ref=module) == [NOT_SUGGESTED]
+
+
+async def test_the_first_of_two_matching_lines_is_named_and_the_other_counted(office: Office) -> None:
+    await seed_all_versions(office.database)
+    server, licence, setup = await put_document(
+        office, "pi", ["Rack server", "Licence for 2 VMs", "Hyper-V setup for XXXXXX"]
+    )
+    module = await put_module(office, server, [setup], [licence])
+    found = (await choices(office, module_ref=module))[0]
+    assert found["source"] == {"line": 2, "word": "VMs", "snippet": "Licence for 2 VMs"}
+    assert found["more"] == 1

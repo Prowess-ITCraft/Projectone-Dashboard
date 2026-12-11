@@ -256,12 +256,23 @@ class DraftOptionsIn(BaseModel):
     hyper_v: StrictBool = False
 
 
+class DraftOptionSourceOut(BaseModel):
+    """The PI line that made a choice suggested: its number, the word found and up to 60 characters around it."""
+
+    line: int
+    word: str
+    snippet: str
+
+
 class DraftOptionOut(BaseModel):
-    """A choice the published SOP asks for. `matched` is the word in a PI line that made it suggested."""
+    """A choice the published SOP asks for. `matched` is the word in a PI line that made it suggested, `source` is
+    the first such line and `more` counts the other lines that match too."""
 
     key: str
     suggested: bool
     matched: str | None
+    source: DraftOptionSourceOut | None = None
+    more: int = 0
 
 
 class DraftOptionsOut(BaseModel):
