@@ -122,6 +122,19 @@ describe("the Admin's checklists", () => {
       expect(await within(await block('Server')).findByText('Hyper-V: included')).toBeInTheDocument();
     });
 
+    it.each([
+      ['VMs', 0, "Suggested because line 12 says '...includes 2 VMs...'."],
+      ['VMs', 1, "Suggested because line 12 says '...includes 2 VMs...' and 1 more."],
+      ['Hyper-V', 0, "Suggested because line 12 says 'Hyper-V'."],
+    ])('names the line that suggested it (%s, %i more)', async (word, more, note) => {
+      const source = { line: 12, word, snippet: '...includes 2 VMs...' };
+      show(await setup({ draftOptions: { server: [{ key: 'hyper_v', suggested: true, matched: word, source, more }] } }));
+      const server = await block('Server');
+      expect(pressed(await choice(server), 'Yes')).toBe('true');
+      expect(within(server).getByText((text) => text.includes(note))).toBeInTheDocument();
+      expect(within(server).queryByText(/the PI has a line with/)).not.toBeInTheDocument();
+    });
+
     it('lets the Admin switch a suggestion off', async () => {
       const ctx = await setup({ draftOptions: asks(true) });
       show(ctx);

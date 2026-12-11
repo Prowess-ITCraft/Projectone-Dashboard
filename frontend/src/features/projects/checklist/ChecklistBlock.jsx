@@ -15,6 +15,13 @@ const STATES = {
   published: { label: 'Published', tone: 'positive' },
 };
 
+/* Why Yes is pre-selected: the first PI line that matched. An answer without a line gets the general reason */
+function whySuggested({ matched, source, more }) {
+  if (!source) return `Suggested because the PI has a line with ${matched}.`;
+  const said = source.word === 'Hyper-V' ? source.word : source.snippet;
+  return `Suggested because line ${source.line} says '${said}'${more ? ` and ${more} more` : ''}.`;
+}
+
 /* Modules do not record the kind of work, so the Admin chooses it when generating */
 function Generate({ projectId, name, module, why, write, state }) {
   const api = useApi();
@@ -91,7 +98,7 @@ function Generate({ projectId, name, module, why, write, state }) {
       {hyperV && !why && (
         <p className="note">
           Yes adds the Hyper-V role and virtual machine steps to the draft.
-          {hyperV.suggested && ` Suggested because the PI has a line with ${hyperV.matched}.`}
+          {hyperV.suggested && ` ${whySuggested(hyperV)}`}
         </p>
       )}
       {!asked && query.error && (
