@@ -3,6 +3,7 @@ import { Dialog, Notice } from '@/components';
 import { useActor } from '@/app/actor';
 import { useApi } from '@/data/api';
 import { can } from '@/domain/permissions';
+import { undecidedLines, undecidedMessage } from '@/domain/stages';
 import { useAction } from '@/lib/useAction';
 import { ReasonDialog } from './ReasonDialog';
 import { LOCK_MESSAGE, useClassificationLock } from './useClassificationLock';
@@ -26,6 +27,8 @@ export function StageActions({ snapshot, extra = null, extraNote = null }) {
   const stage = (id) => tracker.find((s) => s.id === id);
   const intake = stage('intake');
   const classify = stage('classify');
+  const undecided = intake.state === 'done' && classify.state !== 'done' ? undecidedLines(snapshot.lines) : [];
+  const undecidedText = undecided.length ? undecidedMessage(undecided) : null;
 
   const confirmIntake = () => run(() => api.confirmIntake(project.id, { actor }));
   const confirmClassify = () => run(() => api.confirmClassification(project.id, { actor }));
@@ -56,7 +59,8 @@ export function StageActions({ snapshot, extra = null, extraNote = null }) {
           : 'You are confirming that the lines match the order.',
     );
   }
-  if (intake.state === 'done' && classify.state !== 'done') {
+  // the lines not decided yet are named above the buttons, so that reason is not repeated below them
+  if (intake.state === 'done' && classify.state !== 'done' && classify.reason !== undecidedText) {
     notes.push(
       classify.state !== 'todo'
         ? classify.reason
@@ -69,6 +73,7 @@ export function StageActions({ snapshot, extra = null, extraNote = null }) {
 
   return (
     <div className="stage-actions">
+      {undecidedText && <Notice tone="warning">{undecidedText}</Notice>}
       <div className="action-row next-actions">
         {intake.state !== 'done' && (
           <button

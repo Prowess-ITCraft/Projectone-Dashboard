@@ -1,4 +1,11 @@
-import { DEFAULT_BRANDS, DEFAULT_MODULE_RULES, MODULE_TYPES, SERVER_HARDWARE_PATTERNS } from './modules';
+import {
+  DEFAULT_BRANDS,
+  DEFAULT_MODULE_RULES,
+  MODULE_TYPES,
+  NO_CHECKLIST,
+  SERVER_HARDWARE_PATTERNS,
+  SERVER_NAMED_PATTERNS,
+} from './modules';
 
 /*
   Product, service or subscription? Rules run in order and the first hit wins (context pack 06, section 3):
@@ -82,16 +89,56 @@ export function upgradeStoredRules(stored) {
 
 const hits = (patterns, text) => patterns.some((p) => new RegExp(p, 'i').test(text));
 
+/*
+  A server operating system licence or CAL, whether or not it says "licence": it names Windows Server, or Microsoft
+  Windows with a server release year or edition wording, AND carries licence wording. A client Windows (7 to 11,
+  laptop, notebook, desktop; "Remote Desktop" is a server product) and a line that names server hardware never match.
+*/
+const SERVER_OS = /windows\s*server/i;
+const MICROSOFT_WINDOWS = /\bmicrosoft\s+windows\b/i;
+const SERVER_OS_HINT = /\b20(12|16|19|22|25)\b|\b(standard|datacenter|essentials|cals?|rds)\b|\bper[\s-]core\b/i;
+const OS_LICENCE_SIGNAL = /licen[cs]e|\boem\b|\bcals?\b|cores?\b|\bedition\b|\bstandard\b|\bdatacenter\b|\bessentials\b/i;
+const CLIENT_WINDOWS = /\bwindows\s*(7|8(\.1)?|10|11)\b|\blaptops?\b|\bnotebooks?\b/i;
+const DESKTOP = /(?<!remote[\s-])\bdesktops?\b/i;
+export const isServerOsLicence = (title) => {
+  const text = String(title ?? '');
+  if (CLIENT_WINDOWS.test(text) || DESKTOP.test(text) || hits(SERVER_NAMED_PATTERNS, text)) return false;
+  const serverOs = SERVER_OS.test(text) || (MICROSOFT_WINDOWS.test(text) && SERVER_OS_HINT.test(text));
+  return serverOs && OS_LICENCE_SIGNAL.test(text);
+};
+
+/*
+  Power equipment (UPS, batteries) and rack cabinets or accessories need no checklist and belong to no server. A line
+  that names a server outright, or Windows, or that another module claims, is not one of these.
+*/
+const POWER_ITEM = /\bups\b|\bbatter(y|ies)\b/i;
+const RACK_ACCESSORY = /\brack[\s-]*(dressing|mount(ing)?[\s-]*kit)\b|\bpdus?\b/i;
+const RACK = /rack\b/i;
+const CABINET_WORDS = /\b(12|22|42)\s*u\b|\bcabinet\b|\benclosure\b/i;
+const ITEM_SERVICE = /\bdressing\b|\bcharges\b/i;
+const isPowerOrRackItem = (text, moduleType) =>
+  [null, 'server'].includes(moduleType) &&
+  !/\bwindows\b/i.test(text) &&
+  !hits(SERVER_NAMED_PATTERNS, text) &&
+  (POWER_ITEM.test(text) || RACK_ACCESSORY.test(text) || (RACK.test(text) && CABINET_WORDS.test(text)));
+
 /* Kind and module type for one line title. `rule` names the rule that decided, for the audit trail. */
 export function classifyTitle(title, rules = DEFAULT_RULES) {
   const text = String(title ?? '');
   const moduleRule = rules.module.find((r) => hits(r.patterns, text));
   const kindRule = rules.kind.find((r) => (!r.moduleType || r.moduleType === moduleRule?.moduleType) && hits(r.patterns, text));
-  return {
-    kind: kindRule ? kindRule.kind : 'unknown',
-    moduleType: moduleRule ? moduleRule.moduleType : null,
-    rule: kindRule ? kindRule.id : null,
-  };
+  const moduleType = moduleRule ? moduleRule.moduleType : null;
+  if (isPowerOrRackItem(text, moduleType)) {
+    const service = kindRule?.kind === 'service' || ITEM_SERVICE.test(text);
+    return { kind: service ? 'service' : 'product', moduleType: NO_CHECKLIST, rule: 'power-and-rack-items' };
+  }
+  if (kindRule?.kind !== 'service' && [null, 'server', 'domain_controller'].includes(moduleType) && isServerOsLicence(text))
+    return { kind: 'subscription', moduleType: 'server', rule: 'server-os-licence' };
+  // protection and backup bought for the whole project are subscriptions unless the line says otherwise
+  if (!kindRule && MODULE_TYPES[moduleType]?.perProject) {
+    return { kind: /\bcharges\b/i.test(text) ? 'service' : 'subscription', moduleType, rule: 'per-project-default' };
+  }
+  return { kind: kindRule ? kindRule.kind : 'unknown', moduleType, rule: kindRule ? kindRule.id : null };
 }
 
 const norm = (text) =>
@@ -110,27 +157,26 @@ const isProduct = (line) => line.kind === 'product' || line.kind === 'subscripti
   Windows Server licences and Windows Server setup belong to the physical server they run on, not to a server of their
   own. A line is such a line when it says "Windows Server" together with licence wording or setup wording, or says
   "Windows" with at least two different setup words. Lines about a client Windows (7 to 11, laptops) are never taken
-  by the second form.
+  by the second form. A server operating system licence or CAL (isServerOsLicence) is one too.
 */
-const WINDOWS_SERVER = /windows\s*server/i;
 const LICENCE_WORDS = /licen[cs]e|\boem\b|\bcals?\b|\bcores?\b/i;
 const SETUP_WORDS = /setup|installation|configuration|active directory|domain setup|user creation|group policy/i;
 const WINDOWS = /\bwindows\b/i;
 // "domain setup" comes before "setup", so the phrase counts as one word
 const EACH_SETUP_WORD = /domain setup|setup|installation|configuration|active directory|user creation|user profile|group policy/gi;
-const CLIENT_WINDOWS = /\bwindows\s*(7|8(\.1)?|10|11)\b|\blaptops?\b|\bnotebooks?\b/i;
 const setupWordCount = (text) => new Set((text.match(EACH_SETUP_WORD) ?? []).map((w) => w.toLowerCase())).size;
 export const WINDOWS_SERVER_RULE = 'windows-server-pairing';
 export const isWindowsServerLine = (title) => {
   const text = String(title ?? '');
-  if (WINDOWS_SERVER.test(text)) return LICENCE_WORDS.test(text) || SETUP_WORDS.test(text);
+  if (isServerOsLicence(text)) return true;
+  if (SERVER_OS.test(text)) return LICENCE_WORDS.test(text) || SETUP_WORDS.test(text);
   return WINDOWS.test(text) && !CLIENT_WINDOWS.test(text) && setupWordCount(text) >= 2;
 };
 
 /* A product, or a line another module claims (endpoint protection set up on Windows), is not moved to a server */
 const belongsToServer = (line) =>
   isWindowsServerLine(line.title) &&
-  (WINDOWS_SERVER.test(line.title) || (line.kind !== 'product' && [null, 'server', 'domain_controller'].includes(line.moduleType)));
+  (SERVER_OS.test(line.title) || (line.kind !== 'product' && [null, 'server', 'domain_controller'].includes(line.moduleType)));
 
 /*
   Protection or backup bought FOR A SERVER belongs with that server, not with the project's module of its type. A line
@@ -206,7 +252,8 @@ function pairPerProjectLines(result, kept) {
   Last, further lines of a per-project module type are paired to the first (pairPerProjectLines).
   A service pairs to the nearest earlier line of the same module type; a service that names no module type pairs
   by brand to the nearest earlier product. A service that still cannot be placed is left alone with a suggestion
-  (the adjacent product), because a person decides whatever the rules cannot (context pack 06, section 4).
+  (the adjacent product), because a person decides whatever the rules cannot (context pack 06, section 4), and is
+  marked "No checklist needed" until then.
   Lines are plain objects { id, title, ... }. Returns new objects with kind, moduleType, pairedToLineId, suggestion,
   matchedRule, and for a paired line pairingSource ('rule'), pairRule and pairCheck.
 */
@@ -235,10 +282,11 @@ export function classifyLines(lines, rules = DEFAULT_RULES, { keepManual = false
   const movesToServer = (line) => hasServer && !kept(line) && isForServerLine(line);
 
   result.forEach((line, index) => {
-    if (line.kind !== 'service' || kept(line)) return;
+    // a line that needs no checklist is not paired, and no service is paired to it
+    if (line.kind !== 'service' || line.moduleType === NO_CHECKLIST || kept(line)) return;
     const earlier = result
       .slice(0, index)
-      .filter((p) => isProduct(p) && !movesToServer(p))
+      .filter((p) => isProduct(p) && p.moduleType !== NO_CHECKLIST && !movesToServer(p))
       .reverse();
     let match = null;
     if (line.moduleType) {
@@ -253,5 +301,9 @@ export function classifyLines(lines, rules = DEFAULT_RULES, { keepManual = false
   });
   pairServerLines(result, kept);
   pairPerProjectLines(result, kept);
+  // a service that names no module and belongs to no line has nothing to make a checklist from (a suggestion stays)
+  result.forEach((line) => {
+    if (line.kind === 'service' && !line.moduleType && !line.pairedToLineId && !kept(line)) line.moduleType = NO_CHECKLIST;
+  });
   return result;
 }

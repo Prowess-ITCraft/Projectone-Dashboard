@@ -4,12 +4,14 @@ import { Card, EmptyState, Icon, Notice } from '@/components';
 import { useActor } from '@/app/actor';
 import { useApi } from '@/data/api';
 import { DOCUMENT_TYPES } from '@/domain/documents';
+import { PI_READER } from '@/domain/piReader';
 import { can } from '@/domain/permissions';
 import { ORDER_DOCUMENT_TYPES } from '@/domain/stages';
 import { validateDocument } from '@/domain/validation';
 import { useAction } from '@/lib/useAction';
 import { DocumentViewer } from './DocumentViewer';
 import { LineTable } from './LineTable';
+import { ReadNotice } from './ReadNotice';
 import { ReasonDialog } from './ReasonDialog';
 import { StageActions } from './StageActions';
 import { formatDate } from './labels';
@@ -38,6 +40,9 @@ function OrderSection({ doc, lines, snapshot, onField, onClassify, onAccept, onD
         <Notice tone="info">This order was a call confirmation: there is no customer PO number.</Notice>
       )}
       {doc.referencePi && <Notice tone="info">This order refers to proforma invoice {doc.referencePi}.</Notice>}
+      {doc.status === 'parsed' && doc.parser?.name === PI_READER.name && !project.intake && (
+        <Notice tone="info">Read from the PDF. Check against the original before confirming.</Notice>
+      )}
       {issues.map((i) => (
         <Notice key={i.id} tone="warning">
           {i.message}
@@ -130,11 +135,18 @@ export default function LinesTab({ snapshot }) {
           {problem || error}
         </Notice>
       )}
-      {needDetails.map((d) => (
-        <Notice key={d.id} tone="warning" title="Details needed">
-          {d.fileName} has no lines yet. <Link to="../documents">Enter its details</Link> in the documents tab.
-        </Notice>
-      ))}
+      {needDetails.map((d) =>
+        d.readProblems?.length ? (
+          <ReadNotice key={d.id} doc={d}>
+            {' '}
+            <Link to="../documents">Go to the documents tab</Link>.
+          </ReadNotice>
+        ) : (
+          <Notice key={d.id} tone="warning" title="Details needed">
+            {d.fileName} has no lines yet. <Link to="../documents">Enter its details</Link> in the documents tab.
+          </Notice>
+        ),
+      )}
 
       {orders
         .filter((d) => d.status !== 'needs_manual')

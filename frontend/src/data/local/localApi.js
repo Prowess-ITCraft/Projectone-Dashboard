@@ -1,15 +1,18 @@
 import { applyAddRow, applyDeleteRow, applyPatchRow, applyTask, emptyChecklistState } from '@/domain/checklist';
 import { classifyLines, DEFAULT_RULES, upgradeStoredRules } from '@/domain/classification';
+import { PI_READER, UNREADABLE_MESSAGE } from '@/domain/piReader';
 import { DOCUMENT_TYPES, extractionToDocument } from '@/domain/documents';
 import { ACCEPTED_TEXT, FILE_KINDS, LOOKUP_ACCEPTED_TEXT, LOOKUP_KINDS, MAX_FILE_BYTES, fileKind, lookupKind } from '@/domain/files';
 import { ENTRY_PATHS, lockedByStatus, siteKey, statusChangeProblem, statusOf } from '@/domain/projects';
 import { financialYear, customerNumber, newId, projectNumber } from '@/domain/ids';
 import { actorLabel, can } from '@/domain/permissions';
 import { splitScope } from '@/domain/scope';
-import { computeTracker, ORDER_DOCUMENT_TYPES } from '@/domain/stages';
+import { computeTracker, ORDER_DOCUMENT_TYPES, undecidedLines, undecidedMessage } from '@/domain/stages';
+import { NO_CHECKLIST } from '@/domain/modules';
 import { isValidGstin, normaliseGstin } from '@/domain/gstin';
 import { isAudited, isValidEmail, matchCustomers } from '@/domain/customers';
 import { sha256Hex } from '@/lib/sha256';
+import { readPiFile } from './readPiFile';
 
 const fail = (message) => {
   throw new Error(message);
@@ -143,12 +146,14 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
   /*
     One module for each product or subscription that is not paired to another line. A paired product or subscription
     (a Windows Server licence paired to its server) joins the module of the line it is paired to, as `pairedLineIds`,
-    and never makes a module of its own; services join theirs as `serviceLineIds`, as before.
+    and never makes a module of its own; services join theirs as `serviceLineIds`, as before. A line marked
+    "No checklist needed" makes no module and joins none.
   */
   async function buildModules(projectId) {
-    const lines = await liveLines(projectId);
-    const byId = new Map(lines.map((l) => [l.id, l]));
+    const all = await liveLines(projectId);
+    const byId = new Map(all.map((l) => [l.id, l]));
     const root = (l) => (l.pairedToLineId ? pairedRoot(l, byId) : null);
+    const lines = all.filter((l) => l.moduleType !== NO_CHECKLIST);
     const products = lines.filter((l) => (l.kind === 'product' || l.kind === 'subscription') && !root(l));
     const joined = lines.filter((l) => (l.kind === 'product' || l.kind === 'subscription') && root(l));
     const services = lines.filter((l) => l.kind === 'service');
@@ -524,9 +529,14 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
         const bytes = await file.arrayBuffer();
         const fileHash = await sha256Hex(bytes);
         const sample = kind === 'pdf' ? fixtures.lookupByHash(fileHash) : null;
-        const json = sample ? await fixtures.load(sample) : null;
+        // a proforma invoice PDF that is not a known sample is read here; the Admin reviews what was read
+        const read = !sample && kind === 'pdf' && type === 'pi' ? await readPiFile(bytes) : null;
+        const json = sample ? await fixtures.load(sample) : (read?.extraction ?? null);
         const parsed = json ? extractionToDocument(json) : null;
         const docType = parsed ? parsed.document.type : type;
+        // anything missing is filled in by hand, in a form that already holds what was read
+        const missing = read?.problems ?? [];
+        const status = docType === 'prismsuite' ? 'attached' : parsed && !missing.length ? 'parsed' : 'needs_manual';
 
         const fileId = newId();
         await storage.put('files', fileId, {
@@ -546,8 +556,9 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
           fileName: file.name,
           fileHash,
           fileKind: kind,
-          status: parsed ? (docType === 'prismsuite' ? 'attached' : 'parsed') : docType === 'prismsuite' ? 'attached' : 'needs_manual',
-          parser: parsed ? { name: 'sample extraction', version: '1' } : null,
+          status,
+          parser: parsed ? (read ? PI_READER : { name: 'sample extraction', version: '1' }) : null,
+          readProblems: read ? (parsed ? missing : [UNREADABLE_MESSAGE]) : [],
           number: '',
           date: '',
           billTo: { name: '', address: '', gstin: '', contact: '', email: '' },
@@ -587,7 +598,13 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
             if (!(Number(l.qty) > 0)) fail(`Line ${i + 1} needs a quantity above zero.`);
           });
         }
-        const next = { ...doc, ...header, number: header.number?.trim() ?? '', status: isOrder ? 'entered' : 'attached' };
+        const next = {
+          ...doc,
+          ...header,
+          number: header.number?.trim() ?? '',
+          status: isOrder ? 'entered' : 'attached',
+          readProblems: [],
+        };
         const duplicate = doc.active || doc.pendingDuplicate ? await findDuplicate(next, next.number) : null;
         if (duplicate && !doc.pendingDuplicate) fail(`${DOCUMENT_TYPES[doc.type]} ${next.number} is already stored in another document.`);
         if (duplicate) Object.assign(next, { active: false, pendingDuplicate: true, duplicateOfId: duplicate.id });
@@ -728,6 +745,10 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
               fail(`Line ${product.no} is paired back to line ${line.no}. Remove one of the two pairings first.`);
             if (!('moduleType' in patch)) next.moduleType = product.moduleType;
           }
+          if (patch.moduleType === NO_CHECKLIST && !patch.pairedToLineId && line.pairedToLineId) {
+            // a line that needs no checklist belongs to no other line's module either
+            Object.assign(next, { pairedToLineId: null, pairingSource: 'manual', pairRule: null, pairCheck: false });
+          }
           if ('pairedToLineId' in patch) {
             // a person decided the pairing, or that there is none: the rules never change it again, and it needs no check
             Object.assign(next, { pairingSource: 'manual', pairRule: null, pairCheck: false });
@@ -743,6 +764,7 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
           need(actor, 'edit_lines', 'Your role cannot edit lines.');
           if (project.intake) fail('The intake review is confirmed. Reopen it to edit lines.');
           if ('qty' in patch && !(Number(patch.qty) > 0)) fail('Quantity must be above zero.');
+          delete next.readCheck; // a person has looked at the line
           await record(actor, 'line_edited', line.projectId, { subject: `Line ${line.no}: ${line.title}`, reason: null });
         }
         await storage.put('lines', lineId, next);
@@ -857,8 +879,8 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
         if (!project.intake) fail('Confirm the intake lines first.');
         const lines = await liveLines(projectId);
         if (lines.some((l) => l.kind === 'unknown')) fail('Classify every unknown line first.');
-        const noModule = lines.find((l) => (l.kind === 'product' || l.kind === 'subscription') && !l.moduleType);
-        if (noModule) fail(`Choose a module type for line ${noModule.no}.`);
+        const undecided = undecidedLines(lines);
+        if (undecided.length) fail(undecidedMessage(undecided));
         await clearModules(projectId);
         await buildModules(projectId);
         const next = { ...project, classify: stamp(actor) };

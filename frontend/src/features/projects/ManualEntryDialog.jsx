@@ -5,6 +5,7 @@ import { useApi } from '@/data/api';
 import { DOCUMENT_TYPES } from '@/domain/documents';
 import { useAction } from '@/lib/useAction';
 import { LineRowsEditor, newRow } from './LineRowsEditor';
+import { ReadNotice } from './ReadNotice';
 
 /*
   Type in what a document says, for a file the app does not recognise or to correct what was read. It writes the same
@@ -96,6 +97,7 @@ export function ManualEntryDialog({ document: doc, lines, onClose, onDuplicate }
     >
       <form id="manual-entry" onSubmit={submit} noValidate className="stack">
         {(problem || error) && <Notice tone="error">{problem || error}</Notice>}
+        <ReadNotice doc={doc} />
         <div className="form-grid">
           {!isReport && (
             <FormField label="Document number">

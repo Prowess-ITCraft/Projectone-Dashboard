@@ -18,7 +18,8 @@ describe('Windows Server licence and setup lines', () => {
     expect(isWindowsServerLine(SETUP)).toBe(true);
     expect(isWindowsServerLine('Windows Server 2022 Datacenter 5 User CAL')).toBe(true);
     expect(isWindowsServerLine('Windows Server domain setup')).toBe(true);
-    expect(isWindowsServerLine('Windows Server 2022 Standard')).toBe(false); // no licence or setup wording
+    expect(isWindowsServerLine('Windows Server 2022 Standard')).toBe(true); // an edition name is licence wording
+    expect(isWindowsServerLine('Windows Server 2022')).toBe(false); // no licence or setup wording
     expect(isWindowsServerLine('Microsoft 365 licence')).toBe(false); // not Windows Server
     expect(isWindowsServerLine(SERVER)).toBe(false);
   });

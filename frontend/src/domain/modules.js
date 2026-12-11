@@ -19,7 +19,14 @@ export const MODULE_TYPES = {
   pam: { label: 'Privileged access (PAM)', procedure: false, perProject: true },
 };
 
-export const moduleLabel = (type) => MODULE_TYPES[type]?.label ?? 'Not set';
+/*
+  A line's module is one of the types above, NO_CHECKLIST (decided: this item needs no checklist and makes no module),
+  or empty (not decided yet).
+*/
+export const NO_CHECKLIST = 'none';
+export const NO_CHECKLIST_LABEL = 'No checklist needed';
+
+export const moduleLabel = (type) => (type === NO_CHECKLIST ? NO_CHECKLIST_LABEL : (MODULE_TYPES[type]?.label ?? 'Not set'));
 
 /*
   Wording that says a line is a physical server: a known server brand or model, or the word "server" with a tower,
@@ -37,13 +44,16 @@ export const SERVER_HARDWARE_PATTERNS = [
   '\\bserver\\b.*\\b(tower|blade|rack[\\s-]*mount(ed|able)?)\\b',
 ];
 
+/* The part of the wording above that names a server outright, whatever else the line mentions (a rack, a battery) */
+export const SERVER_NAMED_PATTERNS = [...SERVER_HARDWARE_PATTERNS.slice(0, -1), '\\bserver\\b.*\\b(tower|blade)\\b'];
+
 /* First match wins, so the more specific types come first (a "hosted VM Server" is hosted DR, not a server) */
 export const DEFAULT_MODULE_RULES = [
   { moduleType: 'hosted_dr', patterns: ['phoenyx', 'hosted vm', 'live backup storage'] },
   { moduleType: 'cloud_backup', patterns: ['one drive', 'onedrive', 'cloud back up', 'cloud backup'] },
   /* Acronis sells XDR too, so this must sit above the backup rule, which would otherwise win on 'acronis' */
   { moduleType: 'eps', patterns: ['\\bxdr\\b', 'extended detection'] },
-  { moduleType: 'backup_software', patterns: ['acronis', 'veeam'] },
+  { moduleType: 'backup_software', patterns: ['acronis', 'veeam', 'backup software'] },
   { moduleType: 'eps', patterns: ['intercept x', 'xdr', 'endpoint protection', '\\beps\\b', 'sanitization', 'sanitisation'] },
   { moduleType: 'firewall', patterns: ['sophos xgs', 'fortigate', 'sonicwall', 'firewall'] },
   { moduleType: 'nas', patterns: ['qnap', 'synology', '\\bnas\\b'] },

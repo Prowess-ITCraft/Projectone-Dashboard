@@ -1,4 +1,5 @@
 import { FormField, Icon } from '@/components';
+import { PleaseCheck } from './PleaseCheck';
 
 let keySeed = 0;
 export const newRow = (line = {}) => ({
@@ -6,6 +7,7 @@ export const newRow = (line = {}) => ({
   title: line.title ?? '',
   qty: line.qty === undefined ? '1' : String(line.qty),
   scope: (line.scopeItems ?? []).join('\n'),
+  readCheck: line.readCheck ?? '',
   keep: {
     supportScope: line.supportScope ?? false,
     perEndpoint: line.perEndpoint ?? false,
@@ -22,6 +24,7 @@ export function LineRowsEditor({ rows, onChange }) {
       {rows.map((row, i) => (
         <fieldset key={row.key} className="line-edit">
           <legend>Line {i + 1}</legend>
+          {row.readCheck && <PleaseCheck reason={row.readCheck} />}
           <FormField label="Description">
             {(f) => (
               <input {...f.control} className="input" value={row.title} onChange={(e) => update(row.key, { title: e.target.value })} />
