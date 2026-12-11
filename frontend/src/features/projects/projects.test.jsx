@@ -388,6 +388,22 @@ describe('documents and review', () => {
     );
   });
 
+  it('counts every document in the table, including one waiting for a decision', async () => {
+    const api = apiRecognising('pi');
+    const project = await openDocuments(api, pdf('first.pdf'));
+    await screen.findByText('first.pdf');
+    const tab = screen.getByRole('link', { name: /^Documents/ });
+    const card = screen.getByRole('heading', { name: 'Documents' }).parentElement;
+    expect(tab).toHaveTextContent('Documents1');
+    expect(card).toHaveTextContent('Documents1');
+
+    await api.addDocument({ projectId: project.id, type: 'pi', file: pdf('second.pdf'), actor: ADMIN });
+    await screen.findByText('Waiting for your decision');
+    expect(screen.getByRole('link', { name: /^Documents/ })).toHaveTextContent('Documents2');
+    expect(screen.getByRole('heading', { name: 'Documents' }).parentElement).toHaveTextContent('Documents2');
+    expect(screen.getByRole('link', { name: /Order lines/ })).toHaveTextContent('Order lines10');
+  });
+
   it('holds a repeated document for a decision and replaces the earlier one', async () => {
     const api = apiRecognising('pi');
     const project = await openDocuments(api, pdf('first.pdf'));
