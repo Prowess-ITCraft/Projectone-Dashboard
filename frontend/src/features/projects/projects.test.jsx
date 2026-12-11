@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { createFixtures } from '@/data/fixtures';
@@ -43,6 +43,18 @@ async function projectWith(api, patch = {}) {
 }
 
 describe('projects list', () => {
+  beforeEach(() => vi.stubEnv('VITE_SHOW_DEV_TOOLS', 'true'));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([undefined, '', 'false', 'TRUE', '1'])('hides the development tools when the setting is %j', async (value) => {
+    vi.stubEnv('VITE_SHOW_DEV_TOOLS', value);
+    renderApp(<AppRoutes />, { path: '/projects' });
+    expect(await screen.findByText(/No projects yet/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Development tools' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load sample projects' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset project data' })).not.toBeInTheDocument();
+  });
+
   it('starts empty, offers a new project, and fills from the sample projects tool', async () => {
     renderApp(<AppRoutes />, { path: '/projects' });
     expect(await screen.findByText(/No projects yet/)).toBeInTheDocument();

@@ -25,6 +25,7 @@ import { useCatalog } from '@/data/checklist.jsx';
 import { can } from '@/domain/permissions';
 import { LoadingState } from '@/components';
 import { useMediaQuery } from '@/lib/useMediaQuery';
+import { showDevTools } from '@/lib/devTools';
 import logo from '@/assets/projectone-logo.png';
 
 // Each page is its own file in the build, so the sign-in page and every screen load only what they need
@@ -196,7 +197,7 @@ function Shell() {
         </span>
       ),
     },
-    ...(can(actor, 'reset_data') ? [{ id: 'reset', title: 'Reset all data', icon: ArrowCounterClockwiseIcon }] : []),
+    ...(showDevTools() && can(actor, 'reset_data') ? [{ id: 'reset', title: 'Reset all data', icon: ArrowCounterClockwiseIcon }] : []),
   ];
 
   const entries = useMemo(
