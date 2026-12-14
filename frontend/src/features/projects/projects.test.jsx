@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Route, Routes, useLocation } from 'react-router-dom';
 import { createFixtures } from '@/data/fixtures';
@@ -43,6 +43,18 @@ async function projectWith(api, patch = {}) {
 }
 
 describe('projects list', () => {
+  beforeEach(() => vi.stubEnv('VITE_SHOW_DEV_TOOLS', 'true'));
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([undefined, '', 'false', 'TRUE', '1'])('hides the development tools when the setting is %j', async (value) => {
+    vi.stubEnv('VITE_SHOW_DEV_TOOLS', value);
+    renderApp(<AppRoutes />, { path: '/projects' });
+    expect(await screen.findByText(/No projects yet/)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Development tools' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Load sample projects' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset project data' })).not.toBeInTheDocument();
+  });
+
   it('starts empty, offers a new project, and fills from the sample projects tool', async () => {
     renderApp(<AppRoutes />, { path: '/projects' });
     expect(await screen.findByText(/No projects yet/)).toBeInTheDocument();
@@ -380,12 +392,81 @@ describe('documents and review', () => {
     expect(await within(dialog).findByText('Enter the document number.')).toBeInTheDocument();
   });
 
+  describe('a blocked Save in Enter details', () => {
+    async function openForm() {
+      await openDocuments(apiRecognising(null), pdf('unknown.pdf'));
+      fireEvent.click(await screen.findByRole('button', { name: 'Enter details' }));
+      return screen.findByRole('dialog', { name: 'Proforma invoice details' });
+    }
+    const box = (dialog, label) => within(dialog).getByLabelText(label);
+    const type = (dialog, label, value) => fireEvent.change(box(dialog, label), { target: { value } });
+    const save = (dialog) => fireEvent.click(within(dialog).getByRole('button', { name: 'Save details' }));
+
+    it.each([
+      ['Document number', {}, 'Please fill in the document number.'],
+      ['Document date', { 'Document number': 'PI/9' }, 'Please fill in the document date.'],
+      ['Description', { 'Document number': 'PI/9', 'Document date': '2026-11-10' }, 'Please fill in the description of line 1.'],
+      [
+        'Quantity',
+        { 'Document number': 'PI/9', 'Document date': '2026-11-10', Description: 'Switch', Quantity: '0' },
+        'Please fill in a quantity above zero for line 1.',
+      ],
+    ])('highlights and focuses a missing %s, and says so next to the button', async (label, filled, prompt) => {
+      const dialog = await openForm();
+      Object.entries(filled).forEach(([name, value]) => type(dialog, name, value));
+      const scrolled = vi.fn();
+      box(dialog, label).scrollIntoView = scrolled;
+      save(dialog);
+
+      const note = await within(dialog).findByText(prompt);
+      expect(note.parentElement).toContainElement(within(dialog).getByRole('button', { name: 'Save details' }));
+      expect(box(dialog, label)).toHaveAttribute('aria-invalid', 'true');
+      expect(box(dialog, label)).toHaveFocus();
+      expect(scrolled).toHaveBeenCalled();
+      expect(dialog.querySelectorAll('[aria-invalid="true"]')).toHaveLength(1);
+    });
+
+    it('goes back to the missing field on a second try, and saves once everything is filled in', async () => {
+      const dialog = await openForm();
+      save(dialog);
+      box(dialog, 'Description').focus();
+      save(dialog);
+      await waitFor(() => expect(box(dialog, 'Document number')).toHaveFocus());
+
+      type(dialog, 'Document number', 'PI/9');
+      expect(within(dialog).queryByText(/Please fill in/)).not.toBeInTheDocument();
+      expect(box(dialog, 'Document number')).not.toHaveAttribute('aria-invalid');
+
+      type(dialog, 'Document date', '2026-11-10');
+      type(dialog, 'Description', 'Switch');
+      save(dialog);
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(await screen.findByText('PI/9')).toBeInTheDocument();
+    });
+  });
+
   it('refuses a file type that is not supported', async () => {
     const api = apiRecognising('pi');
     const project = await projectWith(api);
     await expect(api.addDocument({ projectId: project.id, type: 'pi', file: new File(['x'], 'order.png'), actor: ADMIN })).rejects.toThrow(
       'Only PDF or Word (.docx) files can be uploaded.',
     );
+  });
+
+  it('counts every document in the table, including one waiting for a decision', async () => {
+    const api = apiRecognising('pi');
+    const project = await openDocuments(api, pdf('first.pdf'));
+    await screen.findByText('first.pdf');
+    const tab = screen.getByRole('link', { name: /^Documents/ });
+    const card = screen.getByRole('heading', { name: 'Documents' }).parentElement;
+    expect(tab).toHaveTextContent('Documents1');
+    expect(card).toHaveTextContent('Documents1');
+
+    await api.addDocument({ projectId: project.id, type: 'pi', file: pdf('second.pdf'), actor: ADMIN });
+    await screen.findByText('Waiting for your decision');
+    expect(screen.getByRole('link', { name: /^Documents/ })).toHaveTextContent('Documents2');
+    expect(screen.getByRole('heading', { name: 'Documents' }).parentElement).toHaveTextContent('Documents2');
+    expect(screen.getByRole('link', { name: /Order lines/ })).toHaveTextContent('Order lines10');
   });
 
   it('holds a repeated document for a decision and replaces the earlier one', async () => {

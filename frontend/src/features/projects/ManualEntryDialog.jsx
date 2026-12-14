@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Dialog, FormField, Notice, SegmentedControl } from '@/components';
 import { useActor } from '@/app/actor';
 import { useApi } from '@/data/api';
-import { DOCUMENT_TYPES } from '@/domain/documents';
+import { DOCUMENT_TYPES, missingDetail } from '@/domain/documents';
 import { useAction } from '@/lib/useAction';
 import { LineRowsEditor, newRow } from './LineRowsEditor';
 import { ReadNotice } from './ReadNotice';
@@ -30,14 +30,29 @@ export function ManualEntryDialog({ document: doc, lines, onClose, onDuplicate }
     recommendations: (doc.recommendations ?? []).join('\n'),
   });
   const [rows, setRows] = useState(() => (lines.length ? lines.map((l) => newRow(l)) : [newRow()]));
-  const [problem, setProblem] = useState('');
+  const [blocked, setBlocked] = useState(null); // what the last Save found missing; a new object on every attempt
+  const form = useRef(null);
+
+  // shown until that field is filled in
+  const now = blocked && missingDetail(h, rows);
+  const missing = now && now.field === blocked.field && now.line === blocked.line ? now : null;
+  const invalid = (field) => (missing?.field === field ? { 'aria-invalid': true } : {});
+
+  useEffect(() => {
+    const field = blocked && form.current?.querySelector('[aria-invalid="true"]');
+    if (!field) return;
+    field.scrollIntoView?.({ block: 'center' });
+    field.focus({ preventScroll: true });
+  }, [blocked]);
 
   const set = (key) => (e) => setH({ ...h, [key]: e.target.value });
   const setBill = (key) => (e) => setH({ ...h, billTo: { ...h.billTo, [key]: e.target.value } });
 
   const submit = async (e) => {
     e.preventDefault();
-    setProblem('');
+    const found = isReport ? null : missingDetail(h, rows);
+    setBlocked(found && { ...found });
+    if (found) return;
     let header;
     let outLines = [];
     if (isReport) {
@@ -86,6 +101,11 @@ export function ManualEntryDialog({ document: doc, lines, onClose, onDuplicate }
       description={`Type in what ${doc.fileName} says. Open the original from the documents list to read it.`}
       actions={
         <>
+          {missing && (
+            <p id="manual-entry-missing" className="field-error save-problem" role="status">
+              {missing.prompt}
+            </p>
+          )}
           <button type="button" className="btn ghost sm" onClick={onClose}>
             Cancel
           </button>
@@ -95,17 +115,19 @@ export function ManualEntryDialog({ document: doc, lines, onClose, onDuplicate }
         </>
       }
     >
-      <form id="manual-entry" onSubmit={submit} noValidate className="stack">
-        {(problem || error) && <Notice tone="error">{problem || error}</Notice>}
+      <form ref={form} id="manual-entry" onSubmit={submit} noValidate className="stack">
+        {(missing || error) && <Notice tone="error">{missing?.message || error}</Notice>}
         <ReadNotice doc={doc} />
         <div className="form-grid">
           {!isReport && (
             <FormField label="Document number">
-              {(f) => <input {...f.control} className="input" value={h.number} onChange={set('number')} data-autofocus />}
+              {(f) => (
+                <input {...f.control} {...invalid('number')} className="input" value={h.number} onChange={set('number')} data-autofocus />
+              )}
             </FormField>
           )}
           <FormField label="Document date">
-            {(f) => <input {...f.control} type="date" className="input" value={h.date} onChange={set('date')} />}
+            {(f) => <input {...f.control} {...invalid('date')} type="date" className="input" value={h.date} onChange={set('date')} />}
           </FormField>
           {isPi && (
             <>
@@ -174,7 +196,7 @@ export function ManualEntryDialog({ document: doc, lines, onClose, onDuplicate }
         ) : (
           <fieldset className="plain-set">
             <legend>Order lines</legend>
-            <LineRowsEditor rows={rows} onChange={setRows} />
+            <LineRowsEditor rows={rows} onChange={setRows} missing={missing} />
           </fieldset>
         )}
       </form>

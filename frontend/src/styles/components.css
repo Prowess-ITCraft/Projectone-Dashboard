@@ -321,6 +321,7 @@
   }
   .input[aria-invalid='true'] {
     border-color: var(--neg);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--neg) 25%, transparent);
   }
 
   /* select with a caret icon */
@@ -548,6 +549,10 @@
   }
   .dialog-actions .btn.sm {
     margin-left: 0;
+  }
+  .dialog-actions .save-problem {
+    margin: 0 auto 0 0;
+    align-self: center;
   }
 
   @media (max-width: 480px) {

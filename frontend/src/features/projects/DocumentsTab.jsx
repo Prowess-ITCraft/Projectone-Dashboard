@@ -80,7 +80,7 @@ export default function DocumentsTab({ snapshot }) {
         </Notice>
       )}
 
-      <Card flush title="Documents" hint={<span className="num">{documents.filter((d) => d.active).length}</span>}>
+      <Card flush title="Documents" hint={<span className="num">{documents.length}</span>}>
         <DataTable
           columns={COLUMNS}
           isEmpty={!rows.length}

@@ -7,6 +7,7 @@ import { ALL, filterProjects, SORTS, sortProjects } from '@/domain/projectList';
 import { ENTRY_PATHS, PROJECT_STATUS } from '@/domain/projects';
 import { STAGES } from '@/domain/stages';
 import { can } from '@/domain/permissions';
+import { showDevTools } from '@/lib/devTools';
 import { useAction } from '@/lib/useAction';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { NARROW_QUERY } from '@/app/navigation';
@@ -141,27 +142,29 @@ export default function ProjectsPage() {
         />
       </Card>
 
-      <Card title="Development tools" hint="Temporary, for trying the flow" className="dev-tools">
-        <p className="muted">
-          Sample projects use anonymised copies of the three sample documents. Resetting removes every customer, project, document and file
-          stored in this browser.
-        </p>
-        {action.error && !confirmReset && <Notice tone="error">{action.error}</Notice>}
-        <div className="action-row">
-          <button
-            type="button"
-            className="btn ghost sm"
-            disabled={action.busy || !can(actor, 'create_project')}
-            onClick={() => run(() => api.loadSampleProjects({ actor }))}
-          >
-            Load sample projects
-          </button>
-          <button type="button" className="btn ghost sm" disabled={!can(actor, 'reset_data')} onClick={() => setConfirmReset(true)}>
-            Reset project data
-          </button>
-          {!can(actor, 'reset_data') && <small>Only an Admin can reset.</small>}
-        </div>
-      </Card>
+      {showDevTools() && (
+        <Card title="Development tools" hint="Temporary, for trying the flow" className="dev-tools">
+          <p className="muted">
+            Sample projects use anonymised copies of the three sample documents. Resetting removes every customer, project, document and
+            file stored in this browser.
+          </p>
+          {action.error && !confirmReset && <Notice tone="error">{action.error}</Notice>}
+          <div className="action-row">
+            <button
+              type="button"
+              className="btn ghost sm"
+              disabled={action.busy || !can(actor, 'create_project')}
+              onClick={() => run(() => api.loadSampleProjects({ actor }))}
+            >
+              Load sample projects
+            </button>
+            <button type="button" className="btn ghost sm" disabled={!can(actor, 'reset_data')} onClick={() => setConfirmReset(true)}>
+              Reset project data
+            </button>
+            {!can(actor, 'reset_data') && <small>Only an Admin can reset.</small>}
+          </div>
+        </Card>
+      )}
 
       <Dialog
         open={confirmReset}

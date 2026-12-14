@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import App from './App.jsx';
 import { ADMIN, ENGINEER, makeApi, renderApp } from '@/test/providers.jsx';
@@ -25,6 +25,26 @@ describe('App shell', () => {
     expect(within(menu).getByRole('button', { name: 'Dashboard' })).toBeInTheDocument();
     expect(within(menu).getByRole('button', { name: 'Projects' })).toBeInTheDocument();
     expect(within(menu).queryByRole('button', { name: 'Approvals' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Reset all data in the sidebar', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const menu = async () => {
+    renderAt('/dashboard');
+    return screen.findByRole('navigation', { name: 'Main' });
+  };
+
+  it.each([undefined, 'false'])('is hidden when the setting is %j', async (value) => {
+    vi.stubEnv('VITE_SHOW_DEV_TOOLS', value);
+    await menu();
+    expect(screen.queryByRole('button', { name: 'Reset all data' })).not.toBeInTheDocument();
+  });
+
+  it('is offered when the setting is "true"', async () => {
+    vi.stubEnv('VITE_SHOW_DEV_TOOLS', 'true');
+    await menu();
+    expect(screen.getByRole('button', { name: 'Reset all data' })).toBeInTheDocument();
   });
 });
 

@@ -39,7 +39,7 @@ function AdminProjectPage() {
   const base = `/projects/${project.id}`;
   const tabs = [
     { to: base, label: 'Overview', end: true },
-    { to: `${base}/documents`, label: 'Documents', count: documents.filter((d) => d.active).length },
+    { to: `${base}/documents`, label: 'Documents', count: documents.length },
     { to: `${base}/lines`, label: 'Order lines', count: lines.length },
     { to: `${base}/checklist`, label: 'Checklist' },
   ];

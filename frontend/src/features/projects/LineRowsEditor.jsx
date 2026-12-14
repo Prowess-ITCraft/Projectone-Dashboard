@@ -16,9 +16,13 @@ export const newRow = (line = {}) => ({
 
 export const withPatch = (row, patch) => ({ ...row, ...patch });
 
-/* Editable order lines for the manual entry form: description, quantity and scope bullets only */
-export function LineRowsEditor({ rows, onChange }) {
+/*
+  Editable order lines for the manual entry form: description, quantity and scope bullets only. `missing` is the field
+  that stopped the last Save, if it is on a line.
+*/
+export function LineRowsEditor({ rows, onChange, missing }) {
   const update = (key, patch) => onChange(rows.map((r) => (r.key === key ? withPatch(r, patch) : r)));
+  const invalid = (i, field) => (missing?.line === i && missing.field === field ? { 'aria-invalid': true } : {});
   return (
     <div className="line-editor">
       {rows.map((row, i) => (
@@ -27,7 +31,13 @@ export function LineRowsEditor({ rows, onChange }) {
           {row.readCheck && <PleaseCheck reason={row.readCheck} />}
           <FormField label="Description">
             {(f) => (
-              <input {...f.control} className="input" value={row.title} onChange={(e) => update(row.key, { title: e.target.value })} />
+              <input
+                {...f.control}
+                {...invalid(i, 'title')}
+                className="input"
+                value={row.title}
+                onChange={(e) => update(row.key, { title: e.target.value })}
+              />
             )}
           </FormField>
           <div className="line-edit-numbers">
@@ -35,6 +45,7 @@ export function LineRowsEditor({ rows, onChange }) {
               {(f) => (
                 <input
                   {...f.control}
+                  {...invalid(i, 'qty')}
                   className="input"
                   inputMode="decimal"
                   value={row.qty}

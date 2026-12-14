@@ -1,6 +1,31 @@
 export const DOCUMENT_TYPES = { pi: 'Proforma invoice', po: 'Purchase order', prismsuite: 'PrismSuite report' };
 
 /*
+  The first thing an order document still needs before its details can be saved, top to bottom as the form shows it, or
+  null. `message` says what is wrong and `prompt` names the field. `field` is 'number', 'date', 'title' or 'qty' (none
+  when there is no line at all); `line` is the index of the line it is on.
+*/
+export function missingDetail(header, lines) {
+  if (!header.number?.trim())
+    return { field: 'number', message: 'Enter the document number.', prompt: 'Please fill in the document number.' };
+  if (!header.date) return { field: 'date', message: 'Enter the document date.', prompt: 'Please fill in the document date.' };
+  if (!lines.length) return { message: 'Add at least one order line.', prompt: 'Please add an order line.' };
+  for (const [line, l] of lines.entries()) {
+    const no = line + 1;
+    if (!l.title?.trim())
+      return { field: 'title', line, message: `Line ${no} needs a description.`, prompt: `Please fill in the description of line ${no}.` };
+    if (!(Number(l.qty) > 0))
+      return {
+        field: 'qty',
+        line,
+        message: `Line ${no} needs a quantity above zero.`,
+        prompt: `Please fill in a quantity above zero for line ${no}.`,
+      };
+  }
+  return null;
+}
+
+/*
   Turns the JSON a parser produced (the shape of the sample extractions) into a document record plus raw lines.
   The extraction's own kind, module and pairing fields are ignored: classification is done by the rules, and the
   extraction's values are what the tests compare the rules against. Project One holds no financial data, so rates,

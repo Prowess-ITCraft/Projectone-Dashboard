@@ -1,7 +1,7 @@
 import { applyAddRow, applyDeleteRow, applyPatchRow, applyTask, emptyChecklistState } from '@/domain/checklist';
 import { classifyLines, DEFAULT_RULES, upgradeStoredRules } from '@/domain/classification';
 import { PI_READER, UNREADABLE_MESSAGE } from '@/domain/piReader';
-import { DOCUMENT_TYPES, extractionToDocument } from '@/domain/documents';
+import { DOCUMENT_TYPES, extractionToDocument, missingDetail } from '@/domain/documents';
 import { ACCEPTED_TEXT, FILE_KINDS, LOOKUP_ACCEPTED_TEXT, LOOKUP_KINDS, MAX_FILE_BYTES, fileKind, lookupKind } from '@/domain/files';
 import { ENTRY_PATHS, lockedByStatus, siteKey, statusChangeProblem, statusOf } from '@/domain/projects';
 import { financialYear, customerNumber, newId, projectNumber } from '@/domain/ids';
@@ -589,15 +589,8 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
         if (project.intake && ORDER_DOCUMENT_TYPES.includes(doc.type))
           fail('The intake review is confirmed. Reopen it to change this document.');
         const isOrder = ORDER_DOCUMENT_TYPES.includes(doc.type);
-        if (isOrder) {
-          if (!header.number?.trim()) fail('Enter the document number.');
-          if (!header.date) fail('Enter the document date.');
-          if (!lines.length) fail('Add at least one order line.');
-          lines.forEach((l, i) => {
-            if (!l.title?.trim()) fail(`Line ${i + 1} needs a description.`);
-            if (!(Number(l.qty) > 0)) fail(`Line ${i + 1} needs a quantity above zero.`);
-          });
-        }
+        const missing = isOrder ? missingDetail(header, lines) : null;
+        if (missing) fail(missing.message);
         const next = {
           ...doc,
           ...header,
