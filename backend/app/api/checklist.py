@@ -13,6 +13,7 @@ from app.errors import AppError
 from app.models import StoredFile
 from app.schemas.common import (
     AddedStepIn,
+    AnswersIn,
     ChecklistOut,
     ChecklistSummaryOut,
     CommentIn,
@@ -192,6 +193,16 @@ async def save_server_name(
 ) -> Response:
     project = await visible_project(session, user, project_id)
     await checklist.save_server_name(session, user, project, step_id, body.name)
+    return Response(status_code=204)
+
+
+@router.put("/steps/{step_id}/answers", status_code=204)
+async def save_answers(
+    project_id: uuid.UUID, step_id: uuid.UUID, body: AnswersIn, user: CurrentUser, session: SessionDep
+) -> Response:
+    """An assigned engineer saves the answers to a step's questions; the server checks them and works out the path."""
+    project = await visible_project(session, user, project_id)
+    await checklist.save_answers(session, user, project, step_id, body.answers)
     return Response(status_code=204)
 
 

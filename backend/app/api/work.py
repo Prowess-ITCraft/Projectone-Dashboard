@@ -47,6 +47,7 @@ async def my_projects(user: CurrentUser, session: SessionDep) -> list[MyProjectO
             .join(ProjectChecklist, ProjectChecklist.id == ChecklistStep.checklist_id)
             .where(
                 ChecklistStep.project_id.in_([p.id for p, _, _, _ in found]),
+                ChecklistStep.applies.is_(True),  # a step hidden on its path is not counted
                 ProjectChecklist.status == "published",  # an engineer's counts leave out drafts
             )
             .group_by(ChecklistStep.project_id)
@@ -118,4 +119,5 @@ async def project_work(project_id: uuid.UUID, user: CurrentUser, session: Sessio
         lines=work_lines(by_store["documents"], by_store["lines"]),
         limits=data.limits,
         steps=data.steps,
+        paths=data.paths,
     )

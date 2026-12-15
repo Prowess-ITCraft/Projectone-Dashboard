@@ -179,7 +179,7 @@ async def test_the_engineer_response_carries_only_the_order_lines_and_the_checkl
     ops += [{"op": "put", "store": "lines", "id": ln["id"], "data": ln} for ln in lines]
     assert (await world.admin.post("/store/batch", json={"ops": ops})).status_code == 204
     body = (await world.eng.get(f"/projects/{world.project}/work")).json()
-    assert set(body) == {"project", "lines", "limits", "steps"}
+    assert set(body) == {"project", "lines", "limits", "steps", "paths"}
     assert set(body["project"]) == {"id", "number", "customer_name"}
     assert [
         (ln["number"], ln["description"], ln["quantity"], ln["kind"], ln["module"], ln["pairing"])
@@ -193,7 +193,7 @@ async def test_the_engineer_response_carries_only_the_order_lines_and_the_checkl
     for word in ("document", "coverage", "sites", "activity", "stage", "price", "fileName".lower()):
         assert word not in text
     # the checklist response of an engineer holds only checklist data too
-    assert set((await world.eng.get(world.url())).json()) == {"limits", "steps"}
+    assert set((await world.eng.get(world.url())).json()) == {"limits", "steps", "paths"}
 
 
 async def test_an_engineer_is_refused_every_admin_and_editing_route(world: World) -> None:

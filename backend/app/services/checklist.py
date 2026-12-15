@@ -41,7 +41,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
-from app.domain import draft_options, step_settings
+from app.domain import draft_options, reconfiguration, step_fields, step_settings
 from app.domain import evidence as kinds
 from app.errors import AppError, forbidden, not_found
 from app.models import (
@@ -67,6 +67,7 @@ from app.schemas.common import (
     DraftOptionsOut,
     EvidenceLimitsOut,
     EvidenceOut,
+    PathOut,
     StepIn,
     StepLookupOut,
     StepPatch,
@@ -107,14 +108,57 @@ async def checklist_steps(session: AsyncSession, checklist_id: uuid.UUID, *, loc
 
 
 def _lock_of(steps: list[ChecklistStep], index: int) -> tuple[bool, str | None]:
-    """Whether the step is locked, and why. The step before it must be complete."""
-    if index == 0 or steps[index - 1].state == COMPLETE:
+    """Whether the step is locked, and why. The step before it that applies must be complete; a step that does not
+    apply (hidden on this path) never holds up the next one."""
+    before = next((s for s in reversed(steps[:index]) if s.applies), None)
+    if not steps[index].applies or before is None or before.state == COMPLETE:
         return False, None
-    before = steps[index - 1]
     if before.phase == steps[index].phase:
-        number = sum(1 for s in steps[:index] if s.phase == before.phase)
+        number = sum(1 for s in steps[:index] if s.phase == before.phase and s.applies)
         return True, f"Complete step {number} first"
     return True, f"Complete the last {PHASE_LABELS[before.phase]} step first"
+
+
+def _path_steps(
+    steps: list[ChecklistStep], live: dict[tuple[uuid.UUID, str], dict[str, Any]]
+) -> list[reconfiguration.PathStep]:
+    """The steps as the path rules read them: the saved answers and the step's fields from the live SOP."""
+    out: list[reconfiguration.PathStep] = []
+    for s in steps:
+        params = {} if s.added_by else params_of(live, s.sop_version_id, s.title)
+        out.append(
+            reconfiguration.PathStep(
+                s.step_key, s.path_group, s.state == COMPLETE, s.answers or {}, step_fields.fields_of(params)
+            )
+        )
+    return out
+
+
+def _path_out(checklist_id: uuid.UUID, result: reconfiguration.PathResult) -> PathOut | None:
+    if not result.active:
+        return None
+    start = result.recommended_start
+    return PathOut(
+        checklist_id=checklist_id,
+        recommended_start=start,
+        recommended_start_label=reconfiguration.START_LABELS.get(start) if start else None,
+        severity=result.severity,
+        reason=result.reason,
+        badges=result.badges,
+        blocked_count=result.blocked_count,
+    )
+
+
+async def recalculate(session: AsyncSession, steps: list[ChecklistStep]) -> reconfiguration.PathResult:
+    """Works out again, from the saved answers, which steps of one checklist apply and which are blocked, and stores
+    it on the steps. `steps` are the checklist's steps in order. Called after every answer and every change of a
+    step's state, so the stored values are never older than the answers."""
+    live = await live_params(session, {s.sop_version_id for s in steps if s.sop_version_id and not s.added_by})
+    result = reconfiguration.evaluate(_path_steps(steps, live))
+    for step, verdict in zip(steps, result.verdicts, strict=True):
+        step.applies, step.blocked_reason = verdict.applies, verdict.blocked_reason
+    await session.flush()
+    return result
 
 
 def _clean_name(name: str) -> str:
@@ -184,7 +228,12 @@ async def _visible(
 
 async def list_checklists(session: AsyncSession, user: User, project: Project) -> list[ChecklistSummaryOut]:
     out: list[ChecklistSummaryOut] = []
-    for owner, steps in await _visible(session, user, project):
+    groups = await _visible(session, user, project)
+    live = await live_params(
+        session, {s.sop_version_id for _, g in groups for s in g if s.sop_version_id and not s.added_by}
+    )
+    for owner, steps in groups:
+        shown = [st for st in steps if st.applies]  # a step hidden on this path is not counted
         out.append(
             ChecklistSummaryOut(
                 id=owner.id,
@@ -196,8 +245,9 @@ async def list_checklists(session: AsyncSession, user: User, project: Project) -
                 options=owner.options,
                 created_at=owner.created_at,
                 published_at=owner.published_at,
-                step_count=len(steps),
-                steps_done=sum(1 for st in steps if st.state == COMPLETE),
+                step_count=len(shown),
+                steps_done=sum(1 for st in shown if st.state == COMPLETE),
+                path=_path_out(owner.id, reconfiguration.evaluate(_path_steps(steps, live))),
             )
         )
     return out
@@ -263,9 +313,15 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
     live = await live_params(session, {s.sop_version_id for s in steps if s.sop_version_id and not s.added_by})
     customer_name = await _customer_name(session, project)
     out: list[ChecklistStepOut] = []
+    paths: list[PathOut] = []
     for owner, group in groups:
+        path = _path_out(owner.id, reconfiguration.evaluate(_path_steps(group, live)))
+        if path:
+            paths.append(path)
         for i, s in enumerate(group):
             locked, reason = _lock_of(group, i)
+            if s.blocked_reason:
+                locked, reason = True, s.blocked_reason
             params = {} if s.added_by else params_of(live, s.sop_version_id, s.title)
             lookup = step_settings.lookup_of(params)
             settings_out = step_settings.settings(params, customer_name)
@@ -307,9 +363,14 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                     skipped_by_name=names.get(s.skipped_by, "") if s.skipped_by else None,
                     skipped_at=s.skipped_at,
                     skip_reason=s.skip_reason,
+                    answers=s.answers or {},
+                    applies=s.applies,
+                    blocked_reason=s.blocked_reason,
+                    path_group=s.path_group,
+                    step_key=s.step_key,
                 )
             )
-    return ChecklistOut(limits=limits(settings), steps=out)
+    return ChecklistOut(limits=limits(settings), steps=out, paths=paths)
 
 
 async def evidence_file(session: AsyncSession, user: User, project: Project, evidence_id: uuid.UUID) -> StoredFile:
@@ -352,6 +413,8 @@ async def export_csv(session: AsyncSession, user: User, project: Project, settin
     writer.writerow(["Phase", "SN", "Task", "Status", "Start date", "End date", "Progress", "Evidence", "Comments"])
     counts: dict[str, int] = {}
     for s in data.steps:
+        if not s.applies:
+            continue  # hidden on this path: not on the sheet, not counted
         counts[s.phase] = counts.get(s.phase, 0) + 1
         row = [
             PHASE_LABELS[s.phase],
@@ -414,7 +477,7 @@ async def _own_checklist(session: AsyncSession, project: Project, checklist_id: 
 async def _in_use(session: AsyncSession, step: ChecklistStep) -> bool:
     """Whether engineers' work hangs on the step: it has moved on from pending, or has a server name, evidence or
     comments."""
-    if step.state != PENDING or step.server_name:
+    if step.state != PENDING or step.server_name or step.answers:
         return True
     if await _count_evidence(session, step.id):
         return True
@@ -438,7 +501,21 @@ async def _require_free(session: AsyncSession, owner: ProjectChecklist, steps: l
             )
 
 
+def _require_open(step: ChecklistStep) -> None:
+    """Nothing is written on a step that is hidden on this path, or blocked (reconfiguration checklists)."""
+    if not step.applies:
+        raise AppError(
+            "step_hidden",
+            "This step is not needed on this path.",
+            status=409,
+            reason="The answers on earlier steps say it does not apply.",
+        )
+    if step.blocked_reason:
+        raise AppError("step_blocked", "This step is blocked.", status=409, reason=step.blocked_reason)
+
+
 def _require_unlocked(steps: list[ChecklistStep], index: int) -> None:
+    _require_open(steps[index])
     locked, reason = _lock_of(steps, index)
     if locked:
         raise AppError("step_locked", "This step is locked.", status=409, reason=reason)
@@ -486,6 +563,9 @@ async def _require_entries(session: AsyncSession, user: User, project: Project, 
     name was saved, the suggested one is worked out here from the project's customer and stored; the browser sends no
     name with a completion."""
     params = await _params_of_step(session, step)
+    gaps = step_fields.missing(step_fields.fields_of(params), step.answers or {})
+    if gaps:
+        raise AppError("answers_required", f"Answer: {'; '.join(gaps)}.", status=409)
     slots = step_settings.slots_of(params)
     if slots:
         used = set(
@@ -529,19 +609,60 @@ async def save_server_name(session: AsyncSession, user: User, project: Project, 
     await session.flush()
 
 
+async def save_answers(
+    session: AsyncSession, user: User, project: Project, step_id: uuid.UUID, raw: dict[str, Any]
+) -> None:
+    """The currently assigned engineer saves the answers to a step's questions. They replace what was saved, are
+    checked against the step's fields, and are fixed once the step is complete (only an Admin reset reopens it). The
+    path through the checklist is worked out again from them. The log gets who, when and which questions, never the
+    answers themselves."""
+    await _engineer_write(session, user, project, "complete_step", "Your role cannot fill in checklist steps.")
+    steps, index = await _step(session, project, step_id, published_only=True)
+    step = steps[index]
+    _require_unlocked(steps, index)
+    if step.state == COMPLETE:
+        raise AppError(
+            "step_complete",
+            "This step is complete, so its answers are fixed.",
+            status=409,
+            reason="Only an Admin can reset the step so it can be answered again.",
+        )
+    fields = step_fields.fields_of(await _params_of_step(session, step))
+    if not fields:
+        raise AppError("no_questions", "This step asks no questions.", status=409)
+    answers, problem = step_fields.clean(fields, raw)
+    if problem:
+        raise AppError("invalid_answer", problem, status=400)
+    step.answers = answers
+    await session.flush()
+    result = await recalculate(session, steps)
+    await _note(
+        session,
+        user,
+        project,
+        step,
+        "checklist_answers_saved",
+        fields=sorted(answers),
+        recommendedStart=result.recommended_start,
+        severity=result.severity,
+    )
+
+
 async def skip(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID, reason: str) -> None:
     """Skips an optional step that has not been started, with a reason. It then counts as done. There is no undo for
     the engineer."""
     await _engineer_write(session, user, project, "complete_step", "Your role cannot skip checklist steps.")
     steps, index = await _step(session, project, step_id, published_only=True)
     step = steps[index]
+    _require_open(step)
     if not step_settings.can_skip(await _params_of_step(session, step)):
         raise AppError("not_skippable", "Only an optional step can be skipped.", status=409)
     if step.state != PENDING:
         raise AppError("step_started", "A step can be skipped only before it is started.", status=409)
-    waiting = next((i for i, s in enumerate(steps[:index]) if s.state != COMPLETE), None)
+    waiting = next((i for i, s in enumerate(steps[:index]) if s.applies and s.state != COMPLETE), None)
     if waiting is not None:
-        raise AppError("step_locked", f"Finish step {waiting + 1} first.", status=409)
+        number = sum(1 for s in steps[: waiting + 1] if s.applies)
+        raise AppError("step_locked", f"Finish step {number} first.", status=409)
     reason = reason.strip()
     if len(reason) < MIN_REASON:
         raise AppError(
@@ -552,6 +673,7 @@ async def skip(session: AsyncSession, user: User, project: Project, step_id: uui
     # the reason itself is kept on the step only, never in the log
     await _note(session, user, project, step, "step_skipped", reasonLength=len(reason))
     await session.flush()
+    await recalculate(session, steps)
 
 
 async def complete(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
@@ -573,6 +695,8 @@ async def complete(session: AsyncSession, user: User, project: Project, step_id:
         step.completed_at, step.completed_by = datetime.now(UTC), user.id
         await _note(session, user, project, step, "checklist_step_completed")
     await session.flush()
+    if step.state == COMPLETE:
+        await recalculate(session, steps)  # a finished format step unblocks what came after it
 
 
 async def untick(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
@@ -583,6 +707,7 @@ async def untick(session: AsyncSession, user: User, project: Project, step_id: u
     step = steps[index]
     if step.state == COMPLETE:
         raise forbidden("A complete step cannot be undone.", reason="Only an Admin can reset a complete step.")
+    _require_open(step)
     if step.state == AWAITING:
         await _drop_evidence(session, step.id)
         step.state = PENDING
@@ -710,6 +835,7 @@ async def remove_evidence(
         raise not_found("That file does not exist.")
     if step.state == COMPLETE:
         raise forbidden("Evidence on a complete step is locked.", reason="Only an Admin can change a complete step.")
+    _require_open(step)
     if row.uploaded_by != user.id:
         raise forbidden("You can only remove files you uploaded.")
     await session.execute(delete(StoredFile).where(StoredFile.id == row.file_id))
@@ -935,8 +1061,10 @@ async def reset_step(session: AsyncSession, user: User, project: Project, step_i
     step.state, step.done, step.completed_at, step.completed_by = PENDING, False, None, None
     step.skipped_at, step.skipped_by, step.skip_reason = None, None, None  # the saved server name is kept
     step.progress = 0
+    # the saved answers are kept, like the server name: the engineer sees them and may change them before finishing
     await _note(session, user, project, step, "checklist_step_reset")
     await session.flush()
+    await recalculate(session, steps)
 
 
 def _renumber(ordered: list[ChecklistStep]) -> None:
@@ -1230,9 +1358,12 @@ async def generate_checklist(
                 sop_step_id=step.id,
                 evidence_required=step.evidence_required,
                 evidence_hint=step.evidence_hint,
+                step_key=step.params.get("step_key"),
+                path_group=step.params.get("path_group"),
             )
         )
     await session.flush()
+    await recalculate(session, await checklist_steps(session, owner.id))
     await audit.record(
         session,
         actor=user,
