@@ -135,11 +135,12 @@ describe('new project', () => {
     expect(screen.queryByLabelText('Purpose')).not.toBeInTheDocument();
   });
 
-  it('shows nothing to upload until an entry path is chosen', async () => {
+  it('takes the order document before an entry path is chosen, and the report only after', async () => {
     renderApp(<AppRoutes />, { path: '/projects/new' });
     await screen.findByLabelText('Customer name');
-    expect(screen.getByText('Choose an entry path to add the documents.')).toBeInTheDocument();
-    expect(screen.queryByLabelText(/drop it here/)).not.toBeInTheDocument();
+    expect(orderInput()).toBeInTheDocument();
+    expect(screen.getByText('Choose an entry path to add the PrismSuite report.')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/drop it here, PrismSuite report/)).not.toBeInTheDocument();
   });
 
   it('offers all three options for post-audit, and only the PO/PI and the report for the other paths', async () => {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Card, FormField, Icon, Notice, PageHead, SegmentedControl } from '@/components';
 import { useActor } from '@/app/actor';
@@ -9,10 +9,17 @@ import { isValidGstin } from '@/domain/gstin';
 import { ENTRY_PATHS } from '@/domain/projects';
 import { can } from '@/domain/permissions';
 import { useAction } from '@/lib/useAction';
+import { PleaseCheck } from './PleaseCheck';
 import { SitePicker } from './SitePicker';
-import { StartingDocuments } from './StartingDocuments';
+import { OrderDocument, StartingDocuments } from './StartingDocuments';
 
-const EMPTY = { name: '', gstin: '', address: '', contact: '', email: '' };
+const EMPTY = { name: '', gstin: '', address: '', contact: '', email: '', phone: '' };
+const FIELDS = Object.keys(EMPTY);
+export const NOT_FOUND = 'Customer details were not found in this PI';
+const FROM_PI = 'Read from the PI. Check it before you create the project.';
+
+/* The customer with the fields that were read from a PI (and not edited since) emptied again */
+const withoutFills = (customer, filled) => ({ ...customer, ...Object.fromEntries(Object.keys(filled).map((k) => [k, ''])) });
 
 export default function NewProjectPage() {
   const api = useApi();
@@ -27,6 +34,65 @@ export default function NewProjectPage() {
   const [siteIds, setSiteIds] = useState([]);
   const [siteDrafts, setSiteDrafts] = useState([]);
   const [touched, setTouched] = useState(false);
+  // what the PI filled in and nobody has edited since: each of these shows "Please check"
+  const [filled, setFilled] = useState({});
+  const [piRead, setPiRead] = useState(''); // '', 'reading' or 'not found'
+  const latest = useRef({ customer: EMPTY, chosen: null, filled: {} });
+  useEffect(() => {
+    latest.current = { customer, chosen, filled };
+  });
+
+  // The order document is read in the browser the moment it is chosen (nothing is saved or sent). Empty fields are
+  // filled and marked; typed ones are kept; nothing happens for an existing customer; removing the file takes back
+  // what it filled in and nobody edited.
+  useEffect(() => {
+    const file = docs.order;
+    const readable = file && docs.orderType === 'pi' && fileKind(file) === 'pdf';
+    const { customer: now, filled: marks } = latest.current;
+    const base = withoutFills(now, marks);
+    if (!readable) {
+      if (Object.keys(marks).length) {
+        setCustomer(base);
+        setFilled({});
+      }
+      setPiRead('');
+      return undefined;
+    }
+    let current = true;
+    setPiRead('reading');
+    Promise.resolve()
+      .then(() => api.readPiCustomer(file))
+      .catch(() => null)
+      .then((found) => {
+        if (!current) return;
+        const { customer: typed, chosen: existing, filled: before } = latest.current;
+        const empty = withoutFills(typed, before);
+        if (existing) {
+          setPiRead('');
+          return;
+        }
+        if (!found) {
+          setCustomer(empty);
+          setFilled({});
+          setPiRead('not found');
+          return;
+        }
+        const marks2 = {};
+        const next = { ...empty };
+        for (const key of FIELDS) {
+          if (!empty[key].trim() && found[key]) {
+            next[key] = found[key];
+            marks2[key] = true;
+          }
+        }
+        setCustomer(next);
+        setFilled(marks2);
+        setPiRead('');
+      });
+    return () => {
+      current = false;
+    };
+  }, [api, docs.order, docs.orderType]);
 
   useEffect(() => {
     if (chosen) return undefined;
@@ -45,7 +111,19 @@ export default function NewProjectPage() {
     setSiteIds([]);
   };
 
-  const set = (key) => (e) => setCustomer({ ...customer, [key]: e.target.value });
+  const set = (key) => (e) => {
+    setCustomer({ ...customer, [key]: e.target.value });
+    // editing a field takes its "Please check" away
+    setFilled((f) => Object.fromEntries(Object.entries(f).filter(([k]) => k !== key)));
+  };
+  const checked = (key, hint) =>
+    filled[key] ? (
+      <>
+        {hint} <PleaseCheck title={FROM_PI} />
+      </>
+    ) : (
+      hint
+    );
   const errors = {
     name: !chosen && !customer.name.trim() ? 'Enter the customer name.' : undefined,
     gstin:
@@ -105,6 +183,7 @@ export default function NewProjectPage() {
       <PageHead title="New project" sub="Name the customer and how the work came about. You add the documents here too." />
 
       <form onSubmit={submit} noValidate className="stack">
+        <OrderDocument value={docs} onChange={setDocs} disabled={busy || !can(actor, 'upload')} />
         <Card title="Customer">
           {chosen ? (
             <Notice
@@ -120,25 +199,38 @@ export default function NewProjectPage() {
             </Notice>
           ) : (
             <>
+              {piRead === 'reading' && (
+                <p role="status" className="muted">
+                  Reading the PI for the customer details...
+                </p>
+              )}
+              {piRead === 'not found' && (
+                <p role="status" className="muted">
+                  {NOT_FOUND}
+                </p>
+              )}
               <div className="form-grid">
-                <FormField label="Customer name" error={touched ? errors.name : undefined}>
+                <FormField label="Customer name" hint={checked('name')} error={touched ? errors.name : undefined}>
                   {(f) => <input {...f.control} className="input" value={customer.name} onChange={set('name')} autoComplete="off" />}
                 </FormField>
                 <FormField
                   label="GSTIN"
-                  hint="Optional. Used to recognise a returning customer."
+                  hint={checked('gstin', 'Optional. Used to recognise a returning customer.')}
                   error={touched || customer.gstin.length >= 15 ? errors.gstin : undefined}
                 >
                   {(f) => <input {...f.control} className="input" value={customer.gstin} onChange={set('gstin')} autoComplete="off" />}
                 </FormField>
-                <FormField label="Address">
+                <FormField label="Address" hint={checked('address')}>
                   {(f) => <input {...f.control} className="input" value={customer.address} onChange={set('address')} />}
                 </FormField>
-                <FormField label="Contact person">
+                <FormField label="Contact person" hint={checked('contact')}>
                   {(f) => <input {...f.control} className="input" value={customer.contact} onChange={set('contact')} />}
                 </FormField>
-                <FormField label="Contact email" error={touched ? errors.email : undefined}>
+                <FormField label="Contact email" hint={checked('email')} error={touched ? errors.email : undefined}>
                   {(f) => <input {...f.control} type="email" className="input" value={customer.email} onChange={set('email')} />}
+                </FormField>
+                <FormField label="Contact phone" hint={checked('phone', 'Optional.')}>
+                  {(f) => <input {...f.control} type="tel" className="input" value={customer.phone} onChange={set('phone')} />}
                 </FormField>
               </div>
               {matches.map(({ customer: c, reason }) => (
