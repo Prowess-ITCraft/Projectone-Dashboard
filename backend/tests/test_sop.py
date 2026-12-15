@@ -463,9 +463,9 @@ async def _seed_all(database: Database) -> Any:
 
 
 async def test_the_seed_loads_the_server_set_with_its_phases_and_params(database: Database) -> None:
-    assert await _seed_all(database) == [True, True]
+    assert await _seed_all(database) == [True, True, True]
     async with database.sessions() as session:
-        server = (await session.execute(select(SopSet).where(SopSet.module_type == "server"))).scalar_one()
+        server = (await session.execute(select(SopSet).where(SopSet.key == "server-installation-new"))).scalar_one()
         assert (server.key, server.work_type) == ("server-installation-new", "new")
         version = (await session.execute(select(SopVersion).where(SopVersion.sop_set_id == server.id))).scalar_one()
         assert (version.version, version.status) == (5, "published")
@@ -481,14 +481,16 @@ async def test_the_seed_loads_the_server_set_with_its_phases_and_params(database
 
 
 async def test_seeding_twice_changes_nothing(database: Database) -> None:
-    assert await _seed_all(database) == [True, True]
+    assert await _seed_all(database) == [True, True, True]
     async with database.sessions() as session:
         before = (await session.execute(select(func.count()).select_from(SopStep))).scalar_one()
-    assert await _seed_all(database) == [False, False]
+    assert await _seed_all(database) == [False, False, False]
     async with database.sessions() as session:
-        assert (await session.execute(select(func.count()).select_from(SopStep))).scalar_one() == before == 53
-        assert (await session.execute(select(func.count()).select_from(SopSet))).scalar_one() == 2
-        assert (await session.execute(select(func.count()).select_from(SopVersion))).scalar_one() == 2
+        assert (
+            (await session.execute(select(func.count()).select_from(SopStep))).scalar_one() == before == 97
+        )  # 12 general, 41 server, 44 reconfiguration
+        assert (await session.execute(select(func.count()).select_from(SopSet))).scalar_one() == 3
+        assert (await session.execute(select(func.count()).select_from(SopVersion))).scalar_one() == 3
 
 
 async def test_the_sop_api_returns_the_params_and_a_server_checklist_copies_every_unconditional_step(
