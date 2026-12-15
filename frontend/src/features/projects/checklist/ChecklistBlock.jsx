@@ -2,12 +2,13 @@ import { useId, useState } from 'react';
 import { Card, Notice, SegmentedControl, StatusBadge } from '@/components';
 import { useApi, useApiQuery } from '@/data/api';
 import { DraftChecklist } from './DraftChecklist';
+import { WORK_TYPE_EXISTING, WORK_TYPE_NEW, firstWorkType } from './workType';
 import { PublishedChecklist } from './PublishedChecklist';
 import { useWrite } from './useWrite';
 
 const WORK_TYPES = [
-  ['new', 'New installation'],
-  ['existing', 'Existing setup'],
+  [WORK_TYPE_NEW, 'New installation'],
+  [WORK_TYPE_EXISTING, 'Existing setup'],
 ];
 const STATES = {
   none: { label: 'No checklist', tone: 'neutral' },
@@ -23,10 +24,11 @@ function whySuggested({ matched, source, more }) {
 }
 
 /* Modules do not record the kind of work, so the Admin chooses it when generating */
-function Generate({ projectId, name, module, why, write, state }) {
+function Generate({ projectId, name, module, entryPath, why, write, state }) {
   const api = useApi();
   const id = useId();
-  const [workType, setWorkType] = useState(WORK_TYPES[0][0]);
+  // a server in a restructuring project starts as an existing setup; the Admin can still choose another
+  const [workType, setWorkType] = useState(firstWorkType(module, entryPath));
   const [chosen, setChosen] = useState(null); // the Admin's own Yes or No; null while they have not touched it
 
   const query = useApiQuery(
@@ -118,11 +120,11 @@ function Generate({ projectId, name, module, why, write, state }) {
 }
 
 /* One component of the project and its checklist: none, draft or published */
-export function ChecklistBlock({ projectId, name, module, checklist, steps, why, lookup }) {
+export function ChecklistBlock({ projectId, name, module, checklist, steps, path, hidden, entryPath, why, lookup }) {
   const [write, state] = useWrite();
   const kind = checklist?.status ?? 'none';
   const badge = STATES[kind];
-  const shared = { projectId, name, checklist, steps, why, write, state, lookup };
+  const shared = { projectId, name, checklist, steps, path, hidden, why, write, state, lookup };
 
   return (
     <section aria-label={name}>
@@ -139,7 +141,7 @@ export function ChecklistBlock({ projectId, name, module, checklist, steps, why,
             {state.error}
           </Notice>
         )}
-        {kind === 'none' && <Generate {...shared} module={module} />}
+        {kind === 'none' && <Generate {...shared} module={module} entryPath={entryPath} />}
         {kind === 'draft' && <DraftChecklist {...shared} />}
         {kind === 'published' && <PublishedChecklist {...shared} />}
       </Card>

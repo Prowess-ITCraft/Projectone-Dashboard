@@ -454,6 +454,35 @@
     flex: 1 1 240px;
     min-width: 0;
   }
+  /* the questions of a step, the answers once saved, and the path banner */
+  .ck-questions {
+    display: grid;
+    gap: var(--space-12);
+  }
+  .ck-check {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-8);
+  }
+  .ck-answers {
+    display: grid;
+    gap: var(--space-4);
+    margin: var(--space-8) 0 0;
+    font-size: var(--fs-label);
+  }
+  .ck-answers dt {
+    color: var(--mut);
+  }
+  .ck-answers dd {
+    margin: 0;
+    white-space: pre-line;
+  }
+  .ck-path {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-8) var(--space-12);
+  }
   .ev-slot {
     margin-bottom: var(--space-16);
   }

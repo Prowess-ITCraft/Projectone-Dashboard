@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { CheckCircleIcon, LockIcon } from '@phosphor-icons/react';
 import { StatusBadge } from '@/components';
+import { missingAnswers } from '@/domain/stepFields';
 import { formatTimestamp } from '../labels';
 import { LookupPanel } from '../lookup/LookupPanel';
 import { StepComments } from '../StepComments';
@@ -8,6 +9,7 @@ import { STEP_STATES } from './constants';
 import { EvidenceList } from './EvidenceList';
 import { EvidenceUpload } from './EvidenceUpload';
 import { ServerName, unsavedName, usedName } from './ServerName';
+import { AnswerList, StepQuestions, unsavedAnswers } from './StepQuestions';
 import { StepInfo } from './StepInfo';
 import { isSkipped, StepValues } from './StepValues';
 
@@ -21,6 +23,7 @@ const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 export function EngineerStep({ projectId, step, number, current, lockedText, limits, may, own, busy, actions, drag, lookup }) {
   const [opened, setOpened] = useState(null);
   const [draftName, setDraftName] = useState(null); // what is typed in the server name box
+  const [draftAnswers, setDraftAnswers] = useState({}); // what is typed in the questions, since the last save
   const complete = step.state === 'complete';
   const awaiting = step.state === 'awaiting_evidence';
   const locked = !complete && step.locked;
@@ -33,10 +36,15 @@ export function EngineerStep({ projectId, step, number, current, lockedText, lim
   const missing = slots.filter((slot) => !step.evidence.some((e) => e.slot === slot.key));
   const asksName = Boolean(step.settings?.asksServerName);
   const namable = may.complete && active && asksName;
+  const fields = step.settings?.fields ?? [];
+  const answerable = may.complete && active && fields.length > 0;
+  const unanswered = fields.length ? missingAnswers(fields, step.answers ?? {}) : [];
   // what still stands between the engineer and Complete
   const needs = [
     asksName && !usedName(step) && 'Save a server name to complete this step.',
     namable && unsavedName(step, draftName) && 'Save the name you typed before completing this step.',
+    answerable && unsavedAnswers(step, draftAnswers) && 'Save your answers before completing this step.',
+    answerable && unanswered.length > 0 && `Answer: ${unanswered.join('; ')}.`,
     missing.length > 0 && `Add a file for: ${missing.map((slot) => slot.label).join('; ')}.`,
     !slots.length && step.evidenceRequired !== false && !step.evidence.length && 'Add at least one evidence file to complete this step.',
   ].filter(Boolean);
@@ -95,10 +103,21 @@ export function EngineerStep({ projectId, step, number, current, lockedText, lim
       )}
       {locked && (
         <p className="ck-progress">
-          <LockIcon size={15} aria-hidden="true" /> {lockedText}
+          <LockIcon size={15} aria-hidden="true" /> {step.blockedReason ?? lockedText}
         </p>
       )}
 
+      {answerable ? (
+        <StepQuestions
+          step={step}
+          draft={draftAnswers}
+          onDraft={setDraftAnswers}
+          busy={busy}
+          onSave={async (answers) => (await actions.saveAnswers(answers)) && setDraftAnswers({})}
+        />
+      ) : (
+        <AnswerList step={step} />
+      )}
       {step.lookup && <LookupPanel step={step} source={lookup} />}
       {namable && <ServerName step={step} draft={draftName} onDraft={setDraftName} busy={busy} onSave={actions.saveName} />}
 

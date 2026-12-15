@@ -8,7 +8,7 @@ const id = (prefix) => `${prefix}-${++seq}`;
 
 export function withServer(
   api,
-  { users = [], me = null, notifications = [], steps = {}, lines = {}, passwords = {}, sops = {}, draftOptions = {} } = {},
+  { users = [], me = null, notifications = [], steps = {}, lines = {}, passwords = {}, sops = {}, draftOptions = {}, paths = {} } = {},
 ) {
   const state = {
     users: users.map((u) => ({ active: true, mustChangePassword: false, lastLoginAt: null, createdAt: 0, ...u })),
@@ -16,6 +16,7 @@ export function withServer(
     notifications: notifications.map((n) => ({ read: false, createdAt: 0, ...n })),
     steps,
     lines,
+    paths, // projectId -> what the answers say to do (the server works it out; the fake is told)
     sops,
     checklists: {},
     passwords: { ...passwords },
@@ -69,8 +70,18 @@ export function withServer(
         const own = order.filter((x) => x.checklistId === s.checklistId);
         const i = own.indexOf(s);
         const locked = i > 0 && own[i - 1].state !== 'complete';
-        return { ...s, done: s.state === 'complete', locked, lockedReason: locked ? `Complete step ${i} first` : null };
+        const blocked = s.blockedReason ?? null;
+        return {
+          ...s,
+          answers: s.answers ?? {},
+          applies: s.applies !== false,
+          blockedReason: blocked,
+          done: s.state === 'complete',
+          locked: locked || Boolean(blocked),
+          lockedReason: blocked ?? (locked ? `Complete step ${i} first` : null),
+        };
       }),
+      paths: state.paths[projectId] ?? [],
     };
   };
   const record = (...call) => {
@@ -212,8 +223,8 @@ export function withServer(
             status,
             past: gone || status !== 'in_progress',
             handedOver: state.handedOver.has(project.id),
-            stepCount: steps.length,
-            stepsDone: steps.filter((x) => x.state === 'complete').length,
+            stepCount: steps.filter((x) => x.applies !== false).length,
+            stepsDone: steps.filter((x) => x.applies !== false && x.state === 'complete').length,
           };
         }),
       );
@@ -271,6 +282,11 @@ export function withServer(
       if (step.state === 'complete') fail('A complete step cannot be undone.', 'forbidden', 403);
       step.state = 'pending';
       step.evidence = [];
+      return changed(null);
+    },
+    async saveAnswers(projectId, stepId, answers) {
+      record('saveAnswers', projectId, stepId, answers);
+      find(projectId, stepId).answers = { ...answers };
       return changed(null);
     },
     async saveServerName(projectId, stepId, name) {

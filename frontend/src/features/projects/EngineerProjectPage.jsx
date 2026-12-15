@@ -4,6 +4,7 @@ import { homeFor } from '@/app/navigation';
 import { ErrorState, Icon, LoadingState, Notice, PageHead, TabNav } from '@/components';
 import { useApiQuery } from '@/data/api';
 import ChecklistTab from './ChecklistTab';
+import { PathBadges } from './checklist/PathBanner';
 import WorkLinesTab from './WorkLinesTab';
 
 const ENDED = { closed: 'completed', cancelled: 'cancelled', on_hold: 'on hold' };
@@ -30,7 +31,7 @@ export default function EngineerProjectPage() {
     return <ErrorState title="This project could not be opened" message={error?.message} onRetry={reload} />;
   }
 
-  const [{ project, lines }, mine] = data;
+  const [{ project, lines, paths }, mine] = data;
   const row = mine.find((p) => p.id === project.id);
   // a past project (handed over, removed, or not in progress) is view only; so is one missing from the list
   const viewOnly = !row || row.past;
@@ -46,7 +47,13 @@ export default function EngineerProjectPage() {
         <Icon name="ArrowLeft" size={14} />
         My work
       </Link>
-      <PageHead title={project.customerName || 'Project'} sub={project.number} />
+      <PageHead title={project.customerName || 'Project'} sub={project.number}>
+        {paths.some((p) => p.badges.length > 0) && (
+          <div className="head-badges">
+            <PathBadges paths={paths} />
+          </div>
+        )}
+      </PageHead>
       {viewOnly && <Notice tone="warning">{viewOnlyLine(row)}</Notice>}
       {error && <Notice tone="warning">The latest changes could not be loaded. {error.message}</Notice>}
       <TabNav items={tabs} label="Project sections" />

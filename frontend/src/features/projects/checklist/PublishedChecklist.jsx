@@ -8,6 +8,8 @@ import { CHECKLIST_PHASES, progressOf, STEP_STATES } from './constants';
 import { EvidenceList } from './EvidenceList';
 import { StepDialog } from './StepDialog';
 import { LookupPanel } from '../lookup/LookupPanel';
+import { PathBanner } from './PathBanner';
+import { AnswerList } from './StepQuestions';
 import { StepInfo } from './StepInfo';
 import { isSkipped, StepValues } from './StepValues';
 
@@ -17,7 +19,7 @@ const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
   A published checklist: progress, evidence and comments per step. The Admin can still add steps, edit their text and
   reset a step the engineer has started. `why` is set when the project is not in progress.
 */
-export function PublishedChecklist({ projectId, name, checklist, steps, why, write, state, lookup }) {
+export function PublishedChecklist({ projectId, name, checklist, steps, path, hidden, why, write, state, lookup }) {
   const api = useApi();
   const [editing, setEditing] = useState(null); // 'new' or a step
   const [resetting, setResetting] = useState(null);
@@ -43,6 +45,7 @@ export function PublishedChecklist({ projectId, name, checklist, steps, why, wri
 
   return (
     <div className="stack">
+      <PathBanner path={path} hidden={hidden} />
       <p className="note num">{`${done} of ${total} steps done, ${inProgress} in progress, ${pending} pending (${pct}%)`}</p>
       {CHECKLIST_PHASES.map(([phase, label]) => {
         const rows = steps.filter((s) => s.phase === phase);
@@ -102,6 +105,7 @@ export function PublishedChecklist({ projectId, name, checklist, steps, why, wri
                           : ''}
                       </p>
                       <StepValues step={step} />
+                      <AnswerList step={step} />
                       {step.lookup && <LookupPanel step={step} source={lookup} />}
                       {shown && (
                         <div className="ck-detail step-panels">

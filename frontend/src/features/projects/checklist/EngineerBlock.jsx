@@ -4,6 +4,7 @@ import { useApi } from '@/data/api';
 import { ConfirmDialog } from './ConfirmDialog';
 import { CHECKLIST_PHASES, progressOf } from './constants';
 import { EngineerStep } from './EngineerStep';
+import { PathBanner } from './PathBanner';
 import { SkipDialog } from './SkipDialog';
 import { useWrite } from './useWrite';
 
@@ -23,7 +24,7 @@ const QUESTIONS = {
   order they are done in. With `viewOnly` there is no write control at all. A refusal (403 or 409) is shown here, so it
   stays on screen after the refresh has taken away the control that caused it.
 */
-export function EngineerBlock({ projectId, name, steps, limits, actorId, allowed, viewOnly, lookup }) {
+export function EngineerBlock({ projectId, name, steps, path, hidden, limits, actorId, allowed, viewOnly, lookup }) {
   const api = useApi();
   const [write, state] = useWrite();
   const [confirm, setConfirm] = useState(null); // { kind: 'delete' | 'undo', step }
@@ -88,6 +89,7 @@ export function EngineerBlock({ projectId, name, steps, limits, actorId, allowed
         if (step.state === 'pending') await api.completeStep(projectId, step.id);
         for (const file of files) await api.addEvidence(projectId, step.id, file, slot);
       }),
+    saveAnswers: async (answers) => (await write(() => api.saveAnswers(projectId, step.id, answers))) === 'ok',
     saveName: async (name) => (await write(() => api.saveServerName(projectId, step.id, name))) === 'ok',
     skip: () => {
       state.clear();
@@ -119,6 +121,7 @@ export function EngineerBlock({ projectId, name, steps, limits, actorId, allowed
       <Card title={name} hint={<span className="num">{`${done} of ${total} steps done`}</span>}>
         <div className="stack">
           <progress className="ck-bar" max={100} value={pct} aria-label={`Progress of ${name}`} />
+          <PathBanner path={path} hidden={hidden} />
           {state.error && !skipping && (
             <Notice
               tone="error"

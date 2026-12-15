@@ -78,12 +78,24 @@ const toStep = (s) => ({
         serverNameSuggestion: s.settings.server_name_suggestion,
         evidenceSlots: s.settings.evidence_slots,
         subPoints: s.settings.sub_points,
+        fields: (s.settings.fields ?? []).map((f) => ({
+          key: f.key,
+          type: f.type,
+          label: f.label,
+          required: f.required,
+          requiredIf: f.required_if ?? null,
+        })),
       }
     : null,
   serverName: s.server_name ?? null,
   skippedByName: s.skipped_by_name ?? null,
   skippedAt: s.skipped_at ? Date.parse(s.skipped_at) : null,
   skipReason: s.skip_reason ?? null,
+  answers: s.answers ?? {},
+  applies: s.applies !== false,
+  blockedReason: s.blocked_reason ?? null,
+  stepKey: s.step_key ?? null,
+  pathGroup: s.path_group ?? null,
   addedByName: s.added_by_name ?? null,
   addedAt: s.added_at ? Date.parse(s.added_at) : null,
   addReason: s.add_reason ?? null,
@@ -93,7 +105,18 @@ const toStep = (s) => ({
   comments: s.comments.map(toComment),
 });
 const toLimits = (l) => ({ maxBytes: l.max_bytes, maxFiles: l.max_files, accepted: l.accepted, acceptedText: l.accepted_text });
-const toChecklist = (c) => ({ limits: toLimits(c.limits), steps: c.steps.map(toStep) });
+/* What the answers say to do on a server reconfiguration checklist: where to start, why, and the badges */
+const toPath = (p) =>
+  p && {
+    checklistId: p.checklist_id,
+    recommendedStart: p.recommended_start,
+    recommendedStartLabel: p.recommended_start_label,
+    severity: p.severity,
+    reason: p.reason,
+    badges: p.badges,
+    blockedCount: p.blocked_count,
+  };
+const toChecklist = (c) => ({ limits: toLimits(c.limits), steps: c.steps.map(toStep), paths: (c.paths ?? []).map(toPath) });
 
 const toSummary = (c) => ({
   id: c.id,
@@ -104,6 +127,7 @@ const toSummary = (c) => ({
   options: c.options ?? {},
   stepCount: c.step_count,
   stepsDone: c.steps_done,
+  path: toPath(c.path ?? null),
   publishedAt: c.published_at ? Date.parse(c.published_at) : null,
 });
 
@@ -296,6 +320,7 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
           slot,
         }),
       ),
+    saveAnswers: (projectId, stepId, answers) => changed(client.put(`${stepPath(projectId, stepId)}/answers`, { answers })),
     saveServerName: (projectId, stepId, name) => changed(client.put(`${stepPath(projectId, stepId)}/server-name`, { name })),
     skipStep: (projectId, stepId, reason) => changed(client.post(`${stepPath(projectId, stepId)}/skip`, { reason })),
     removeEvidence: (projectId, stepId, evidenceId) =>

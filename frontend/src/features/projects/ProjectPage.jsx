@@ -7,6 +7,8 @@ import { entryPathLabel, PROJECT_STATUS, statusOf } from '@/domain/projects';
 import { can } from '@/domain/permissions';
 import { PrismSuiteBadge } from '@/features/customers/PrismSuiteBadge';
 import { ProjectEngineers } from './AssignEngineers';
+import { PathBadges } from './checklist/PathBanner';
+import { useAutoRefresh } from './checklist/useAutoRefresh';
 import AdminChecklists from './AdminChecklists';
 import { useEngineers } from './useEngineers';
 import { formatDate } from './labels';
@@ -20,6 +22,13 @@ import EngineerProjectPage from './EngineerProjectPage';
 export default function ProjectPage() {
   const { actor } = useActor();
   return can(actor, 'view_all_projects') ? <AdminProjectPage /> : <EngineerProjectPage />;
+}
+
+/* Format required, Format recommended or Blocked, when a published checklist of the project says so */
+function PathStatus({ projectId }) {
+  const { data, reload } = useApiQuery(async (api) => (api.listChecklists ? api.listChecklists(projectId) : []), [projectId]);
+  useAutoRefresh(reload);
+  return <PathBadges paths={(data ?? []).filter((c) => c.status === 'published').map((c) => c.path)} />;
 }
 
 function AdminProjectPage() {
@@ -56,6 +65,7 @@ function AdminProjectPage() {
       >
         <div className="head-badges">
           <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+          <PathStatus projectId={project.id} />
           {audited && <PrismSuiteBadge />}
         </div>
       </PageHead>
