@@ -184,26 +184,58 @@ const found = (lines, pattern) => {
   return '';
 };
 
-/* The "Bill To" block: the left hand lines under the label, up to "Ship To" or the greeting */
+/* The labels of the right hand column (date and references), where the customer's block ends */
+const RIGHT_COLUMN = /^\s*(date|pi\s*ref|quote\s*ref|po\s*(no|date))\b/i;
+const PHONE_LABEL = /^(contact\s*(number|no\b\.?|phone|mobile|mob\b\.?|tel\b\.?)|phone|mobile|mob\b\.?|tel\b\.?|ph\b\.?)\s*[:.-]/i;
+const MIN_PHONE_DIGITS = 6;
+
+/* A phone number as written ("+91 98765 43210"), kept only when it has enough digits to be one */
+function cleanPhone(value) {
+  const text = String(value ?? '')
+    .replace(/[^\d+()\-/ ]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text.replace(/\D/g, '').length >= MIN_PHONE_DIGITS ? text : '';
+}
+
+/*
+  The "Bill To" block: the lines under the label in the left hand column, up to "Ship To" or the greeting. The column
+  ends where the right hand column (date, references) starts, whatever the page margin is. The block at the top right
+  of the page is the issuer's own and is above the label and in the other column, so it is never read.
+*/
 function billTo(lines) {
-  const customer = { name: '', address: '', gstin: '', contact: '', email: '' };
+  const customer = { name: '', address: '', gstin: '', contact: '', email: '', phone: '' };
   const at = lines.findIndex((l) => l.cells.some((c) => /^\s*bill\s*to\b/i.test(c.text)));
   if (at === -1) return customer;
   const label = lines[at].cells.find((c) => /^\s*bill\s*to\b/i.test(c.text));
+  const right = lines.flatMap((l) => l.cells).filter((c) => c.x > label.x + 150 && RIGHT_COLUMN.test(c.text));
+  const edge = right.length ? Math.min(...right.map((c) => c.x)) - 5 : label.x + 250;
   const address = [];
   for (const line of lines.slice(at + 1)) {
-    const text = join(line.cells.filter((c) => c.x >= label.x - 5 && c.x < label.x + 250));
+    const text = join(line.cells.filter((c) => c.x >= label.x - 5 && c.x < edge));
     if (/^(ship\s*to|dear\b|please\b|s[rl]\b)/i.test(text)) break;
     if (!text) continue;
     const field = (pattern) => pattern.exec(text)?.[1]?.trim();
     if (!customer.name) customer.name = text;
     else if (/^e-?mail/i.test(text)) customer.email = field(/:\s*(\S+@\S+)/) ?? '';
     else if (/^contact\s*person/i.test(text)) customer.contact = field(/:\s*(.+)$/) ?? '';
+    else if (PHONE_LABEL.test(text)) customer.phone = customer.phone || cleanPhone(field(/[:.-]\s*(.+)$/));
     else if (/^contact/i.test(text)) continue;
     else if (/^gstin/i.test(text)) customer.gstin = field(/:\s*([0-9A-Z]{15})/i) ?? '';
     else address.push(text.replace(/,$/, ''));
   }
   return { ...customer, address: address.join(', ') };
+}
+
+/*
+  The customer's details from the "Bill To" block of the first page, or null when there is none to read: a scan (no
+  text) or a page without the block. It needs no order table, so it works on a PI the line reader cannot read.
+*/
+export function readCustomer(pages) {
+  const characters = pages.flat().reduce((n, i) => n + i.text.replace(/\s/g, '').length, 0);
+  if (characters < MIN_TEXT || !pages[0]) return null;
+  const customer = billTo(toLines(pages[0]));
+  return Object.values(customer).some(Boolean) ? customer : null;
 }
 
 /*

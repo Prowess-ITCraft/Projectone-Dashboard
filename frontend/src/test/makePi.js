@@ -22,17 +22,48 @@ export const SUPPORT_ROW = {
 };
 export const ROWS = [SERVER_ROW, SETUP_ROW, CLIENT_ROW, SUPPORT_ROW];
 
-const head = [
-  at(250, 694, 'PROFORMA INVOICE'),
-  at(X.label, 678, 'Bill To,'),
-  at(X.label, 665, 'M/S XXXXXX Limited'),
-  at(X.label, 652, 'Plot 1, Example Estate,'),
-  at(X.label, 639, 'Sample City 400001'),
-  at(X.label, 626, 'Contact Person Name: A. Contact'),
-  at(X.label, 613, 'GSTIN/UIN : 27AAAAA0000A1Z5'),
-  at(X.label, 560, 'Ship To,'),
-  at(X.label, 547, 'M/S XXXXXX Limited'),
-];
+/*
+  The customer block under "Bill To," in the templates the reader knows. `margin` is where the left column starts (63 on
+  a Letter page, 18 on a page with a narrow margin). `block` is how much of it the template prints: "basic" name and
+  address only, "default" also the contact person and GSTIN, "labelled" every labelled line (email, contact person,
+  contact number, GSTIN), "none" no Bill To block at all. The issuer's own block at the top right is printed too when
+  `issuer` is true. Everything is invented.
+*/
+export const ISSUER = { phone: '000 0000 000', email: 'issuer-test@example.invalid', gstin: '99ZZZZZ9999Z9Z9' };
+export const CUSTOMER = {
+  email: 'contact@xxxxxx.example.invalid',
+  phone: '+91 90000 00000',
+};
+
+function headFor({ margin, block, issuer }) {
+  const x = margin;
+  const right = margin === 63 ? 391 : 396;
+  const top = [at(250, 694, 'PROFORMA INVOICE')];
+  if (issuer)
+    top.push(
+      at(right, 760, '1/A-1, Example Road, Sample City'),
+      at(right, 747, `Ph: ${ISSUER.phone}`),
+      at(right, 734, `Email: ${ISSUER.email}`),
+      at(right, 721, `GSTIN No: ${ISSUER.gstin}`),
+    );
+  if (block === 'none') return top;
+  const lines = ['Bill To,', 'M/S XXXXXX Limited', 'Plot 1, Example Estate,', 'Sample City 400001'];
+  if (block === 'default') lines.push('Contact Person Name: A. Contact', 'GSTIN/UIN : 27AAAAA0000A1Z5');
+  if (block === 'labelled') {
+    lines.push(
+      `Email ID: ${CUSTOMER.email}`,
+      'Contact Person Name: A. Contact',
+      `Contact Number: ${CUSTOMER.phone}`,
+      'GSTIN/UIN : 27AAAAA0000A1Z5',
+    );
+  }
+  return [
+    ...top,
+    ...lines.map((text, i) => at(x, 678 - i * 13, text)),
+    at(x, 678 - lines.length * 13 - 20, 'Ship To,'),
+    at(x, 678 - lines.length * 13 - 33, 'M/S XXXXXX Limited'),
+  ];
+}
 
 const tableHeader = (y) => [
   at(X.sr, y, 'Sr No'),
@@ -47,18 +78,28 @@ const tableHeader = (y) => [
   a price of its own. A row with `continued` has no number or quantity: its text carries on from the page before.
   `number` and `date` can be left empty.
 */
-export function makePi({ pages = [ROWS], number = 'TEST/PI/0001', date = '5th March, 2026', trailingHeaderPage = false } = {}) {
+export function makePi({
+  pages = [ROWS],
+  number = 'TEST/PI/0001',
+  date = '5th March, 2026',
+  trailingHeaderPage = false,
+  margin = 63,
+  block = 'default',
+  issuer = true,
+} = {}) {
+  const head = headFor({ margin, block, issuer });
+  const right = margin === 63 ? X.right : 396;
   let no = 0;
   const built = pages.map((rows, i) => {
     const out =
       i === 0
         ? [
             ...head,
-            at(X.right, 645, `Date : ${date}`),
-            at(X.right, 632, `PI Ref No: ${number}`),
-            at(X.right, 619, 'Quote Ref No: TEST/Q/0001'),
-            at(X.right, 560, 'PO Date : 04-03-2026'),
-            at(X.right, 547, 'PO No : TEST-PO-1'),
+            at(right, 645, `Date : ${date}`),
+            at(right, 632, `PI Ref No: ${number}`),
+            at(right, 619, 'Quote Ref No: TEST/Q/0001'),
+            at(right, 560, 'PO Date : 04-03-2026'),
+            at(right, 547, 'PO No : TEST-PO-1'),
             ...tableHeader(500),
           ]
         : tableHeader(760);

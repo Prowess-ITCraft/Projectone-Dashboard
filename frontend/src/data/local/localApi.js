@@ -12,7 +12,7 @@ import { NO_CHECKLIST } from '@/domain/modules';
 import { isValidGstin, normaliseGstin } from '@/domain/gstin';
 import { isAudited, isValidEmail, matchCustomers } from '@/domain/customers';
 import { sha256Hex } from '@/lib/sha256';
-import { readPiFile } from './readPiFile';
+import { readPiCustomerFile, readPiFile } from './readPiFile';
 
 const fail = (message) => {
   throw new Error(message);
@@ -368,9 +368,9 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
           next.name = cleanName(patch.name);
         }
         if (patch.gstin !== undefined) next.gstin = await checkGstin(patch.gstin, id);
-        ['address', 'contact', 'email'].forEach((k) => patch[k] !== undefined && (next[k] = String(patch[k]).trim()));
+        ['address', 'contact', 'email', 'phone'].forEach((k) => patch[k] !== undefined && (next[k] = String(patch[k]).trim()));
         if (next.email && !isValidEmail(next.email)) fail('This email address is not in a valid format.');
-        const fields = ['name', 'gstin', 'address', 'contact', 'email'].filter((k) => next[k] !== customer[k]);
+        const fields = ['name', 'gstin', 'address', 'contact', 'email', 'phone'].filter((k) => (next[k] ?? '') !== (customer[k] ?? ''));
         if (!fields.length) return customer;
         await storage.put('customers', id, next);
         await record(actor, 'customer_updated', null, {
@@ -420,6 +420,9 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
     },
     getProject: (id) => snapshot(id),
 
+    /* The customer details in a chosen PI, read in the browser. Nothing is saved or sent; null when there are none. */
+    readPiCustomer: async (file) => readPiCustomerFile(await file.arrayBuffer()),
+
     createProject: ({ customer, entryPath, purpose = '', siteIds = [], newSites = [], actor }) =>
       write(async () => {
         need(actor, 'create_project', 'Your role cannot create projects.');
@@ -450,6 +453,7 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
             address: customer.address?.trim() ?? '',
             contact: customer.contact?.trim() ?? '',
             email: customer.email?.trim() ?? '',
+            phone: customer.phone?.trim() ?? '',
             createdAt: now(),
           };
           await storage.put('customers', customerRecord.id, customerRecord);
@@ -561,7 +565,7 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
           readProblems: read ? (parsed ? missing : [UNREADABLE_MESSAGE]) : [],
           number: '',
           date: '',
-          billTo: { name: '', address: '', gstin: '', contact: '', email: '' },
+          billTo: { name: '', address: '', gstin: '', contact: '', email: '', phone: '' },
           recommendations: [],
           ...(parsed?.document ?? {}),
           active: true,
@@ -1005,6 +1009,7 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
               address: customer.address,
               contact: customer.contact,
               email: customer.email,
+              phone: customer.phone ?? '',
               createdAt: now(),
             };
             await storage.put('customers', customerRecord.id, customerRecord);

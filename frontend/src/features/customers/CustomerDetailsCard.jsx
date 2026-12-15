@@ -13,6 +13,7 @@ const FIELDS = [
   ['address', 'Address'],
   ['contact', 'Contact person'],
   ['email', 'Contact email'],
+  ['phone', 'Contact phone'],
 ];
 
 /* The customer's details, read-only until Edit; every saved change is recorded with the values before and after */

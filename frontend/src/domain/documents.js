@@ -66,8 +66,9 @@ export function extractionToDocument(json) {
             gstin: json.customer?.gstin ?? '',
             contact: json.customer?.contact ?? '',
             email: json.customer?.email ?? '',
+            phone: json.customer?.phone ?? '',
           }
-        : { name: json.issuer ?? '', address: '', gstin: '', contact: '', email: '' },
+        : { name: json.issuer ?? '', address: '', gstin: '', contact: '', email: '', phone: '' },
       recommendations: [],
     },
     lines: (json.lines ?? []).map((l) => ({
