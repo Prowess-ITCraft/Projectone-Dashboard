@@ -200,7 +200,8 @@ async def test_a_dry_run_lists_every_project_and_deletes_nothing(database: Datab
     code, said = await go(database)
     assert code == 0
     assert said.lines[0] == "Take a database backup before --confirm."
-    for number in ("PRJ-2627-0001", "PRJ-2627-0002", "PRJ-2627-0003", "CUS-0001", "CUS-0002", "restructuring"):
+    # "Mixed": each project has a whole-project checklist for an existing setup and a module that says nothing
+    for number in ("PRJ-2627-0001", "PRJ-2627-0002", "PRJ-2627-0003", "CUS-0001", "CUS-0002", "Mixed"):
         assert number in said.text
     assert NAME not in said.text and "XXXXXX" not in said.text  # the customer is only ever a number
     assert "Dry run: nothing was deleted" in said.text

@@ -5,7 +5,7 @@
 
 import re
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 HYPER_V = "hyper_v"
@@ -18,8 +18,8 @@ _CUT = "..."
 
 
 @dataclass(frozen=True)
-class HyperVMatch:
-    """A line that suggests Hyper-V: its number, the word found and the text around that word."""
+class LineMatch:
+    """A line that suggests a choice: its number, the word found and the text around that word."""
 
     line: int | None
     word: str
@@ -50,18 +50,21 @@ def _snippet(text: str, start: int, end: int) -> str:
     return f"{_CUT if first else ''}{shown}{_CUT if first + width < len(text) else ''}"
 
 
-def _first_match(number: int | None, texts: Iterable[str]) -> HyperVMatch | None:
-    for text in texts:
-        plain = " ".join(text.split())
-        found = _HYPER_V_WORDS.search(plain)
-        if found:
-            word = found.group(1).lower()
-            usual = {"vm": "VM", "vms": "VMs"}.get(word, "Hyper-V")
-            return HyperVMatch(number, usual, _snippet(plain, *found.span(1)))
-    return None
+def line_matches(pattern: re.Pattern[str], lines: Iterable[tuple[int | None, list[str]]]) -> list[LineMatch]:
+    """The lines, each given as (number, texts), in which `pattern` finds its first group: one match per line, in the
+    order given."""
+    out: list[LineMatch] = []
+    for number, texts in lines:
+        for text in texts:
+            plain = " ".join(text.split())
+            found = pattern.search(plain)
+            if found:
+                out.append(LineMatch(number, found.group(1), _snippet(plain, *found.span(1))))
+                break
+    return out
 
 
-def hyper_v_matches(lines: Iterable[tuple[int | None, list[str]]]) -> list[HyperVMatch]:
-    """The lines, each given as (number, texts), that suggest Hyper-V: one match per line, in the order given."""
-    matches = (_first_match(number, texts) for number, texts in lines)
-    return [match for match in matches if match]
+def hyper_v_matches(lines: Iterable[tuple[int | None, list[str]]]) -> list[LineMatch]:
+    """The lines that suggest Hyper-V, with the word written the usual way."""
+    usual = {"vm": "VM", "vms": "VMs"}
+    return [replace(m, word=usual.get(m.word.lower(), "Hyper-V")) for m in line_matches(_HYPER_V_WORDS, lines)]

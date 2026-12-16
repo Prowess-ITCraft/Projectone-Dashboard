@@ -53,6 +53,7 @@ from app.models import (  # noqa: E402
     ProjectRecord,
     StoredFile,
 )
+from app.services.checklist import project_work_types  # noqa: E402
 
 BACKUP_LINE = "Take a database backup before --confirm."
 ACTOR = "cleanup script"
@@ -95,12 +96,16 @@ async def _grouped(session: AsyncSession, column: Any, *where: Any) -> dict[Any,
     return {key: int(count) for key, count in rows.all()}
 
 
+WORK_TYPE_LABELS = {"new": "New installation", "existing": "Reconfiguration", "mixed": "Mixed"}
+
+
 async def overview(session: AsyncSession) -> list[dict[str, Any]]:
     """Every project with the counts the dry run prints (the customer as its number only)."""
     documents = await _grouped(session, ProjectRecord.project_id, ProjectRecord.store == "documents")
     checklists = await _grouped(session, ProjectChecklist.project_id)
     evidence = await _grouped(session, ChecklistEvidence.project_id)
     engineers = await _grouped(session, ProjectAssignment.project_id, ProjectAssignment.removed_at.is_(None))
+    work = await project_work_types(session)
     rows = await session.execute(
         select(Project, Customer.number).join(Customer, Customer.id == Project.customer_id).order_by(Project.number)
     )
@@ -109,7 +114,7 @@ async def overview(session: AsyncSession) -> list[dict[str, Any]]:
             "number": p.number,
             "customer": customer,
             "status": p.status,
-            "entry_path": str(p.data.get("entryPath") or "-"),
+            "work_type": WORK_TYPE_LABELS.get(str(work.get(p.id)), "-"),
             "created": p.created_at.date().isoformat(),
             "documents": documents.get(p.id, 0),
             "checklists": checklists.get(p.id, 0),
@@ -124,7 +129,7 @@ TABLE = (
     ("number", "Project"),
     ("customer", "Customer"),
     ("status", "Status"),
-    ("entry_path", "Entry path"),
+    ("work_type", "Work type"),
     ("created", "Created"),
     ("documents", "Documents"),
     ("checklists", "Checklists"),

@@ -43,6 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings
 from app.domain import draft_options, reconfiguration, step_fields, step_settings
 from app.domain import evidence as kinds
+from app.domain import work_type as work_types
 from app.errors import AppError, forbidden, not_found
 from app.models import (
     ChecklistComment,
@@ -72,6 +73,7 @@ from app.schemas.common import (
     StepLookupOut,
     StepPatch,
     StepSettingsOut,
+    WorkTypeSuggestionOut,
 )
 from app.services import audit
 from app.services.access import assigned_project_ids, sees_all_projects
@@ -1210,20 +1212,27 @@ async def _module_of(
     return module_type or recorded
 
 
-async def _module_lines(
-    session: AsyncSession, project: Project, module_ref: str | None, module_type: str | None
-) -> list[tuple[int | None, list[str]]]:
+Line = tuple[int | None, list[str]]
+
+
+async def _order_records(
+    session: AsyncSession, project_id: uuid.UUID | None = None
+) -> dict[uuid.UUID, list[ProjectRecord]]:
+    """The documents, lines and modules the frontend saved, by project (every project when none is named)."""
+    query = select(ProjectRecord).where(ProjectRecord.store.in_(("documents", "lines", "modules")))
+    if project_id is not None:
+        query = query.where(ProjectRecord.project_id == project_id)
+    out: dict[uuid.UUID, list[ProjectRecord]] = {}
+    for record in (await session.execute(query)).scalars():
+        out.setdefault(record.project_id, []).append(record)
+    return out
+
+
+def _module_lines(records: list[ProjectRecord], module_ref: str | None, module_type: str | None) -> list[Line]:
     """The number and text (description and scope bullets) of the proforma invoice lines that belong to one module, in
     order: its own line and the lines joined to it. Without a `module_ref` they are the lines of that module type.
     Lines of other modules, lines that need no checklist, archived lines, purchase orders and replaced or waiting
     documents are left out."""
-    records = (
-        await session.execute(
-            select(ProjectRecord).where(
-                ProjectRecord.project_id == project.id, ProjectRecord.store.in_(("documents", "lines", "modules"))
-            )
-        )
-    ).scalars()
     documents: set[str] = set()
     lines: list[tuple[str, dict[str, Any]]] = []
     module: dict[str, Any] = {}
@@ -1241,7 +1250,7 @@ async def _module_lines(
         ids = module.get(key)
         joined.update(ids if isinstance(ids, list) else [])
     lines.sort(key=lambda ln: (str(ln[1].get("documentOrder") or ""), str(ln[1].get("no") or "").zfill(6)))
-    out: list[tuple[int | None, list[str]]] = []
+    out: list[Line] = []
     for line_id, line in lines:
         if line.get("archived") or str(line.get("documentId")) not in documents or line.get("moduleType") == "none":
             continue
@@ -1254,39 +1263,90 @@ async def _module_lines(
     return out
 
 
+def _source(match: draft_options.LineMatch | None) -> DraftOptionSourceOut | None:
+    if match is None or match.line is None:
+        return None
+    return DraftOptionSourceOut(line=match.line, word=match.word, snippet=match.snippet)
+
+
 async def draft_choices(
     session: AsyncSession,
     user: User,
     project: Project,
     module_ref: str | None,
     module_type: str | None,
-    work_type: str,
+    chosen_work_type: str | None,
 ) -> DraftOptionsOut:
-    """What the Admin is asked before generating: the options the SOP that would be copied depends on, each with the
-    suggestion read from the module's PI lines. Saves nothing; the Admin's own choice is what generating uses."""
+    """What the Generate checklist area starts from: the work type this module's own lines suggest, whether there are
+    steps for the work type (the chosen one, else the suggested one), and the choices its published SOP asks about,
+    each with whether the PI suggests Yes. Nothing is changed."""
     await require(session, user, "manage_checklist", "Only an Admin can change the checklist.")
     module_ref = module_ref.strip() if module_ref else None
     module_type = await _module_of(session, project, module_ref or None, module_type)
+    records = (await _order_records(session, project.id)).get(project.id, [])
+    lines = _module_lines(records, module_ref or None, module_type)
+    existing = work_types.existing_setup_matches(lines)
+    suggested = work_types.EXISTING if existing else work_types.NEW
+    work_type = chosen_work_type or suggested
     sop = await resolve(session, module_type, work_type)
     keys = {draft_options.option_of(step.params) for step in sop.steps} if sop else set()
     out: list[DraftOptionOut] = []
     if draft_options.HYPER_V in keys:
-        lines = await _module_lines(session, project, module_ref or None, module_type)
         matches = draft_options.hyper_v_matches(lines)
         first = matches[0] if matches else None
-        source = None
-        if first and first.line is not None:
-            source = DraftOptionSourceOut(line=first.line, word=first.word, snippet=first.snippet)
         out.append(
             DraftOptionOut(
                 key=draft_options.HYPER_V,
                 suggested=first is not None,
                 matched=first.word if first else None,
-                source=source,
+                source=_source(first),
                 more=max(len(matches) - 1, 0),
             )
         )
-    return DraftOptionsOut(options=out)
+    return DraftOptionsOut(
+        work_type=work_type,
+        # no general fallback crosses work types, so an existing setup never gets the new installation steps
+        available=work_type != work_types.EXISTING or sop is not None,
+        suggestion=WorkTypeSuggestionOut(
+            work_type=suggested,
+            source=_source(existing[0] if existing else None),
+            more=max(len(existing) - 1, 0),
+        ),
+        options=out,
+    )
+
+
+async def project_work_types(session: AsyncSession) -> dict[uuid.UUID, str | None]:
+    """One work type per project (ADR 0012): for each module the type of its checklist, else what its lines suggest.
+    A whole-project checklist counts too. Checklists of modules that no longer exist count only when the project has
+    no module left. None means nothing is decided. Projects with no module and no checklist are left out."""
+    records = await _order_records(session)
+    rows = await session.execute(
+        select(ProjectChecklist.project_id, ProjectChecklist.module_ref, ProjectChecklist.work_type)
+    )
+    checklists: dict[uuid.UUID, dict[str | None, str]] = {}
+    for project_id, module_ref, work_type in rows.all():
+        checklists.setdefault(project_id, {})[module_ref] = work_type
+    out: dict[uuid.UUID, str | None] = {}
+    for project_id in set(records) | set(checklists):
+        own = records.get(project_id, [])
+        chosen = checklists.get(project_id, {})
+        modules = [r for r in own if r.store == "modules"]
+        found = [chosen[None]] if None in chosen else []
+        for module in modules:
+            kind = chosen.get(module.id)
+            if kind is None:
+                lines = _module_lines(own, module.id, None)
+                kind = work_types.EXISTING if work_types.existing_setup_matches(lines) else work_types.NEW
+            found.append(kind)
+        out[project_id] = work_types.overall(found if modules else chosen.values())
+    return out
+
+
+async def list_work_types(session: AsyncSession, user: User) -> dict[uuid.UUID, str | None]:
+    if not await sees_all_projects(session, user):
+        raise forbidden("Only an Admin can see the work type of every project.")
+    return await project_work_types(session)
 
 
 async def generate_checklist(
@@ -1322,6 +1382,10 @@ async def generate_checklist(
             reason="A module has one checklist. Discard its draft to start again.",
         )
     sop = await resolve(session, module_type, work_type)
+    if sop is None and work_type == work_types.EXISTING:
+        raise AppError(
+            "reconfiguration_not_available", "Reconfiguration steps for this module are not available yet", status=404
+        )
     if sop is None or not sop.steps:
         raise AppError("sop_not_found", "No published SOP matches this module and work type.", status=404)
     asked = {draft_options.option_of(step.params) for step in sop.steps}

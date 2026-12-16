@@ -309,8 +309,30 @@ class DraftOptionOut(BaseModel):
     more: int = 0
 
 
+class WorkTypeSuggestionOut(BaseModel):
+    """New installation or existing setup, as the module's own lines suggest it. `source` is the first line that says
+    existing and `more` counts the others; with no source the suggestion is a new installation."""
+
+    work_type: str
+    source: DraftOptionSourceOut | None = None
+    more: int = 0
+
+
 class DraftOptionsOut(BaseModel):
+    """`work_type` is the one `available` and `options` are for: the one asked about, else the suggested one.
+    `available` is false when an existing setup has no SOP set, so nothing can be generated."""
+
+    work_type: str
+    available: bool
+    suggestion: WorkTypeSuggestionOut
     options: list[DraftOptionOut]
+
+
+class ProjectWorkTypeOut(BaseModel):
+    """new, existing or mixed; null when nothing is decided."""
+
+    project_id: uuid.UUID
+    work_type: str | None
 
 
 class GenerateChecklistIn(BaseModel):
