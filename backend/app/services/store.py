@@ -25,6 +25,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from app.errors import AppError, forbidden, not_found
 from app.models import (
@@ -196,7 +197,7 @@ class Store:
     async def file_content(self, key: str) -> StoredFile:
         await self._admin_only()
         file_id = parse_uuid(key)
-        file = await self.session.get(StoredFile, file_id) if file_id else None
+        file = await self.session.get(StoredFile, file_id, options=[undefer(StoredFile.content)]) if file_id else None
         if file is None or not await self._sees(file.project_id):
             raise not_found()
         return file

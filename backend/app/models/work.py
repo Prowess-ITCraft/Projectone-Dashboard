@@ -97,7 +97,9 @@ class StoredFile(Base):
     media_type: Mapped[str] = mapped_column(String(120))
     size: Mapped[int] = mapped_column(BigInteger)
     sha256: Mapped[str] = mapped_column(String(64))
-    content: Mapped[bytes] = mapped_column(LargeBinary)
+    # never read with the row: a listing needs only names, sizes and ids. Where a file is opened or downloaded the
+    # query asks for it with `undefer`; reading it anywhere else raises instead of quietly loading megabytes
+    content: Mapped[bytes] = mapped_column(LargeBinary, deferred=True, deferred_raiseload=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 

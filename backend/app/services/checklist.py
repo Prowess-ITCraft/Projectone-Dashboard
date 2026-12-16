@@ -39,6 +39,7 @@ from typing import Any
 
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
 
 from app.config import Settings
 from app.domain import draft_options, reconfiguration, step_fields, step_settings
@@ -380,6 +381,7 @@ async def evidence_file(session: AsyncSession, user: User, project: Project, evi
     step in a published checklist; anything else is answered as not found."""
     query = (
         select(StoredFile)
+        .options(undefer(StoredFile.content))
         .join(ChecklistEvidence, ChecklistEvidence.file_id == StoredFile.id)
         .join(ChecklistStep, ChecklistStep.id == ChecklistEvidence.step_id)
         .join(ProjectChecklist, ProjectChecklist.id == ChecklistStep.checklist_id)
