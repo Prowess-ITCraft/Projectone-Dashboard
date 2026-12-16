@@ -2,10 +2,11 @@ import { Link, useParams } from 'react-router-dom';
 import { Card, DataTable, ErrorState, Icon, LoadingState, PageHead, StatusBadge } from '@/components';
 import { useApiQuery } from '@/data/api';
 import { DOCUMENT_TYPES } from '@/domain/documents';
-import { entryPathLabel, PROJECT_STATUS, statusOf } from '@/domain/projects';
+import { PROJECT_STATUS, statusOf, workTypeLabel } from '@/domain/projects';
 import { actorLabel } from '@/domain/permissions';
 import { currentStage } from '@/domain/stages';
 import { formatDate, formatTimestamp } from '@/features/projects/labels';
+import { useWorkTypes } from '@/features/projects/useWorkTypes';
 import { CustomerDetailsCard } from './CustomerDetailsCard';
 import { PrismSuiteBadge } from './PrismSuiteBadge';
 import { SitesCard } from './SitesCard';
@@ -23,6 +24,7 @@ const ACTIONS = {
 export default function CustomerPage() {
   const { id } = useParams();
   const { data, error, loading, reload } = useApiQuery((api) => api.getCustomer(id), [id]);
+  const workTypes = useWorkTypes();
 
   if (loading) return <LoadingState label="Opening the customer" />;
   if (error) return <ErrorState title="This customer could not be opened" message={error.message} onRetry={reload} />;
@@ -44,7 +46,7 @@ export default function CustomerPage() {
         <div className="overview-main">
           <Card flush title="Projects" hint={<span className="num">{projects.length}</span>}>
             <DataTable
-              columns={['Project', 'Sites', 'Entry path', 'Stage', 'Status']}
+              columns={['Project', 'Sites', 'Work type', 'Stage', 'Status']}
               isEmpty={!projects.length}
               empty="No projects yet."
               className="customer-projects"
@@ -60,7 +62,7 @@ export default function CustomerPage() {
                       .filter(Boolean)
                       .join(', ') || <span className="muted">No site chosen</span>}
                   </td>
-                  <td>{entryPathLabel(project.entryPath)}</td>
+                  <td>{workTypeLabel(workTypes[project.id])}</td>
                   <td>{currentStage(tracker).name}</td>
                   <td>
                     <StatusBadge tone={PROJECT_STATUS[statusOf(project)].tone}>{PROJECT_STATUS[statusOf(project)].label}</StatusBadge>

@@ -847,7 +847,6 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
         const docs = await byProject('documents', projectId);
         const orders = docs.filter((d) => d.active && ORDER_DOCUMENT_TYPES.includes(d.type));
         if (docs.some((d) => d.pendingDuplicate)) fail('A document is waiting for a duplicate decision.');
-        if (!project.entryPath) fail('Choose an entry path first.');
         if (!orders.length) fail('Upload an order document first.');
         if (orders.some((d) => d.status === 'needs_manual')) fail('A document still needs its details entered.');
         if (!(await liveLines(projectId)).length) fail('The order has no lines.');
@@ -994,7 +993,7 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
         const samples = await fixtures.loadAll();
         const created = [];
         const exists = async (type, number) => (await all('documents')).some((d) => d.type === type && d.number === number);
-        const make = async (json, entryPath, prismsuite) => {
+        const make = async (json, prismsuite) => {
           const { document, lines } = extractionToDocument(json);
           if (await exists(document.type, document.number)) return;
           const customer = document.billTo;
@@ -1019,7 +1018,7 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
             id: newId(),
             number: projectNumber(fy, await counter(`counter:project:${fy}`)),
             customerId: customerRecord.id,
-            entryPath,
+            entryPath: null,
             purpose: '',
             siteIds: [],
             status: 'in_progress',
@@ -1054,8 +1053,8 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
           await record(actor, 'sample_project_created', project.id, { reason: null });
           created.push(project.number);
         };
-        await make(samples.pi, 'post_audit', samples.prismsuite);
-        await make(samples.po, null, null);
+        await make(samples.pi, samples.prismsuite);
+        await make(samples.po, null);
         return created;
       }),
 

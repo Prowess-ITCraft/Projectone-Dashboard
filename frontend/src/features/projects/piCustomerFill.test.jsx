@@ -141,7 +141,6 @@ describe('customer details from the PI', () => {
     choose(makePi({ block: 'labelled' }));
     await waitFor(() => expect(field('Contact phone')).toHaveValue('+91 90000 00000'));
     fireEvent.change(field('Contact phone'), { target: { value: '+91 91111 11111' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Restructuring' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
     await screen.findByText('project page');
     const [customer] = await api.listCustomers();

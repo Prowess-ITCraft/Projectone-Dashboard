@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Card, FormField, Icon, Notice, PageHead, SegmentedControl } from '@/components';
+import { Card, FormField, Icon, Notice, PageHead } from '@/components';
 import { useActor } from '@/app/actor';
 import { useApi, useApiQuery } from '@/data/api';
 import { isValidEmail } from '@/domain/customers';
 import { fileKind } from '@/domain/files';
 import { isValidGstin } from '@/domain/gstin';
-import { ENTRY_PATHS } from '@/domain/projects';
 import { can } from '@/domain/permissions';
 import { useAction } from '@/lib/useAction';
 import { PleaseCheck } from './PleaseCheck';
@@ -29,7 +28,6 @@ export default function NewProjectPage() {
   const [customer, setCustomer] = useState(EMPTY);
   const [chosen, setChosen] = useState(null);
   const [matches, setMatches] = useState([]);
-  const [entryPath, setEntryPath] = useState('');
   const [docs, setDocs] = useState({ order: null, orderType: 'pi', report: null });
   const [siteIds, setSiteIds] = useState([]);
   const [siteDrafts, setSiteDrafts] = useState([]);
@@ -131,7 +129,6 @@ export default function NewProjectPage() {
         ? 'This GSTIN is not in a valid format (15 characters).'
         : undefined,
     email: !chosen && customer.email.trim() && !isValidEmail(customer.email) ? 'This email address is not in a valid format.' : undefined,
-    entryPath: !entryPath ? 'Choose how this work came about.' : undefined,
   };
   const invalid = Object.values(errors).some(Boolean);
 
@@ -144,7 +141,6 @@ export default function NewProjectPage() {
     const result = await run(async () => {
       const project = await api.createProject({
         customer: chosen ? { id: chosen.id } : customer,
-        entryPath,
         siteIds: chosen ? siteIds : [],
         newSites: siteDrafts,
         actor,
@@ -180,7 +176,7 @@ export default function NewProjectPage() {
         <Icon name="ArrowLeft" size={14} />
         All projects
       </Link>
-      <PageHead title="New project" sub="Name the customer and how the work came about. You add the documents here too." />
+      <PageHead title="New project" sub="Name the customer. You add the documents here too." />
 
       <form onSubmit={submit} noValidate className="stack">
         <OrderDocument value={docs} onChange={setDocs} disabled={busy || !can(actor, 'upload')} />
@@ -252,23 +248,7 @@ export default function NewProjectPage() {
         </Card>
 
         <Card title="Project" className="project-card">
-          <FormField
-            label="Entry path"
-            group
-            error={touched ? errors.entryPath : undefined}
-            hint="Post-audit has a PrismSuite report, new infrastructure is all new, restructuring changes an existing setup."
-          >
-            {(f) => (
-              <SegmentedControl
-                {...f.control}
-                id="entry-path"
-                value={entryPath}
-                options={Object.entries(ENTRY_PATHS)}
-                onChange={setEntryPath}
-              />
-            )}
-          </FormField>
-          <StartingDocuments entryPath={entryPath} value={docs} onChange={setDocs} disabled={busy || !can(actor, 'upload')} />
+          <StartingDocuments value={docs} onChange={setDocs} disabled={busy || !can(actor, 'upload')} />
           <SitePicker
             legend="Sites this project covers"
             sites={customerSites}

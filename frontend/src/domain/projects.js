@@ -1,7 +1,14 @@
-/* How the work came about; it changes what the project contains, not the order of its stages (context pack 02) */
+/*
+  New projects are no longer asked for an entry path: new or existing is decided per module (backend ADR 0012). Projects
+  made before still carry one; it is kept as recorded, and only "post_audit" is still shown.
+*/
 export const ENTRY_PATHS = { post_audit: 'Post-audit', new_infra: 'New infrastructure', restructuring: 'Restructuring' };
 
-export const entryPathLabel = (path) => ENTRY_PATHS[path] ?? 'Not set';
+/* A project's work type, as the server works it out from its modules */
+export const WORK_TYPE_LABELS = { new: 'New installation', existing: 'Reconfiguration', mixed: 'Mixed' };
+export const NOT_DECIDED = '-';
+
+export const workTypeLabel = (type) => WORK_TYPE_LABELS[type] ?? NOT_DECIDED;
 
 /*
   Whether work on a project is moving. It is separate from the stage, which is always worked out from what people

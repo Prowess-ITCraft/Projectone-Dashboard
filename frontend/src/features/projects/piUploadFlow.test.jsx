@@ -32,7 +32,6 @@ async function createProjectWith(bytes) {
     { path: '/projects/new', api, actor: ADMIN },
   );
   fireEvent.change(await screen.findByLabelText('Customer name'), { target: { value: 'XXXXXX' } });
-  fireEvent.click(screen.getByText('New infrastructure'));
   const file = new File([bytes], 'order.pdf', { type: 'application/pdf' });
   fireEvent.change(screen.getByLabelText(/drop it here, Order document/), { target: { files: [file] } });
   fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
