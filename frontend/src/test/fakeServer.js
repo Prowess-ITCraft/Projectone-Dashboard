@@ -8,7 +8,20 @@ const id = (prefix) => `${prefix}-${++seq}`;
 
 export function withServer(
   api,
-  { users = [], me = null, notifications = [], steps = {}, lines = {}, passwords = {}, sops = {}, draftOptions = {}, paths = {} } = {},
+  {
+    users = [],
+    me = null,
+    notifications = [],
+    steps = {},
+    lines = {},
+    passwords = {},
+    sops = {},
+    draftOptions = {},
+    suggestions = {}, // moduleType -> { source, more }: its PI lines suggest an existing setup
+    existingFor = null, // module types with existing setup steps; null means all of them when sops.existing is given
+    workTypes = {}, // projectId -> the work type the server reports
+    paths = {},
+  } = {},
 ) {
   const state = {
     users: users.map((u) => ({ active: true, mustChangePassword: false, lastLoginAt: null, createdAt: 0, ...u })),
@@ -16,6 +29,7 @@ export function withServer(
     notifications: notifications.map((n) => ({ read: false, createdAt: 0, ...n })),
     steps,
     lines,
+    workTypes,
     paths, // projectId -> what the answers say to do (the server works it out; the fake is told)
     sops,
     checklists: {},
@@ -369,7 +383,18 @@ export function withServer(
       (state.checklists[projectId] ??= []).push(made);
       return made;
     },
-    getDraftOptions: async (projectId, { moduleType, workType }) => (workType === 'new' && draftOptions[moduleType]) || [],
+    getDraftOptions: async (projectId, { moduleType, workType }) => {
+      const suggested = suggestions[moduleType];
+      const used = workType ?? (suggested ? 'existing' : 'new');
+      const available = used !== 'existing' || (Boolean(state.sops.existing) && (existingFor?.includes(moduleType) ?? true));
+      return {
+        workType: used,
+        available,
+        suggestion: { workType: suggested ? 'existing' : 'new', source: suggested?.source ?? null, more: suggested?.more ?? 0 },
+        options: (used === 'new' && draftOptions[moduleType]) || [],
+      };
+    },
+    listWorkTypes: async () => ({ ...state.workTypes }),
     async generateChecklist(projectId, { moduleRef, moduleType, workType, options }) {
       record('generateChecklist', projectId, moduleRef, workType, ...(options ? [options] : []));
       if (!state.sops[workType]) fail('No published SOP matches this module and work type.', 'sop_not_found', 404);

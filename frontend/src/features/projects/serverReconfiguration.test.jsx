@@ -35,7 +35,7 @@ const called = (api, name) => api.server.calls.filter((c) => c[0] === name);
 async function open({ steps, paths = [], handedOver = false }) {
   const api = makeApi({ users: [ACCOUNT] });
   api.server.me = ACCOUNT;
-  const project = await api.createProject({ customer: { name: 'Site Co' }, entryPath: 'restructuring', actor: ADMIN });
+  const project = await api.createProject({ customer: { name: 'Site Co' }, actor: ADMIN });
   if (handedOver) api.server.handedOver.add(project.id);
   else api.assign(project.id, ENGINEER.id);
   const live = api.addChecklist(project.id, { id: 'cl-1', status: 'published', moduleType: 'server', workType: 'existing' });
@@ -142,35 +142,81 @@ describe('Generate checklist (Admin)', () => {
   const modules = [
     { id: 'm-server', moduleType: 'server' },
     { id: 'm-fw', moduleType: 'firewall' },
+    { id: 'm-nas', moduleType: 'nas' },
   ];
-  async function generate(entryPath) {
-    const api = makeApi({ sops: { new: [{ title: 'Rack it' }], existing: [{ title: 'Check it' }] } });
+  const says = { source: { line: 5, word: 'Re-configuration', snippet: 'Server AD Re-configuration: Windows...' }, more: 0 };
+  const NOT_AVAILABLE = 'Reconfiguration steps for this module are not available yet';
+
+  async function open({ suggestions = { server: says }, entryPath } = {}) {
+    const api = makeApi({
+      sops: { new: [{ title: 'Rack it' }], existing: [{ title: 'Check it' }] },
+      existingFor: ['server'],
+      suggestions,
+    });
     const project = await api.createProject({ customer: { name: 'Site Co' }, entryPath, actor: ADMIN });
     renderApp(<AdminChecklists snapshot={{ project, modules, lines: [] }} />, { api });
     return { api, project };
   }
-  const workType = async (name) => (await screen.findByLabelText(`Work type for ${name}`)).value;
-
-  it('starts a server of a restructuring project on Existing setup and leaves the others on New installation', async () => {
-    await generate('restructuring');
-    expect(await workType('Server')).toBe('existing');
-    expect(await workType('Firewall')).toBe('new');
-  });
-
-  it('keeps New installation for a server in any other project', async () => {
-    await generate('new_infra');
-    expect(await workType('Server')).toBe('new');
-  });
-
-  it('can be overridden for a server in a restructuring project (a brand-new server)', async () => {
-    const { api, project } = await generate('restructuring');
-    const box = await screen.findByLabelText('Work type for Server');
-    fireEvent.change(box, { target: { value: 'new' } });
-    expect(box.value).toBe('new');
-    const region = screen.getByRole('region', { name: 'Server' });
-    await waitFor(() => expect(within(region).getByRole('button', { name: 'Generate checklist' })).toBeEnabled());
-    fireEvent.click(within(region).getByRole('button', { name: 'Generate checklist' }));
+  const box = (name) => screen.findByLabelText(`Work type for ${name}`);
+  const region = (name) => screen.getByRole('region', { name });
+  const button = (name) => within(region(name)).getByRole('button', { name: 'Generate checklist' });
+  const starts = async (name, value) => {
+    const select = await box(name);
+    await waitFor(() => expect(select.value).toBe(value));
+    return select;
+  };
+  const generate = async (api, name) => {
+    await waitFor(() => expect(button(name)).toBeEnabled());
+    fireEvent.click(button(name));
     await waitFor(() => expect(called(api, 'generateChecklist')).toHaveLength(1));
-    expect(called(api, 'generateChecklist')[0].slice(1, 4)).toEqual([project.id, 'm-server', 'new']);
+    return called(api, 'generateChecklist')[0].slice(2, 4);
+  };
+
+  it('suggests per module from its own lines and names the line; no suggestion is New installation with no note', async () => {
+    const { api } = await open({ suggestions: { server: { ...says, more: 2 } } });
+    await starts('Server', 'existing');
+    expect(
+      within(region('Server')).getByText(
+        "Suggested: Existing setup, because line 5 says 'Server AD Re-configuration: Windows...' and 2 more.",
+      ),
+    ).toBeInTheDocument();
+    await starts('Firewall', 'new');
+    await starts('NAS', 'new');
+    expect(screen.getAllByText(/^Suggested:/)).toHaveLength(1);
+    expect(await generate(api, 'Server')).toEqual(['m-server', 'existing']);
+  });
+
+  it('ignores the entry path an older project carries', async () => {
+    await open({ suggestions: {}, entryPath: 'restructuring' });
+    await waitFor(() => expect(button('Server')).toBeEnabled());
+    expect((await box('Server')).value).toBe('new');
+  });
+
+  it('lets the Admin override the suggestion, and keeps saying what was suggested', async () => {
+    const { api } = await open();
+    const select = await starts('Server', 'existing');
+    fireEvent.change(select, { target: { value: 'new' } });
+    expect(select.value).toBe('new');
+    expect(within(region('Server')).getByText(/^Suggested: Existing setup/)).toBeInTheDocument();
+    expect(await generate(api, 'Server')).toEqual(['m-server', 'new']);
+  });
+
+  it('generates nothing for a module with no existing setup steps, and says why', async () => {
+    const { api } = await open({ suggestions: {} });
+    fireEvent.change(await box('Firewall'), { target: { value: 'existing' } });
+    expect(await within(region('Firewall')).findByText(NOT_AVAILABLE)).toBeInTheDocument();
+    expect(button('Firewall')).toBeDisabled();
+    fireEvent.click(button('Firewall'));
+    expect(called(api, 'generateChecklist')).toEqual([]);
+    fireEvent.change(await box('Firewall'), { target: { value: 'new' } });
+    await waitFor(() => expect(button('Firewall')).toBeEnabled());
+    expect(within(region('Firewall')).queryByText(NOT_AVAILABLE)).not.toBeInTheDocument();
+  });
+
+  it('says so straight away when the suggestion itself has no steps', async () => {
+    await open({ suggestions: { nas: says } });
+    await starts('NAS', 'existing');
+    expect(await within(region('NAS')).findByText(NOT_AVAILABLE)).toBeInTheDocument();
+    expect(button('NAS')).toBeDisabled();
   });
 });

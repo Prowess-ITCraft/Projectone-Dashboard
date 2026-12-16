@@ -76,7 +76,6 @@ export default function AdminChecklists({ snapshot }) {
             module={module}
             checklist={checklist}
             {...stepsOf(checklist, data)}
-            entryPath={project.entryPath}
             why={why}
             lookup={lookup}
           />

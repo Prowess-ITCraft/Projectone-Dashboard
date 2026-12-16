@@ -191,11 +191,19 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
 
     /* The Admin's checklist controls (one checklist per module) */
     listChecklists: async (projectId) => (await client.get(checklistsPath(projectId))).map(toSummary),
-    /* What to ask before generating: the choices the SOP depends on, each with the suggestion read from the PI */
+    /*
+      What to ask before generating: the work type this module's PI lines suggest, whether there are steps for the chosen
+      (else the suggested) work type, and the choices its SOP depends on. Leave `workType` out for the suggested one.
+    */
     getDraftOptions: async (projectId, { moduleRef, moduleType, workType }) => {
-      const query = new URLSearchParams({ work_type: workType, module_ref: moduleRef, module_type: moduleType });
-      return (await client.get(`${checklistsPath(projectId)}/draft-options?${query}`)).options;
+      const query = new URLSearchParams({ module_ref: moduleRef, module_type: moduleType });
+      if (workType) query.set('work_type', workType);
+      const r = await client.get(`${checklistsPath(projectId)}/draft-options?${query}`);
+      const { work_type: suggested, source, more } = r.suggestion;
+      return { workType: r.work_type, available: r.available, suggestion: { workType: suggested, source, more }, options: r.options };
     },
+    /* One work type per project: { projectId: 'new' | 'existing' | 'mixed' | null }. Admin only. */
+    listWorkTypes: async () => Object.fromEntries((await client.get('/work-types')).map((r) => [r.project_id, r.work_type])),
     generateChecklist: (projectId, { moduleRef, moduleType, workType, options }) =>
       changed(client.post(checklistsPath(projectId), { module_ref: moduleRef, module_type: moduleType, work_type: workType, options })),
     publishChecklist: (projectId, checklistId) => changed(client.post(`${checklistsPath(projectId)}/${checklistId}/publish`)),

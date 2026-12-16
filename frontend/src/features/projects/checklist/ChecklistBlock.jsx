@@ -2,7 +2,7 @@ import { useId, useState } from 'react';
 import { Card, Notice, SegmentedControl, StatusBadge } from '@/components';
 import { useApi, useApiQuery } from '@/data/api';
 import { DraftChecklist } from './DraftChecklist';
-import { WORK_TYPE_EXISTING, WORK_TYPE_NEW, firstWorkType } from './workType';
+import { WORK_TYPE_EXISTING, WORK_TYPE_NEW } from './workType';
 import { PublishedChecklist } from './PublishedChecklist';
 import { useWrite } from './useWrite';
 
@@ -23,26 +23,40 @@ function whySuggested({ matched, source, more }) {
   return `Suggested because line ${source.line} says '${said}'${more ? ` and ${more} more` : ''}.`;
 }
 
-/* Modules do not record the kind of work, so the Admin chooses it when generating */
-function Generate({ projectId, name, module, entryPath, why, write, state }) {
+export const NOT_AVAILABLE = 'Reconfiguration steps for this module are not available yet';
+
+/* Why Existing setup is pre-selected: the first of this module's PI lines that says so */
+function whyExisting({ source, more }) {
+  const because = source ? `, because line ${source.line} says '${source.snippet}'${more ? ` and ${more} more` : ''}` : '';
+  return `Suggested: Existing setup${because}.`;
+}
+
+/* The work type starts on what this module's own PI lines suggest; the Admin can choose the other one */
+function Generate({ projectId, name, module, why, write, state }) {
   const api = useApi();
   const id = useId();
-  // a server in a restructuring project starts as an existing setup; the Admin can still choose another
-  const [workType, setWorkType] = useState(firstWorkType(module, entryPath));
+  const [picked, setWorkType] = useState(null); // the Admin's own choice; null while they have not touched it
   const [chosen, setChosen] = useState(null); // the Admin's own Yes or No; null while they have not touched it
 
   const query = useApiQuery(
     async (client) => ({
-      workType,
-      options: await client.getDraftOptions(projectId, { moduleRef: module.id, moduleType: module.moduleType, workType }),
+      picked,
+      answer: await client.getDraftOptions(projectId, {
+        moduleRef: module.id,
+        moduleType: module.moduleType,
+        workType: picked ?? undefined,
+      }),
     }),
-    [projectId, module.id, workType],
+    [projectId, module.id, picked],
   );
   // an answer for the other work type is not an answer: generating waits, so the question is never skipped
-  const asked = query.data?.workType === workType ? query.data.options : null;
-  const hyperV = asked?.find((o) => o.key === 'hyper_v');
+  const asked = query.data && query.data.picked === picked ? query.data.answer : null;
+  const suggestion = query.data?.answer.suggestion;
+  const workType = picked ?? asked?.workType ?? WORK_TYPE_NEW;
+  const unavailable = asked?.available === false;
+  const hyperV = asked?.options.find((o) => o.key === 'hyper_v');
   const needed = chosen ?? hyperV?.suggested ?? false;
-  const off = Boolean(why) || state.busy || !asked;
+  const off = Boolean(why) || state.busy || !asked || unavailable;
 
   const generate = () =>
     write(async () => {
@@ -97,6 +111,8 @@ function Generate({ projectId, name, module, entryPath, why, write, state }) {
           Generate checklist
         </button>
       </div>
+      {!why && suggestion?.workType === WORK_TYPE_EXISTING && <p className="note">{whyExisting(suggestion)}</p>}
+      {!why && unavailable && <Notice tone="warning">{NOT_AVAILABLE}</Notice>}
       {hyperV && !why && (
         <p className="note">
           Yes adds the Hyper-V role and virtual machine steps to the draft.
@@ -120,7 +136,7 @@ function Generate({ projectId, name, module, entryPath, why, write, state }) {
 }
 
 /* One component of the project and its checklist: none, draft or published */
-export function ChecklistBlock({ projectId, name, module, checklist, steps, path, hidden, entryPath, why, lookup }) {
+export function ChecklistBlock({ projectId, name, module, checklist, steps, path, hidden, why, lookup }) {
   const [write, state] = useWrite();
   const kind = checklist?.status ?? 'none';
   const badge = STATES[kind];
@@ -141,7 +157,7 @@ export function ChecklistBlock({ projectId, name, module, checklist, steps, path
             {state.error}
           </Notice>
         )}
-        {kind === 'none' && <Generate {...shared} module={module} entryPath={entryPath} />}
+        {kind === 'none' && <Generate {...shared} module={module} />}
         {kind === 'draft' && <DraftChecklist {...shared} />}
         {kind === 'published' && <PublishedChecklist {...shared} />}
       </Card>
