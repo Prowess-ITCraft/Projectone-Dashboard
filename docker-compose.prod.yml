@@ -1,0 +1,95 @@
+# The setup for people using the app: a production build served over HTTPS, the API in production mode and its own
+# database. It has its own project name, so its containers and volumes are never those of docker-compose.yml.
+# How to use it: docs/production.md. Every value comes from .env.prod (copy .env.prod.example):
+#
+#   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
+name: projectone-prod
+
+x-api: &api
+  build: ./backend
+  image: projectone-prod-api
+  environment: &api-environment
+    ENVIRONMENT: production
+    DATABASE_URL: postgresql+asyncpg://projectone:${DB_PASSWORD:?Set DB_PASSWORD in .env.prod}@postgres:5432/projectone
+    CORS_ORIGINS: ${CORS_ORIGINS:?Set CORS_ORIGINS in .env.prod to the address people open}
+    DEFAULT_ENGINEER_PASSWORD: ${DEFAULT_ENGINEER_PASSWORD:?Set DEFAULT_ENGINEER_PASSWORD in .env.prod}
+    # The API has no published port, so only the web server reaches it, and that sets X-Forwarded-For to the address
+    # it saw itself. Trusting it gives the sign-in limit each person's address instead of the web server's.
+    FORWARDED_ALLOW_IPS: '*'
+  depends_on:
+    postgres:
+      condition: service_healthy
+
+services:
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+    image: projectone-prod-web
+    restart: unless-stopped
+    ports:
+      # HTTPS only. No plain HTTP port is published.
+      - '${HTTPS_PORT:-9443}:443'
+    volumes:
+      # without a certificate nothing is served: compose refuses an unset path, and the web container checks the files
+      # (Docker Desktop makes an empty folder for a path that does not exist, whatever create_host_path says)
+      - type: bind
+        source: ${TLS_CERT_FILE:?Set TLS_CERT_FILE in .env.prod to the certificate file. There is no plain HTTP fallback}
+        target: /run/certs/tls.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${TLS_KEY_FILE:?Set TLS_KEY_FILE in .env.prod to the key file of the certificate}
+        target: /run/certs/tls.key
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    <<: *api
+    restart: unless-stopped
+    healthcheck:
+      test:
+        ['CMD', 'python', '-c', "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9666/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+
+  # one-off commands (create accounts, load the SOPs): the scripts are not part of the API image
+  tools:
+    <<: *api
+    profiles: [tools]
+    volumes:
+      - ./backend/scripts:/app/scripts:ro
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: projectone
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env.prod}
+      POSTGRES_DB: projectone
+    # a weak password is refused before a database is made with it. Letters and digits only, because it is part of the
+    # API's database address
+    entrypoint:
+      - sh
+      - -c
+      - |
+        case "$$POSTGRES_PASSWORD" in *[!A-Za-z0-9]*) echo 'DB_PASSWORD may hold only letters and digits.' >&2; exit 1 ;; esac
+        [ "$${#POSTGRES_PASSWORD}" -ge 24 ] || { echo 'DB_PASSWORD needs at least 24 characters.' >&2; exit 1; }
+        exec docker-entrypoint.sh postgres
+    # no ports: the database is reachable only from the containers of this setup
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U projectone -d projectone']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres_data:
