@@ -21,7 +21,7 @@ function BrandHeader({ logo, product, onHome }) {
       type="button"
       onClick={onHome}
       aria-label={`${product} home`}
-      className="mb-4 flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors select-none hover:bg-black/5 dark:hover:bg-white/5"
+      className="mb-4 flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left transition-colors select-none hover:bg-muted "
     >
       <span className="flex h-9 w-9 shrink-0 items-center justify-center">
         <img src={logo} alt="" className="h-full w-full object-contain" />
@@ -57,8 +57,8 @@ function NavItem({ item, activeId, onSelect, level = 0 }) {
           isActive
             ? 'nav-active font-medium'
             : childActive
-              ? 'text-foreground hover:bg-black/5 dark:hover:bg-white/5'
-              : 'text-muted-foreground hover:bg-black/5 hover:text-foreground dark:hover:bg-white/5',
+              ? 'text-foreground hover:bg-muted '
+              : 'text-muted-foreground hover:bg-muted hover:text-foreground ',
         )}
         style={{ paddingLeft: `${level * 12 + 10}px` }}
         onClick={handleClick}

@@ -64,7 +64,7 @@ function SearchDialog({ onClose, entries, onPick }) {
             placeholder="Search components, checklists and questionnaires"
           />
           <button type="button" tabIndex={-1} aria-hidden="true" onClick={onClose} className="ml-2 hidden sm:inline-flex">
-            <kbd className="m-0 inline-flex h-5 cursor-pointer items-center justify-center rounded-kbd border border-border bg-black/5 px-1.5 text-nano font-medium text-muted-foreground transition-colors hover:text-foreground dark:bg-white/10">
+            <kbd className="m-0 inline-flex h-5 cursor-pointer items-center justify-center rounded-kbd border border-border bg-muted px-1.5 text-nano font-medium text-muted-foreground transition-colors hover:text-foreground">
               ESC
             </kbd>
           </button>
@@ -72,7 +72,7 @@ function SearchDialog({ onClose, entries, onPick }) {
             type="button"
             onClick={onClose}
             aria-label="Close search"
-            className="ml-3 rounded-md p-1 text-muted-foreground transition-colors hover:bg-black/5 hover:text-foreground dark:hover:bg-white/10"
+            className="ml-3 rounded-md p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground "
           >
             <XIcon className="h-[18px] w-[18px]" />
           </button>
