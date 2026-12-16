@@ -168,7 +168,10 @@ class Store:
         rows = await self.session.execute(select(AppRecord).where(AppRecord.store == store))
         return [r.data for r in rows.scalars()]
 
-    async def get(self, store: str, key: str) -> dict[str, Any]:
+    async def get(self, store: str, key: str) -> dict[str, Any] | None:
+        """One record. A missing one is answered as not found, except in the shared stores (APP_STORES): there it only
+        means nothing was saved yet and the screens use their defaults, so the answer is empty. (A browser logs every
+        404 as an error.)"""
         await self._admin_only()
         _known(store)
         found: dict[str, Any] | None = None
@@ -190,7 +193,7 @@ class Store:
         else:
             app = await self.session.get(AppRecord, (store, key))
             found = app.data if app else None
-        if found is None:
+        if found is None and store not in APP_STORES:
             raise not_found()
         return found
 

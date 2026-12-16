@@ -39,7 +39,8 @@ export function createRemoteStorage(client, { now = () => Date.now() } = {}) {
         const response = await client.raw(`/store/files/${enc(key)}/content`);
         return { ...meta, blob: await response.blob() };
       }
-      return await client.get(`/store/${store}/${enc(key)}`);
+      // null: a shared record (rules, checklist) that was never saved
+      return (await client.get(`/store/${store}/${enc(key)}`)) ?? undefined;
     } catch (error) {
       if (error.status === 404) return undefined;
       throw error;
