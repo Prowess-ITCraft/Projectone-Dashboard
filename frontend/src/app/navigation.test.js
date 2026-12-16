@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { AREAS, activeFor, bottomBarItems, homeFor, landingFor, navGroups } from './navigation';
+import { AREAS, activeFor, bottomBarItems, homeFor, navGroups } from './navigation';
 
 describe('navigation config', () => {
   it('lists every planned area in menu order', () => {
@@ -49,10 +49,6 @@ describe('navigation config', () => {
   it('starts an Admin on the dashboard and an engineer on My work, or on the project link they followed', () => {
     expect(homeFor({ role: 'admin' })).toBe('/dashboard');
     expect(homeFor({ role: 'engineer' })).toBe('/my-work');
-    expect(landingFor({ role: 'engineer' }, '/projects/abc/checklist')).toBe('/projects/abc/checklist');
-    expect(landingFor({ role: 'engineer' }, '/users')).toBe('/my-work');
-    expect(landingFor({ role: 'admin' }, '/projects/new')).toBe('/dashboard');
-    expect(landingFor({ role: 'admin' }, '/projects/abc/checklist')).toBe('/dashboard');
   });
 
   it('highlights Implementation services for checklist pages', () => {

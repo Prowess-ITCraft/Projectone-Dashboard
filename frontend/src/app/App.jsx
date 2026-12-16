@@ -49,7 +49,7 @@ import { useSession } from './session';
 import { SidebarNav } from './Sidebar';
 import { CommandSearch } from './CommandSearch';
 import { BottomBar } from './BottomBar';
-import { NARROW_QUERY, AREAS, activeFor, bottomBarItems, homeFor, landingFor, navGroups } from './navigation';
+import { NARROW_QUERY, AREAS, activeFor, bottomBarItems, homeFor, navGroups } from './navigation';
 
 const INFRA_ICONS = {
   firewall: WallIcon,
@@ -92,8 +92,8 @@ function Allowed({ need, children }) {
 }
 
 /*
-  Everything except the sign-in page needs a signed-in account; a signed-out visit returns to where it was headed
-  after signing in. An account with a temporary password chooses its own before anything else opens.
+  Everything except the sign-in page needs a signed-in account; signing in always opens the person's start page.
+  An account with a temporary password chooses its own before anything else opens.
 */
 export default function App() {
   const loc = useLocation();
@@ -101,14 +101,14 @@ export default function App() {
   if (loading) return <LoadingState label="Opening" />;
   if (loc.pathname === '/login') {
     return session ? (
-      <Navigate to={landingFor(session, loc.state?.from)} replace />
+      <Navigate to={homeFor(session)} replace />
     ) : (
       <Suspense fallback={<LoadingState label="Opening" />}>
         <LoginPage />
       </Suspense>
     );
   }
-  if (!session) return <Navigate to="/login" replace state={{ from: loc.pathname }} />;
+  if (!session) return <Navigate to="/login" replace />;
   if (session.mustChangePassword) {
     return (
       <Suspense fallback={<LoadingState label="Opening" />}>
