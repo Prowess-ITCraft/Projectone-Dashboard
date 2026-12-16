@@ -5,16 +5,9 @@ import { Dialog, FormField, Notice } from '@/components';
 import { useSession } from '@/app/session';
 import { PasswordInput } from '@/features/auth/PasswordInput';
 import { ROLES } from '@/domain/permissions';
+import { initialsOf } from '@/lib/initials';
 
 const MIN_PASSWORD = 10;
-
-const initialsOf = (name = '') =>
-  name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0].toUpperCase())
-    .join('') || '?';
 
 /*
   The signed-in person at the top right: initials in a circle and the name (hidden on very small screens). It opens a

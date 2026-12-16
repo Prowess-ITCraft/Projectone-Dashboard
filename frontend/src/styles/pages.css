@@ -1,7 +1,6 @@
-/* Page layouts and the parts only one page uses: overview charts, component tiles, the checklist and the questionnaire. */
+/* Page layouts and the parts only one page uses: component tiles, the checklist and the questionnaire. */
 @layer base {
-  /* shared glass surface for the stat tiles, tiles and the detail header */
-  .kpis .kpi,
+  /* shared surface for the stat tiles, tiles and the detail header */
   .sum .sum-i,
   .tile,
   .dh {
@@ -13,71 +12,12 @@
     backdrop-filter: var(--glass-blur);
   }
   /* large figures are light and tight; the font shorthand also resets numeric spacing, as the original look did */
-  .kpi-v,
-  .big-fig,
   .sum-i b,
   .dh-s dd,
   .ring-n {
     letter-spacing: var(--tracking-figure);
   }
 
-  /* overview */
-  .row {
-    display: grid;
-    gap: var(--gutter);
-    margin-bottom: var(--gutter);
-    align-items: stretch;
-  }
-  .r-3 {
-    grid-template-columns: repeat(3, 1fr);
-  }
-  .topo-card,
-  .status-card {
-    margin-bottom: var(--gutter);
-  }
-  .status-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--space-40);
-    align-items: center;
-  }
-  .kpis {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: var(--gutter);
-    margin-bottom: var(--gutter);
-  }
-  .kpi {
-    padding: var(--space-22) var(--card-pad-x);
-  }
-  .kpi-l {
-    color: var(--mut);
-    font-size: var(--fs-label);
-  }
-  .kpi-v {
-    font: var(--fw-light) var(--fs-kpi) / var(--lh-snug) var(--display);
-    margin: var(--space-2) 0;
-  }
-  .kpi-v small,
-  .big-fig small {
-    font: var(--fw-medium) var(--fs-body) var(--text);
-    color: var(--mut);
-    letter-spacing: 0;
-  }
-  .kpi-v small {
-    margin-left: var(--space-2);
-  }
-  .kpi-n {
-    color: var(--faint);
-    font-size: var(--fs-small);
-  }
-  .big-fig {
-    font: var(--fw-light) var(--fs-hero) / var(--lh-none) var(--display);
-    margin: var(--space-4) 0 var(--space-18);
-  }
-  .big-fig small {
-    margin-left: var(--space-8);
-  }
   .stacked {
     display: flex;
     gap: var(--space-2);
@@ -119,110 +59,19 @@
     border-radius: var(--rad-2xs);
     margin-right: 9px;
   }
-  .barlist {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-14);
-  }
-  .barlist li {
-    display: grid;
-    grid-template-columns: 112px 1fr 42px;
-    align-items: center;
-    gap: var(--space-12);
-  }
-  .bl-l {
-    color: var(--ink);
-  }
-  .bl-l small {
-    display: block;
-    color: var(--faint);
-    font-size: var(--fs-caption);
-  }
-  .legend + .barlist {
-    margin-top: var(--space-22);
-    padding-top: var(--space-18);
-    border-top: 1px solid var(--line);
-  }
-  .barlist b {
-    text-align: right;
-    font-weight: var(--fw-semibold);
-  }
   /* progress tracks: thin rounded bars filled with the lime gradient */
-  .bl-t,
   .tile-bar,
   .mbar {
     background: var(--track);
     border-radius: var(--rad-full);
     overflow: hidden;
   }
-  .bl-t i,
   .tile-bar i,
   .mbar i {
     display: block;
     height: 100%;
     background: var(--data);
     border-radius: var(--rad-full);
-  }
-  .bl-t {
-    height: 6px;
-  }
-  .topo {
-    width: 100%;
-    max-height: 400px;
-    display: block;
-  }
-  .link {
-    fill: none;
-    stroke: var(--line-2);
-    stroke-width: 1.5;
-  }
-  .link-flow {
-    fill: none;
-    stroke: var(--data);
-    stroke-width: 1.5;
-    stroke-dasharray: 2 10;
-    opacity: 0.55;
-    animation: flow 1.6s linear infinite;
-  }
-  @keyframes flow {
-    to {
-      stroke-dashoffset: -24;
-    }
-  }
-  .node {
-    cursor: pointer;
-    outline: none;
-  }
-  .node.static {
-    cursor: default;
-  }
-  .node-c {
-    fill: var(--sheet);
-    stroke: var(--line-2);
-    stroke-width: 1.5;
-    transition:
-      stroke var(--dur-fast),
-      fill var(--dur-fast);
-  }
-  .node:not(.static):hover .node-c,
-  .node:focus-visible .node-c {
-    stroke: var(--data);
-    fill: var(--tint);
-  }
-  .node-i {
-    color: var(--ink);
-  }
-  .node-t {
-    fill: var(--ink);
-    font-size: var(--fs-small);
-    font-weight: var(--fw-medium);
-  }
-  .node-p {
-    fill: var(--mut);
-    font-size: var(--fs-caption);
   }
   .feed {
     list-style: none;
@@ -460,21 +309,8 @@
   }
 
   @media (max-width: 1200px) {
-    .kpis,
     .sum {
       grid-template-columns: repeat(2, 1fr);
-    }
-    .r-3 {
-      grid-template-columns: 1fr 1fr;
-    }
-  }
-  @media (max-width: 860px) {
-    .r-3 {
-      grid-template-columns: 1fr;
-    }
-    .status-grid {
-      grid-template-columns: 1fr;
-      gap: var(--space-22);
     }
   }
   @media (max-width: 480px) {

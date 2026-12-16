@@ -10,13 +10,13 @@ const renderAt = (path) => renderApp(<App />, { path });
 describe('App shell', () => {
   it('renders the overview with the navigation', async () => {
     renderAt('/dashboard');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Main' })).toBeInTheDocument();
   });
 
   it('redirects unknown paths to the overview', async () => {
     renderAt('/nowhere');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeInTheDocument();
   });
 
   it('shows only built areas in the menu', async () => {
@@ -148,7 +148,7 @@ describe('App shell when the window changes width', () => {
     });
     try {
       renderAt('/dashboard');
-      await screen.findByRole('heading', { level: 1, name: 'Overview' });
+      await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ });
       expect(document.getElementById('app-sidebar')).not.toBeInTheDocument();
       act(() => {
         narrow = true;

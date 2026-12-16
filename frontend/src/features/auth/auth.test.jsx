@@ -67,7 +67,7 @@ describe('sign-in gate', () => {
     signedOut('/login');
     await screen.findByLabelText('Email');
     signIn('admin@test.com', 'admin password');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Account menu, Head Admin' })).toBeInTheDocument();
   });
 
@@ -156,14 +156,14 @@ describe('sign-in gate', () => {
   it('returns to the sign-in page and says why when the session ends', async () => {
     const api = makeApi({ users: [ADMIN_USER], me: ADMIN_USER });
     renderApp(<App />, { path: '/dashboard', api, session: undefined, actor: undefined });
-    await screen.findByRole('heading', { level: 1, name: 'Overview' });
+    await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ });
     act(() => api.endSession('session_expired'));
     expect(await screen.findByText('Your session ended after a period without activity. Sign in again.')).toBeInTheDocument();
   });
 
   it('sends a signed-in visit to the sign-in page on to the app', async () => {
     renderApp(<App />, { path: '/login' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeInTheDocument();
   });
 });
 

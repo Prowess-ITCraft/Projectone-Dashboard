@@ -13,6 +13,7 @@ import './styles/base.css';
 import './styles/shell.css';
 import './styles/components.css';
 import './styles/pages.css';
+import './styles/dashboard.css';
 import './styles/projects.css';
 import './styles/auth.css';
 import './styles/customers.css';

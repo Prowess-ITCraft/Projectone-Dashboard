@@ -1,129 +1,229 @@
-import { useMemo } from 'react';
-import { motion } from 'framer-motion';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useChecklist } from '@/data/checklist';
-import { totals, catStats, tasksFor } from '@/domain/checklist';
-import { Card, CountUp, EmptyState, ErrorState, LoadingState, PageHead } from '@/components';
-import { Stacked, BarList, Topology, TONE } from '@/components/charts';
+import { useSession } from '@/app/session';
+import { Card, EmptyState, ErrorState, LoadingState, PageHead, StatusBadge } from '@/components';
+import { useApiQuery } from '@/data/api';
+import { greetingFor, summarise } from '@/domain/dashboard';
+import { PROJECT_STATUS } from '@/domain/projects';
+import { useEngineers } from '@/features/projects/useEngineers';
+import { initialsOf } from '@/lib/initials';
 import { ago } from '@/lib/time';
 
-const rise = { hidden: { opacity: 0, y: 8 }, show: { opacity: 1, y: 0, transition: { duration: 0.35, ease: [0.16, 1, 0.3, 1] } } };
-const stagger = { hidden: {}, show: { transition: { staggerChildren: 0.05 } } };
-
+/*
+  The Admin's overview. It reads the same records as the Projects page (projects, assignments, accounts) and the
+  customer list; every figure is worked out in domain/dashboard.js.
+*/
 export default function Dashboard() {
-  const data = useChecklist();
-  if (!data.ready) return data.error ? <ErrorState message={data.error} /> : <LoadingState label="Loading the overview" />;
-  return <Overview data={data} />;
+  const { data, error, loading, reload } = useApiQuery(async (api) => {
+    const [snapshots, customers] = await Promise.all([api.listProjects(), api.listCustomers()]);
+    return { snapshots, customers };
+  });
+  const team = useEngineers();
+  // the time the page was opened: the greeting, the date and the months are all read from it
+  const [openedAt] = useState(() => Date.now());
+
+  if (error) return <ErrorState title="The dashboard could not be loaded" message={error.message} onRetry={reload} />;
+  if (loading || team.loading) return <LoadingState label="Loading the dashboard" />;
+  return (
+    <Overview
+      now={new Date(openedAt)}
+      data={summarise({ ...data, assignments: team.assignments, engineers: team.engineers, now: openedAt })}
+    />
+  );
 }
 
-function Overview({ data }) {
-  const { state, items: ITEMS } = data;
-  const t = useMemo(() => totals(state, ITEMS), [state, ITEMS]);
-  const cats = useMemo(() => catStats(state, ITEMS), [state, ITEMS]);
-  const phases = ['Installation', 'Configuration'].map((ph) => {
-    let done = 0,
-      total = 0;
-    ITEMS.forEach((it) =>
-      ['new', 'existing'].forEach((m) =>
-        tasksFor(it, m)
-          .filter((x) => x.phase === ph)
-          .forEach((x) => {
-            total++;
-            if (state.tasks[x.key]?.s === 2) done++;
-          }),
-      ),
-    );
-    return { label: `${ph} steps`, sub: `${done} of ${total}`, pct: total ? Math.round((done / total) * 100) : 0 };
-  });
-  const users = state.q.firewall.length + state.q.server.length;
-
-  // the next thing to do: the component with work started but not finished, else the first untouched one
-  const finding =
-    t.done === 0 && t.prog === 0
-      ? 'No task has been ticked yet. Open an implementation service to start its checklist.'
-      : `${t.done} of ${t.total} tasks completed${t.prog ? `, ${t.prog} in progress` : ''}.`;
-
+function Overview({ data, now }) {
+  const { session } = useSession();
+  const first = session?.name?.split(/\s+/)[0];
   const kpis = [
-    { l: 'Services tracked', v: ITEMS.length, note: 'implementation services' },
-    { l: 'Tasks completed', v: t.done, sfx: ` / ${t.total}`, note: `${t.prog} in progress` },
-    { l: 'Overall progress', v: t.pct, sfx: '%', note: 'of all checklist tasks' },
-    { l: 'Users in policy tables', v: users, note: `${state.q.firewall.length} firewall, ${state.q.server.length} server` },
+    { label: 'Total projects', value: data.total },
+    { label: 'In progress', value: data.inProgress },
+    { label: 'Needs attention', value: data.attention.length, warn: true },
+    { label: 'Customers', value: data.customers },
   ];
 
   return (
     <>
-      <PageHead title="Overview" sub={finding}>
-        <Link to="/services" className="btn">
-          Open services
-        </Link>
-      </PageHead>
+      <PageHead
+        title={first ? `${greetingFor(now.getHours())}, ${first}` : greetingFor(now.getHours())}
+        sub={now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+      />
 
-      <Card as={motion.section} className="topo-card" title="Network topology" variants={rise} initial="hidden" animate="show">
-        <Topology />
-      </Card>
-
-      <motion.div className="kpis" variants={stagger} initial="hidden" animate="show">
+      <dl className="dash-kpis">
         {kpis.map((k) => (
-          <motion.div key={k.l} className="kpi" variants={rise}>
-            <div className="kpi-l">{k.l}</div>
-            <div className="kpi-v num">
-              <CountUp to={k.v} />
-              {k.sfx && <small>{k.sfx}</small>}
-            </div>
-            <div className="kpi-n">{k.note}</div>
-          </motion.div>
-        ))}
-      </motion.div>
-
-      <Card as={motion.section} className="status-card" title="Task status" variants={rise} initial="hidden" animate="show">
-        <div className="status-grid">
-          <div>
-            <div className="big-fig num">
-              <CountUp to={t.pct} suffix="%" />
-              <small>complete</small>
-            </div>
-            <Stacked
-              parts={[
-                { label: 'Done', value: t.done, color: TONE.done },
-                { label: 'In progress', value: t.prog, color: TONE.active },
-                { label: 'Pending', value: t.pending, color: TONE.pending },
-              ]}
-            />
-            <ul className="legend">
-              <li>
-                <i style={{ background: TONE.done }} />
-                Done<b className="num">{t.done}</b>
-              </li>
-              <li>
-                <i style={{ background: TONE.active }} />
-                In progress<b className="num">{t.prog}</b>
-              </li>
-              <li>
-                <i style={{ background: TONE.pending }} />
-                Pending<b className="num">{t.pending}</b>
-              </li>
-            </ul>
+          <div key={k.label}>
+            <dt>{k.label}</dt>
+            <dd className={`num${k.warn && k.value ? ' warn' : ''}`}>{k.value}</dd>
           </div>
-          <BarList rows={phases} />
-        </div>
-      </Card>
+        ))}
+      </dl>
 
-      <motion.div className="row r-3" variants={stagger} initial="hidden" animate="show">
-        <Card as={motion.section} title="Progress by pillar" variants={rise}>
-          <BarList rows={cats.map((c) => ({ label: c.cat, pct: c.pct }))} />
-        </Card>
-        <Card as={motion.section} title="Recent activity" variants={rise}>
-          <ul className="feed">
-            {state.log.length === 0 && <EmptyState as="li">Nothing recorded yet.</EmptyState>}
-            {state.log.slice(0, 6).map((l) => (
-              <li key={l.t + l.text}>
-                <span>{l.text}</span>
-                <small>{ago(l.t)}</small>
-              </li>
-            ))}
-          </ul>
-        </Card>
-      </motion.div>
+      <div className="dash">
+        <div className="dash-main">
+          <StatusBar statuses={data.statuses} />
+          <Months months={data.months} />
+          <Recent rows={data.recent} />
+        </div>
+        <div className="dash-side">
+          <Attention rows={data.attention} />
+          <Load rows={data.load} />
+        </div>
+      </div>
     </>
+  );
+}
+
+function StatusBar({ statuses }) {
+  return (
+    <Card title="Projects by status">
+      <div className="dash-status" role="img" aria-label={statuses.map((s) => `${s.label} ${s.value}`).join(', ')}>
+        {statuses
+          .filter((s) => s.value > 0)
+          .map((s) => (
+            <i key={s.key} className={`st-${s.key}`} style={{ flexGrow: s.value }} />
+          ))}
+      </div>
+      <ul className="dash-legend">
+        {statuses.map((s) => (
+          <li key={s.key}>
+            <i className={`st-${s.key}`} aria-hidden="true" />
+            {s.label}
+            <b className="num">{s.value}</b>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function Months({ months }) {
+  const most = Math.max(1, ...months.map((m) => m.count));
+  return (
+    <Card title="Projects created per month">
+      <ul className="dash-months">
+        {months.map((m) => (
+          <li key={m.start} className={m.current ? 'current' : undefined}>
+            <b className="num">{m.count}</b>
+            <span className="dash-column" aria-hidden="true">
+              <i style={{ height: `${(m.count / most) * 100}%` }} />
+            </span>
+            <small>{m.label}</small>
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
+}
+
+function Recent({ rows }) {
+  return (
+    <Card title="Recent projects" className="tbl">
+      {rows.length === 0 ? (
+        <EmptyState>No projects yet.</EmptyState>
+      ) : (
+        <div className="scroll">
+          <table aria-label="Recent projects">
+            <thead>
+              <tr>
+                <th>Number</th>
+                <th>Customer</th>
+                <th>Stage</th>
+                <th>Status</th>
+                <th>Engineer</th>
+                <th>Last activity</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.id}>
+                  <td className="num strong">
+                    <Link to={`/projects/${r.id}`}>{r.number}</Link>
+                  </td>
+                  <td>{r.customer}</td>
+                  <td>{r.stage}</td>
+                  <td>
+                    <StatusBadge tone={PROJECT_STATUS[r.status].tone}>{PROJECT_STATUS[r.status].label}</StatusBadge>
+                  </td>
+                  <td>
+                    {r.engineers.length === 0 ? (
+                      <span className="dash-none">None</span>
+                    ) : (
+                      <span className="dash-people">
+                        {r.engineers.map((e) => (
+                          <span key={e.engineerId} className="avatar" title={e.name}>
+                            <span aria-hidden="true">{initialsOf(e.name)}</span>
+                            <span className="sr-only">{e.name}</span>
+                          </span>
+                        ))}
+                      </span>
+                    )}
+                  </td>
+                  <td className="dash-when">{ago(r.lastActivityAt)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
+function Attention({ rows }) {
+  return (
+    <Card title="Needs attention">
+      {rows.length === 0 ? (
+        <EmptyState>Nothing needs attention.</EmptyState>
+      ) : (
+        <ul className="dash-attention">
+          {rows.map((r) => (
+            <li key={r.id}>
+              <Link to={`/projects/${r.id}`}>
+                <b className="num">{r.number}</b>
+                <span>{r.customer}</span>
+              </Link>
+              <span className="dash-reasons">
+                {r.reasons.map((reason) => (
+                  <StatusBadge key={reason} tone="danger">
+                    {reason}
+                  </StatusBadge>
+                ))}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function Load({ rows }) {
+  const most = Math.max(1, ...rows.flatMap((r) => [r.active, r.done]));
+  return (
+    <Card title="Engineer load">
+      {rows.length === 0 ? (
+        <EmptyState>No engineers yet.</EmptyState>
+      ) : (
+        <ul className="dash-load">
+          {rows.map((r) => (
+            <li key={r.id}>
+              <span className="dash-name">{r.name}</span>
+              {[
+                ['Active', r.active, 'st-progress'],
+                ['Done', r.done, 'st-done'],
+              ].map(([label, value, tone]) => (
+                <span key={label} className="dash-bar">
+                  <small>{label}</small>
+                  <span className="dash-track" aria-hidden="true">
+                    <i className={tone} style={{ width: `${(value / most) * 100}%` }} />
+                  </span>
+                  <b className="num">{value}</b>
+                </span>
+              ))}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   );
 }

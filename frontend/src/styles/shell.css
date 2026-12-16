@@ -264,6 +264,10 @@
     .search-trigger kbd {
       display: none;
     }
+    /* on a phone the page name is what matters; the product name before it would push it out */
+    .crumbs > span {
+      display: none;
+    }
 
     .scrim {
       display: block;
