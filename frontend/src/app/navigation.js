@@ -76,15 +76,9 @@ export function bottomBarItems(areas = AREAS, actor) {
   return areas.filter((a) => a.built && a.bottomBar && offeredTo(a, actor)).map(strip);
 }
 
-/* Where a person starts: the Admin dashboard, or My work for an engineer */
+/* Where a person starts, also right after signing in: the Admin dashboard, or My work for an engineer, who then chooses a
+   project. The page they were on before signing in is not reopened */
 export const homeFor = (actor) => (can(actor, 'view_all_projects') ? '/dashboard' : '/my-work');
-
-const PROJECT_LINK = /^\/projects\/(?!new$)[^/]+/;
-
-/* Where sign-in leads: an Admin always starts on the dashboard; an engineer goes back to the project link that sent them
-   here (an alert, for example), otherwise to My work */
-export const landingFor = (actor, from) =>
-  !can(actor, 'view_all_projects') && typeof from === 'string' && PROJECT_LINK.test(from) ? from : homeFor(actor);
 
 /* The nav item that should look selected for a route: service checklist pages belong to Implementation services */
 export function activeFor(path) {

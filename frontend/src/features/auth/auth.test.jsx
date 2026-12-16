@@ -78,6 +78,18 @@ describe('sign-in gate', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'My work' })).toBeInTheDocument();
   });
 
+  it('signs an engineer with exactly one assigned project in to My work, not into the project', async () => {
+    const api = makeApi({ users: [ADMIN_USER, ENGINEER_USER], passwords: PASSWORDS });
+    const project = await api.createProject({ customer: { name: 'Site Co' }, actor: { role: 'admin', name: 'Head Admin' } });
+    api.assign(project.id, ENGINEER_USER.id);
+    // signed out while on that project's page, as after a session ends or a sign-out there
+    renderApp(<App />, { path: `/projects/${project.id}/checklist`, api, session: null, actor: null });
+    await screen.findByLabelText('Email');
+    signIn('engineer01@test.com', 'engineer password');
+    expect(await screen.findByRole('heading', { level: 1, name: 'My work' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /Site Co/ })).toBeInTheDocument();
+  });
+
   it('asks for a new password after signing in with a temporary one, then opens the app', async () => {
     signedOut('/login', { users: [ADMIN_USER, { ...ENGINEER_USER, mustChangePassword: true }] });
     await screen.findByLabelText('Email');

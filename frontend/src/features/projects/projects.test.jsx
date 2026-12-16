@@ -42,6 +42,11 @@ async function projectWith(api, patch = {}) {
   });
 }
 
+/* This api has no server behind it, so the test says what the server would report */
+const reportWorkTypes = (api, types) => {
+  api.listWorkTypes = async () => types;
+};
+
 describe('projects list', () => {
   beforeEach(() => vi.stubEnv('VITE_SHOW_DEV_TOOLS', 'true'));
   afterEach(() => vi.unstubAllEnvs());
@@ -63,21 +68,49 @@ describe('projects list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load sample projects' }));
     expect(await screen.findByText('PRJ-2627-0001', {}, { timeout: 3000 })).toBeInTheDocument();
     expect(screen.getByText('PRJ-2627-0002')).toBeInTheDocument();
-    expect(screen.getByText('Needed')).toBeInTheDocument();
+    expect(screen.getAllByRole('cell', { name: '-' })).not.toHaveLength(0);
   });
 
-  it('filters by search text and entry path', async () => {
+  it('filters by search text and work type', async () => {
     const api = apiRecognising('pi');
     await api.loadSampleProjects({ actor: ADMIN });
+    const [first] = (await api.listProjects()).map((s) => s.project).filter((p) => p.number === 'PRJ-2627-0001');
+    reportWorkTypes(api, { [first.id]: 'mixed' });
     renderApp(<AppRoutes />, { path: '/projects', api });
     await screen.findByText('PRJ-2627-0001');
     fireEvent.change(screen.getByLabelText('Search projects'), { target: { value: 'engineers' } });
     expect(screen.queryByText('PRJ-2627-0001')).not.toBeInTheDocument();
     expect(screen.getByText('PRJ-2627-0002')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Search projects'), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText('Filter by entry path'), { target: { value: 'post_audit' } });
+    await screen.findByRole('cell', { name: 'Mixed' });
+    fireEvent.change(screen.getByLabelText('Filter by work type'), { target: { value: 'mixed' } });
     expect(screen.getByText('PRJ-2627-0001')).toBeInTheDocument();
     expect(screen.queryByText('PRJ-2627-0002')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['new', 'New installation'],
+    ['existing', 'Reconfiguration'],
+    ['mixed', 'Mixed'],
+    [null, '-'],
+  ])('shows the work type %j as "%s" in the list and on the project page', async (workType, label) => {
+    const api = apiRecognising('pi');
+    const project = await projectWith(api, { entryPath: null });
+    reportWorkTypes(api, { [project.id]: workType });
+    const list = renderApp(<AppRoutes />, { path: '/projects', api });
+    expect(await screen.findByRole('columnheader', { name: 'Work type' })).toBeInTheDocument();
+    expect(await screen.findByRole('cell', { name: label })).toBeInTheDocument();
+    list.unmount();
+    renderApp(<AppRoutes />, { path: `/projects/${project.id}`, api });
+    expect(await screen.findByText(new RegExp(`Work type: ${label}, created`))).toBeInTheDocument();
+  });
+
+  it('still opens a project made with an entry path, and keeps the value', async () => {
+    const api = apiRecognising('pi');
+    const project = await projectWith(api);
+    renderApp(<AppRoutes />, { path: `/projects/${project.id}`, api });
+    expect(await screen.findByText(/PRJ-2627-0001, Work type: -, Post-audit, created/)).toBeInTheDocument();
+    expect((await api.getProject(project.id)).project.entryPath).toBe('post_audit');
   });
 
   it('asks for confirmation before resetting, and only the Admin can reset', async () => {
@@ -98,12 +131,11 @@ describe('projects list', () => {
 });
 
 describe('new project', () => {
-  it('needs a customer name and an entry path before it creates anything', async () => {
+  it('needs a customer name before it creates anything', async () => {
     const api = apiRecognising('pi');
     renderApp(<AppRoutes />, { path: '/projects/new', api });
     fireEvent.click(await screen.findByRole('button', { name: 'Create project' }));
     expect(await screen.findByText('Enter the customer name.')).toBeInTheDocument();
-    expect(screen.getByText('Choose how this work came about.')).toBeInTheDocument();
     expect(await api.listProjects()).toEqual([]);
   });
 
@@ -121,7 +153,6 @@ describe('new project', () => {
     fireEvent.change(await screen.findByLabelText('GSTIN'), { target: { value: '27aaaaa0000a1z5' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Use CUS-0001' }));
     expect(screen.getByText(/added to the existing customer/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Restructuring' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
     await waitFor(() => expect(screen.getByTestId('where').textContent).toMatch(/^\/projects\/.+\/documents$/));
     const projects = await api.listProjects();
@@ -135,33 +166,33 @@ describe('new project', () => {
     expect(screen.queryByLabelText('Purpose')).not.toBeInTheDocument();
   });
 
-  it('shows nothing to upload until an entry path is chosen', async () => {
+  it('no longer asks for an entry path, and offers the order document and the PrismSuite report straight away', async () => {
     renderApp(<AppRoutes />, { path: '/projects/new' });
     await screen.findByLabelText('Customer name');
-    expect(screen.getByText('Choose an entry path to add the documents.')).toBeInTheDocument();
-    expect(screen.queryByLabelText(/drop it here/)).not.toBeInTheDocument();
-  });
-
-  it('offers all three options for post-audit, and only the PO/PI and the report for the other paths', async () => {
-    renderApp(<AppRoutes />, { path: '/projects/new' });
-    await screen.findByLabelText('Customer name');
-    fireEvent.click(screen.getByRole('button', { name: 'Post-audit' }));
+    expect(screen.queryByText('Entry path')).not.toBeInTheDocument();
+    for (const name of ['Post-audit', 'New infrastructure', 'Restructuring'])
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Import from PrismSuite' })).toBeInTheDocument();
     expect(orderInput()).toBeInTheDocument();
     expect(reportInput()).toBeInTheDocument();
-    for (const path of ['New infrastructure', 'Restructuring']) {
-      fireEvent.click(screen.getByRole('button', { name: path }));
-      expect(screen.queryByRole('button', { name: 'Import from PrismSuite' })).not.toBeInTheDocument();
-      expect(orderInput()).toBeInTheDocument();
-      expect(reportInput()).toBeInTheDocument();
-    }
+  });
+
+  it('marks a project created with a PrismSuite report as audited', async () => {
+    const api = apiRecognising(null);
+    renderApp(<AppRoutes />, { path: '/projects/new', api });
+    fireEvent.change(await screen.findByLabelText('Customer name'), { target: { value: 'Test Customer' } });
+    fireEvent.change(reportInput(), { target: { files: [pdf('report.pdf')] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toMatch(/\/documents$/));
+    const [{ audited, project }] = await api.listProjects();
+    expect(audited).toBe(true);
+    expect(project.entryPath).toBeNull();
   });
 
   it('says PrismSuite is not integrated, and adds the chosen order document to the project it creates', async () => {
     const api = apiRecognising(null);
     renderApp(<AppRoutes />, { path: '/projects/new', api });
     fireEvent.change(await screen.findByLabelText('Customer name'), { target: { value: 'Test Customer' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Post-audit' }));
     fireEvent.click(screen.getByRole('button', { name: 'Import from PrismSuite' }));
     expect(screen.getByText('PrismSuite is not integrated yet.')).toBeInTheDocument();
 
@@ -182,7 +213,6 @@ describe('new project', () => {
     const api = apiRecognising(null);
     renderApp(<AppRoutes />, { path: '/projects/new', api });
     fireEvent.change(await screen.findByLabelText('Customer name'), { target: { value: 'Test Customer' } });
-    fireEvent.click(screen.getByRole('button', { name: 'New infrastructure' }));
 
     // Excel and pictures are refused for the report and for the order document
     fireEvent.change(reportInput(), { target: { files: [new File(['x'], 'report.xlsx')] } });
@@ -497,12 +527,12 @@ describe('documents and review', () => {
 });
 
 describe('project page', () => {
-  it('shows the stage tracker with the entry path blocking until it is chosen, and the reason for each locked stage', async () => {
+  it('shows the stage tracker asking for an order, and the reason for each locked stage', async () => {
     const api = apiRecognising('pi');
     const project = await projectWith(api, { entryPath: null });
     renderApp(<AppRoutes />, { path: `/projects/${project.id}`, api });
     const stages = await screen.findByRole('list', { name: 'Project stages' });
-    expect(within(stages).getByText('Choose an entry path for this project.')).toBeInTheDocument();
+    expect(within(stages).getByText('Upload a proforma invoice or a purchase order.')).toBeInTheDocument();
     expect(within(stages).getByText('Locked until stage 3 is done.')).toBeInTheDocument();
     expect(within(stages).getAllByText('Coming later').length).toBe(7);
   });

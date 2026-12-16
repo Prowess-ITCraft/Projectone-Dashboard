@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { FormField, Notice } from '@/components';
 import { useSession } from '@/app/session';
-import { landingFor } from '@/app/navigation';
+import { homeFor } from '@/app/navigation';
 import logo from '@/assets/projectone-logo.png';
 import { PasswordInput } from './PasswordInput';
 import { ProjectSteps } from './ProjectSteps';
@@ -40,7 +40,7 @@ export default function ChangePasswordPage() {
     setBusy(true);
     try {
       const me = await changePassword(form.current, form.next);
-      nav(landingFor(me), { replace: true });
+      nav(homeFor(me), { replace: true });
     } catch (error) {
       setFailure(error.message);
       setBusy(false);

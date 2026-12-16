@@ -97,7 +97,9 @@ class StoredFile(Base):
     media_type: Mapped[str] = mapped_column(String(120))
     size: Mapped[int] = mapped_column(BigInteger)
     sha256: Mapped[str] = mapped_column(String(64))
-    content: Mapped[bytes] = mapped_column(LargeBinary)
+    # never read with the row: a listing needs only names, sizes and ids. Where a file is opened or downloaded the
+    # query asks for it with `undefer`; reading it anywhere else raises instead of quietly loading megabytes
+    content: Mapped[bytes] = mapped_column(LargeBinary, deferred=True, deferred_raiseload=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
@@ -273,6 +275,15 @@ class ChecklistStep(Base):
     )
     evidence_required: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     evidence_hint: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # what the engineer answered on the step (checked against the SOP's fields, fixed once the step is complete)
+    answers: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
+    # copied from the SOP step at generation; only the server reconfiguration set has them (see domain/reconfiguration)
+    step_key: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    path_group: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    # worked out by the server from the answers: a step that does not apply is hidden and not counted; a blocked step
+    # is shown with its reason and refuses every write
+    applies: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    blocked_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     # a step an engineer added to a published checklist: who, when and why, all set together; empty on a standard step
     added_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)

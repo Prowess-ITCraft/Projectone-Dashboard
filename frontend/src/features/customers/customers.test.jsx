@@ -135,7 +135,6 @@ describe('new project with sites', () => {
     fireEvent.click(await screen.findByRole('checkbox', { name: /Tarapur plant/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Add a new branch' }));
     fireEvent.change(screen.getByLabelText('New branch 1 name'), { target: { value: 'Khalapur' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Post-audit' }));
     fireEvent.click(screen.getByRole('button', { name: 'Create project' }));
     await waitFor(async () => expect((await api.listProjects()).length).toBe(3));
     const created = (await api.listProjects()).find((s) => s.project.id !== a.id && s.customer.id === a.customerId);

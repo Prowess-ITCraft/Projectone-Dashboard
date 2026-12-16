@@ -362,7 +362,7 @@
     align-items: center;
     gap: var(--space-8);
   }
-  /* New project, "Project" card: room between the heading, the entry path, its helper sentence, the upload buttons and the sites */
+  /* New project, "Project" card: room between the heading, the upload buttons and the sites */
   .project-card {
     display: flex;
     flex-direction: column;

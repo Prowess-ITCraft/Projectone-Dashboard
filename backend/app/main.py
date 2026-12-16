@@ -7,8 +7,10 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES
 
 from app.api import auth, checklist, dev, health, identity, lookups, notifications, projects, sop, store, users, work
 from app.config import Settings, get_settings
@@ -22,6 +24,16 @@ log = logging.getLogger("projectone.request")
 
 _error = error_response
 UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+# responses smaller than this are not worth compressing
+COMPRESS_FROM_BYTES = 1000
+# file types added to the library's own list (which already has JPEG, PNG and zip)
+SENT_AS_IS = (
+    "application/pdf",
+    "application/octet-stream",
+    "application/vnd.openxmlformats-officedocument.*",
+    "image/heic",
+    "image/heif",
+)
 
 
 def create_app(settings: Settings | None = None, database: Database | None = None) -> FastAPI:
@@ -46,6 +58,14 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     app.state.settings = settings
     app.state.database = database
 
+    # Added first, so it is the innermost and sees each body whole. Files are sent as they are: pictures, PDFs and
+    # office files are compressed already, so packing them again only costs time.
+    app.add_middleware(
+        GZipMiddleware,
+        minimum_size=COMPRESS_FROM_BYTES,
+        compresslevel=5,
+        exclude_content_types=DEFAULT_EXCLUDED_CONTENT_TYPES + SENT_AS_IS,
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
@@ -117,6 +137,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     app.include_router(projects.router)
     app.include_router(checklist.router)
     app.include_router(checklist.checklists)
+    app.include_router(checklist.work_types)
     app.include_router(sop.router)
     app.include_router(lookups.router)
     app.include_router(work.router)

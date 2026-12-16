@@ -12,7 +12,7 @@ import { NO_CHECKLIST } from '@/domain/modules';
 import { isValidGstin, normaliseGstin } from '@/domain/gstin';
 import { isAudited, isValidEmail, matchCustomers } from '@/domain/customers';
 import { sha256Hex } from '@/lib/sha256';
-import { readPiFile } from './readPiFile';
+import { readPiCustomerFile, readPiFile } from './readPiFile';
 
 const fail = (message) => {
   throw new Error(message);
@@ -147,7 +147,8 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
     One module for each product or subscription that is not paired to another line. A paired product or subscription
     (a Windows Server licence paired to its server) joins the module of the line it is paired to, as `pairedLineIds`,
     and never makes a module of its own; services join theirs as `serviceLineIds`, as before. A line marked
-    "No checklist needed" makes no module and joins none.
+    "No checklist needed" makes no module and joins none. A server can be worked on without being sold (an existing
+    server is reconfigured), so server service lines with no server product make one Server module of their own.
   */
   async function buildModules(projectId) {
     const all = await liveLines(projectId);
@@ -158,19 +159,15 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
     const joined = lines.filter((l) => (l.kind === 'product' || l.kind === 'subscription') && root(l));
     const services = lines.filter((l) => l.kind === 'service');
     const createdAt = now();
-    for (const product of products) {
-      const attached = services.filter((s) => {
-        if (s.pairedToLineId) return root(s)?.id === product.id;
-        return s.moduleType && s.moduleType === product.moduleType && products.filter((p) => p.moduleType === s.moduleType).length === 1;
-      });
+    const addModule = async (moduleType, productLineId, attached, pairedLineIds) => {
       const { scopeItems, entitlements } = splitScope(attached);
       const module = {
         id: newId(),
         projectId,
-        moduleType: product.moduleType,
-        productLineId: product.id,
+        moduleType,
+        productLineId,
         serviceLineIds: attached.map((s) => s.id),
-        pairedLineIds: joined.filter((l) => root(l).id === product.id).map((l) => l.id),
+        pairedLineIds,
         status: 'awaiting_delivery',
         deliveredOn: null,
         scopeItems,
@@ -181,6 +178,20 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
         const id = newId();
         await storage.put('entitlements', id, { id, projectId, moduleId: module.id, ...e, startsAt: null, status: 'pending_signoff' });
       }
+    };
+    for (const product of products) {
+      const attached = services.filter((s) => {
+        if (s.pairedToLineId) return root(s)?.id === product.id;
+        return s.moduleType && s.moduleType === product.moduleType && products.filter((p) => p.moduleType === s.moduleType).length === 1;
+      });
+      const paired = joined.filter((l) => root(l).id === product.id).map((l) => l.id);
+      await addModule(product.moduleType, product.id, attached, paired);
+    }
+    if (!products.some((p) => p.moduleType === 'server')) {
+      // a service a person paired to another module's product stays with that module
+      const alone = services.filter((s) => s.moduleType === 'server' && !products.includes(root(s)));
+      // the first of them stands where the product line would
+      if (alone.length) await addModule('server', alone[0].id, alone, []);
     }
   }
 
@@ -368,9 +379,9 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
           next.name = cleanName(patch.name);
         }
         if (patch.gstin !== undefined) next.gstin = await checkGstin(patch.gstin, id);
-        ['address', 'contact', 'email'].forEach((k) => patch[k] !== undefined && (next[k] = String(patch[k]).trim()));
+        ['address', 'contact', 'email', 'phone'].forEach((k) => patch[k] !== undefined && (next[k] = String(patch[k]).trim()));
         if (next.email && !isValidEmail(next.email)) fail('This email address is not in a valid format.');
-        const fields = ['name', 'gstin', 'address', 'contact', 'email'].filter((k) => next[k] !== customer[k]);
+        const fields = ['name', 'gstin', 'address', 'contact', 'email', 'phone'].filter((k) => (next[k] ?? '') !== (customer[k] ?? ''));
         if (!fields.length) return customer;
         await storage.put('customers', id, next);
         await record(actor, 'customer_updated', null, {
@@ -420,6 +431,9 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
     },
     getProject: (id) => snapshot(id),
 
+    /* The customer details in a chosen PI, read in the browser. Nothing is saved or sent; null when there are none. */
+    readPiCustomer: async (file) => readPiCustomerFile(await file.arrayBuffer()),
+
     createProject: ({ customer, entryPath, purpose = '', siteIds = [], newSites = [], actor }) =>
       write(async () => {
         need(actor, 'create_project', 'Your role cannot create projects.');
@@ -450,6 +464,7 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
             address: customer.address?.trim() ?? '',
             contact: customer.contact?.trim() ?? '',
             email: customer.email?.trim() ?? '',
+            phone: customer.phone?.trim() ?? '',
             createdAt: now(),
           };
           await storage.put('customers', customerRecord.id, customerRecord);
@@ -561,7 +576,7 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
           readProblems: read ? (parsed ? missing : [UNREADABLE_MESSAGE]) : [],
           number: '',
           date: '',
-          billTo: { name: '', address: '', gstin: '', contact: '', email: '' },
+          billTo: { name: '', address: '', gstin: '', contact: '', email: '', phone: '' },
           recommendations: [],
           ...(parsed?.document ?? {}),
           active: true,
@@ -843,7 +858,6 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
         const docs = await byProject('documents', projectId);
         const orders = docs.filter((d) => d.active && ORDER_DOCUMENT_TYPES.includes(d.type));
         if (docs.some((d) => d.pendingDuplicate)) fail('A document is waiting for a duplicate decision.');
-        if (!project.entryPath) fail('Choose an entry path first.');
         if (!orders.length) fail('Upload an order document first.');
         if (orders.some((d) => d.status === 'needs_manual')) fail('A document still needs its details entered.');
         if (!(await liveLines(projectId)).length) fail('The order has no lines.');
@@ -990,7 +1004,7 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
         const samples = await fixtures.loadAll();
         const created = [];
         const exists = async (type, number) => (await all('documents')).some((d) => d.type === type && d.number === number);
-        const make = async (json, entryPath, prismsuite) => {
+        const make = async (json, prismsuite) => {
           const { document, lines } = extractionToDocument(json);
           if (await exists(document.type, document.number)) return;
           const customer = document.billTo;
@@ -1005,6 +1019,7 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
               address: customer.address,
               contact: customer.contact,
               email: customer.email,
+              phone: customer.phone ?? '',
               createdAt: now(),
             };
             await storage.put('customers', customerRecord.id, customerRecord);
@@ -1014,7 +1029,7 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
             id: newId(),
             number: projectNumber(fy, await counter(`counter:project:${fy}`)),
             customerId: customerRecord.id,
-            entryPath,
+            entryPath: null,
             purpose: '',
             siteIds: [],
             status: 'in_progress',
@@ -1049,8 +1064,8 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
           await record(actor, 'sample_project_created', project.id, { reason: null });
           created.push(project.number);
         };
-        await make(samples.pi, 'post_audit', samples.prismsuite);
-        await make(samples.po, null, null);
+        await make(samples.pi, samples.prismsuite);
+        await make(samples.po, null);
         return created;
       }),
 

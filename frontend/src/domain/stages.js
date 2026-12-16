@@ -66,18 +66,14 @@ export function computeTracker({ project, documents, lines }) {
   const undecided = undecidedLines(lines);
   const states = {};
 
-  const triggerDone = orders.length > 0 && Boolean(project.entryPath);
-  states.trigger = triggerDone
-    ? { state: 'done' }
-    : !project.entryPath
-      ? { state: 'blocked', reason: 'Choose an entry path for this project.' }
-      : { state: 'todo', reason: 'Upload a proforma invoice or a purchase order.' };
+  const triggerDone = orders.length > 0;
+  states.trigger = triggerDone ? { state: 'done' } : { state: 'todo', reason: 'Upload a proforma invoice or a purchase order.' };
 
   const intakeDone = Boolean(project.intake?.at);
   states.intake = intakeDone
     ? { state: 'done' }
     : !triggerDone
-      ? { state: 'locked', reason: 'Needs an order document and an entry path first.' }
+      ? { state: 'locked', reason: 'Needs an order document first.' }
       : needDetails.length
         ? { state: 'blocked', reason: `Enter the details of ${needDetails.map((d) => d.fileName).join(', ')}.` }
         : lines.length === 0

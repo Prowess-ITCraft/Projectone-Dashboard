@@ -108,8 +108,10 @@ describe('projects list filters and sort', () => {
     expect(filterProjects(rows, { query: '0003' }).map((r) => r.project.id)).toEqual(['p3']);
   });
 
-  it('filters by entry path, status, customer and current stage', () => {
-    expect(filterProjects(rows, { entryPath: 'new_infra' }).map((r) => r.project.id)).toEqual(['p2']);
+  it('filters by work type, status, customer and current stage', () => {
+    const typed = rows.map((r, i) => ({ ...r, workType: ['new', 'mixed', null][i] }));
+    expect(filterProjects(typed, { workType: 'mixed' }).map((r) => r.project.id)).toEqual(['p2']);
+    expect(filterProjects(typed, { workType: '-' }).map((r) => r.project.id)).toEqual(['p3']);
     expect(filterProjects(rows, { status: 'in_progress' }).map((r) => r.project.id)).toEqual(['p1', 'p3']);
     expect(filterProjects(rows, { customerId: 'c2' }).map((r) => r.project.id)).toEqual(['p2']);
     expect(filterProjects(rows, { stage: 'trigger' }).map((r) => r.project.id)).toEqual(['p2']);

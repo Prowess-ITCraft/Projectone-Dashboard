@@ -1,7 +1,13 @@
 """Loads the SOP sets as data: for each file one set, one published version, the steps in the order listed. The step
 lists live in scripts/data, not in application code: sop_general_installation.json (the general fallback, plain titles,
 one phase for the whole set) and sop_server_new.json (the server module, each step an object with its own phase,
-evidence hint and params).
+evidence hint and params), and sop_server_reconfiguration.json (the server module for an existing server).
+
+A step of the reconfiguration file can say {"ref": "<title>", "params": {...}} instead of repeating a step of
+sop_server_new.json: the title, phase, evidence hint and params are then read from that file when the set is
+seeded, and the extra params are added on top. So the steps both sets share are written once. The file pins the
+version it was written against ("based_on"); seeding stops with an error when sop_server_new.json has moved on, so
+the reconfiguration set is reviewed and given a new version at the same time.
 
 Run from the backend folder after `alembic upgrade head`:
 
@@ -16,6 +22,7 @@ is updated, and nothing else. Versions an Admin published and project checklists
 """
 
 import asyncio
+import copy
 import json
 import os
 import sys
@@ -35,12 +42,40 @@ from app.models import SopSet, SopStep, SopVersion  # noqa: E402
 from app.services import audit  # noqa: E402
 
 DEFINITIONS = BACKEND / "scripts" / "data"
-DEFAULT_FILES = ("sop_general_installation.json", "sop_server_new.json")
+DEFAULT_FILES = ("sop_general_installation.json", "sop_server_new.json", "sop_server_reconfiguration.json")
 
 
 def load_definition(path: Path) -> dict[str, Any]:
     data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     return data
+
+
+def resolve_definition(definition: dict[str, Any], directory: Path = DEFINITIONS) -> dict[str, Any]:
+    """The definition with every {"ref": title} step replaced by that step of the file named in `based_on`, plus the
+    extra params. A definition with no reference is returned as it is."""
+    entries = definition["steps"]
+    if not any(isinstance(e, dict) and "ref" in e for e in entries):
+        return definition
+    based = definition["based_on"]
+    source = load_definition(directory / based["file"])
+    if source["version"] != based["version"]:
+        raise ValueError(
+            f"{definition['key']} was written against {based['file']} version {based['version']}, which is now "
+            f"version {source['version']}. Review the shared steps, then change based_on and the version."
+        )
+    by_title = {e["title"]: e for e in source["steps"] if isinstance(e, dict)}
+    steps: list[Any] = []
+    for entry in entries:
+        if not (isinstance(entry, dict) and "ref" in entry):
+            steps.append(entry)
+            continue
+        original = by_title.get(entry["ref"])
+        if original is None:
+            raise ValueError(f"{definition['key']} refers to a step that {based['file']} does not have: {entry['ref']}")
+        step = copy.deepcopy(original)
+        step["params"] = {**step.get("params", {}), **entry.get("params", {})}
+        steps.append(step)
+    return {**definition, "steps": steps}
 
 
 def load_env(path: Path) -> None:
@@ -98,6 +133,7 @@ async def _update_hints(session: AsyncSession, sop_set: SopSet, definition: dict
 async def seed_set(session: AsyncSession, definition: dict[str, Any]) -> bool:
     """Creates the set, or adds a higher version to an existing one, published, with its steps. Returns False,
     adding nothing, when the file's version is not higher than the newest stored one (hints may then be updated)."""
+    definition = resolve_definition(definition)
     sop_set = (await session.execute(select(SopSet).where(SopSet.key == definition["key"]))).scalar_one_or_none()
     if sop_set is None:
         sop_set = SopSet(

@@ -40,6 +40,13 @@ describe('remote storage', () => {
     expect(writes[0].headers['X-Requested-With']).toBe('ProjectOne');
   });
 
+  it('reads an empty answer and a 404 alike, as a record that is not there', async () => {
+    const { fetchImpl } = fakeFetch({ 'GET /store/rules/current': null, 'GET /store/projects/p9': 404 });
+    const storage = createRemoteStorage(createClient({ fetchImpl }));
+    expect(await storage.get('rules', 'current')).toBeUndefined();
+    expect(await storage.get('projects', 'p9')).toBeUndefined();
+  });
+
   it('sends nothing when the action fails, so no half-done change is saved', async () => {
     const { calls, fetchImpl } = fakeFetch();
     const storage = createRemoteStorage(createClient({ fetchImpl }));

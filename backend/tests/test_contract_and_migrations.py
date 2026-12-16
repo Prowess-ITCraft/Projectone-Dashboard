@@ -405,3 +405,55 @@ async def test_migration_0012_adds_empty_options_to_existing_checklists_and_undo
             assert found.first() is None
         await engine.dispose()
         await migrate(url)
+
+
+async def test_migration_0013_gives_existing_steps_no_answers_and_no_path_and_undoes_it(admin_url: str) -> None:
+    added = ("answers", "step_key", "path_group", "applies", "blocked_reason")
+    async with scratch_database(admin_url, None) as url:
+        await migrate(url, "0012")
+        engine = create_async_engine(url)
+        async with engine.begin() as conn:  # a database that already has a checklist step
+            await conn.execute(
+                text(
+                    "INSERT INTO customers (id, number, name, data, created_at) "
+                    "VALUES (gen_random_uuid(), 'CUS-1', 'A', '{}', now())"
+                )
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO projects (id, number, customer_id, status, data, created_at) "
+                    "SELECT gen_random_uuid(), 'PRJ-1', id, 'in_progress', '{}', now() FROM customers"
+                )
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO project_checklists (id, project_id, work_type) "
+                    "SELECT gen_random_uuid(), id, 'new' FROM projects"
+                )
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO checklist_steps (id, project_id, checklist_id, phase, position, title) "
+                    "SELECT gen_random_uuid(), project_id, id, 'installation', 1, 'Unbox' FROM project_checklists"
+                )
+            )
+        await migrate(url, "0013")
+        async with engine.connect() as conn:
+            row = (
+                await conn.execute(
+                    text("SELECT answers, step_key, path_group, applies, blocked_reason FROM checklist_steps")
+                )
+            ).one()
+            assert tuple(row) == ({}, None, None, True, None)
+        await migrate(url, "0012", down=True)
+        async with engine.connect() as conn:
+            found = await conn.execute(
+                text(
+                    "SELECT column_name FROM information_schema.columns WHERE table_name = 'checklist_steps' "
+                    "AND column_name = ANY(:names)"
+                ),
+                {"names": list(added)},
+            )
+            assert found.first() is None
+        await engine.dispose()
+        await migrate(url)

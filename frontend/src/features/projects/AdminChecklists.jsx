@@ -32,13 +32,25 @@ function blocksOf(modules, lines, checklists) {
   ];
 }
 
+/* A published checklist shows only the steps that apply on its path; a draft shows every step so it can be edited */
+function stepsOf(checklist, data) {
+  const own = checklist ? data.steps.filter((s) => s.checklistId === checklist.id) : [];
+  const published = checklist?.status === 'published';
+  const shown = published ? own.filter((s) => s.applies !== false) : own;
+  return {
+    steps: shown,
+    hidden: own.length - shown.length,
+    path: published ? (data.paths.find((p) => p.checklistId === checklist.id) ?? null) : null,
+  };
+}
+
 /* The Admin's side of a project's checklists. The engineer's own screen is ChecklistTab. */
 export default function AdminChecklists({ snapshot }) {
   const { project, modules, lines } = snapshot;
   const { data, error, loading, reload } = useApiQuery(
     async (api) => {
-      const [checklists, { steps }] = await Promise.all([api.listChecklists(project.id), api.getChecklist(project.id)]);
-      return { checklists, steps };
+      const [checklists, { steps, paths }] = await Promise.all([api.listChecklists(project.id), api.getChecklist(project.id)]);
+      return { checklists, steps, paths };
     },
     [project.id],
   );
@@ -63,7 +75,7 @@ export default function AdminChecklists({ snapshot }) {
             name={name}
             module={module}
             checklist={checklist}
-            steps={checklist ? data.steps.filter((s) => s.checklistId === checklist.id) : []}
+            {...stepsOf(checklist, data)}
             why={why}
             lookup={lookup}
           />

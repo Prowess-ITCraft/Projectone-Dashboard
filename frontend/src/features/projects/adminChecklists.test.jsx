@@ -148,15 +148,16 @@ describe("the Admin's checklists", () => {
       await choice(server);
       expect(screen.getAllByRole('group', { name: /Hyper-V needed/ })).toHaveLength(1);
       fireEvent.change(within(server).getByLabelText('Work type for Server'), { target: { value: 'existing' } });
-      await ready(server, 'Generate checklist');
+      await within(server).findByText('Reconfiguration steps for this module are not available yet');
       expect(within(server).queryByRole('group', { name: /Hyper-V needed/ })).not.toBeInTheDocument();
     });
   });
 
   it('says clearly when no SOP matches', async () => {
-    show(await setup());
+    const ctx = await setup();
+    delete ctx.api.server.sops.new;
+    show(ctx);
     const server = await block('Server');
-    fireEvent.change(within(server).getByLabelText('Work type for Server'), { target: { value: 'existing' } });
     await ready(server, 'Generate checklist');
     click(server, 'Generate checklist');
     expect(await within(server).findByRole('alert')).toHaveTextContent('No published SOP matches Server');

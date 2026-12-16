@@ -13,6 +13,7 @@ from app.errors import AppError
 from app.models import StoredFile
 from app.schemas.common import (
     AddedStepIn,
+    AnswersIn,
     ChecklistOut,
     ChecklistSummaryOut,
     CommentIn,
@@ -21,6 +22,7 @@ from app.schemas.common import (
     GenerateChecklistIn,
     GenerateChecklistOut,
     MoveStepIn,
+    ProjectWorkTypeOut,
     ServerNameIn,
     SkipIn,
     StepIn,
@@ -31,6 +33,17 @@ from app.services import checklist
 from app.services.access import visible_project
 
 router = APIRouter(prefix="/projects/{project_id}/checklist", tags=["checklist"])
+
+# one work type per project, for the Projects list and the headers
+work_types = APIRouter(tags=["checklist"])
+
+
+@work_types.get("/work-types", response_model=list[ProjectWorkTypeOut])
+async def list_work_types(user: CurrentUser, session: SessionDep) -> list[ProjectWorkTypeOut]:
+    """New, existing or mixed for every project, from its checklists and otherwise its PI lines. Admin only."""
+    found = await checklist.list_work_types(session, user)
+    return [ProjectWorkTypeOut(project_id=project, work_type=kind) for project, kind in found.items()]
+
 
 # a project's checklists (one per module)
 checklists = APIRouter(prefix="/projects/{project_id}/checklists", tags=["checklist"])
@@ -47,11 +60,12 @@ async def draft_choices(
     project_id: uuid.UUID,
     user: CurrentUser,
     session: SessionDep,
-    work_type: Annotated[str, Query(pattern="^(new|existing)$")],
+    work_type: Annotated[str | None, Query(pattern="^(new|existing)$")] = None,
     module_ref: Annotated[str | None, Query(max_length=80)] = None,
     module_type: Annotated[str | None, Query(max_length=80)] = None,
 ) -> DraftOptionsOut:
-    """What the Admin is asked before generating a checklist, with the suggestion from the PI."""
+    """What the Admin is asked before generating a checklist, with the suggestions from the PI. Without a
+    `work_type` the answer is for the suggested one."""
     project = await visible_project(session, user, project_id)
     return await checklist.draft_choices(session, user, project, module_ref, module_type, work_type)
 
@@ -192,6 +206,16 @@ async def save_server_name(
 ) -> Response:
     project = await visible_project(session, user, project_id)
     await checklist.save_server_name(session, user, project, step_id, body.name)
+    return Response(status_code=204)
+
+
+@router.put("/steps/{step_id}/answers", status_code=204)
+async def save_answers(
+    project_id: uuid.UUID, step_id: uuid.UUID, body: AnswersIn, user: CurrentUser, session: SessionDep
+) -> Response:
+    """An assigned engineer saves the answers to a step's questions; the server checks them and works out the path."""
+    project = await visible_project(session, user, project_id)
+    await checklist.save_answers(session, user, project, step_id, body.answers)
     return Response(status_code=204)
 
 

@@ -71,13 +71,13 @@ describe('customers and projects', () => {
     await expect(api.createProject({ customer: { name: 'X' }, entryPath: 'nonsense', actor: lead })).rejects.toThrow('entry path');
   });
 
-  it('leaves the entry path open when none is given, and the tracker blocks on it', async () => {
+  it('needs no entry path, and still accepts a change to one recorded earlier', async () => {
     const p = await api.createProject({ customer: { name: 'No Path' }, actor: lead });
     expect(p.entryPath).toBeNull();
     const { tracker } = await api.getProject(p.id);
-    expect(tracker[0]).toMatchObject({ state: 'blocked' });
+    expect(tracker[0]).toMatchObject({ state: 'todo' });
     await api.updateProject(p.id, { entryPath: 'new_infra' }, { actor: lead });
-    expect((await api.getProject(p.id)).tracker[0].state).toBe('todo');
+    expect((await api.getProject(p.id)).project.entryPath).toBe('new_infra');
   });
 });
 
@@ -233,11 +233,11 @@ describe('review, classification and modules', () => {
     expect(tracker.find((s) => s.id === 'intake').state).toBe('done');
   });
 
-  it('refuses to confirm intake without an entry path', async () => {
+  it('confirms intake without an entry path', async () => {
     await api.__register('pi');
     const p = await api.createProject({ customer: { name: 'No path' }, actor: lead });
     await api.addDocument({ projectId: p.id, type: 'pi', file: sampleFile('pi'), actor: intake });
-    await expect(api.confirmIntake(p.id, { actor: lead })).rejects.toThrow('entry path');
+    await expect(api.confirmIntake(p.id, { actor: lead })).resolves.toBeTruthy();
   });
 
   it('locks line edits after intake is confirmed and unlocks them on reopen with a reason', async () => {
@@ -378,13 +378,13 @@ describe('review, classification and modules', () => {
 });
 
 describe('sample projects and reset', () => {
-  it('creates the two sample projects once, the second without an entry path', async () => {
+  it('creates the two sample projects once, neither with an entry path', async () => {
     const created = await api.loadSampleProjects({ actor: lead });
     expect(created).toHaveLength(2);
     expect(await api.loadSampleProjects({ actor: lead })).toEqual([]);
     const projects = await api.listProjects();
-    expect(projects.map((x) => x.project.entryPath).sort((a, b) => String(a).localeCompare(String(b)))).toEqual([null, 'post_audit']);
-    const withReport = projects.find((x) => x.project.entryPath === 'post_audit');
+    expect(projects.map((x) => x.project.entryPath)).toEqual([null, null]);
+    const withReport = projects.find((x) => x.audited);
     expect(withReport.documents.map((d) => d.type).sort()).toEqual(['pi', 'prismsuite']);
     expect(withReport.customer.name).toBe('M/S Sample Industries');
   });

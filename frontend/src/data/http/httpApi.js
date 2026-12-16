@@ -1,6 +1,7 @@
 import { createLocalApi } from '@/data/local/localApi';
 import { ApiError, createClient } from './client';
 import { createRemoteStorage } from './remoteStorage';
+import { createSharedReads } from './sharedReads';
 
 /* The API's snake_case records as the camelCase the screens use */
 const toSession = (me) =>
@@ -78,12 +79,24 @@ const toStep = (s) => ({
         serverNameSuggestion: s.settings.server_name_suggestion,
         evidenceSlots: s.settings.evidence_slots,
         subPoints: s.settings.sub_points,
+        fields: (s.settings.fields ?? []).map((f) => ({
+          key: f.key,
+          type: f.type,
+          label: f.label,
+          required: f.required,
+          requiredIf: f.required_if ?? null,
+        })),
       }
     : null,
   serverName: s.server_name ?? null,
   skippedByName: s.skipped_by_name ?? null,
   skippedAt: s.skipped_at ? Date.parse(s.skipped_at) : null,
   skipReason: s.skip_reason ?? null,
+  answers: s.answers ?? {},
+  applies: s.applies !== false,
+  blockedReason: s.blocked_reason ?? null,
+  stepKey: s.step_key ?? null,
+  pathGroup: s.path_group ?? null,
   addedByName: s.added_by_name ?? null,
   addedAt: s.added_at ? Date.parse(s.added_at) : null,
   addReason: s.add_reason ?? null,
@@ -93,7 +106,18 @@ const toStep = (s) => ({
   comments: s.comments.map(toComment),
 });
 const toLimits = (l) => ({ maxBytes: l.max_bytes, maxFiles: l.max_files, accepted: l.accepted, acceptedText: l.accepted_text });
-const toChecklist = (c) => ({ limits: toLimits(c.limits), steps: c.steps.map(toStep) });
+/* What the answers say to do on a server reconfiguration checklist: where to start, why, and the badges */
+const toPath = (p) =>
+  p && {
+    checklistId: p.checklist_id,
+    recommendedStart: p.recommended_start,
+    recommendedStartLabel: p.recommended_start_label,
+    severity: p.severity,
+    reason: p.reason,
+    badges: p.badges,
+    blockedCount: p.blocked_count,
+  };
+const toChecklist = (c) => ({ limits: toLimits(c.limits), steps: c.steps.map(toStep), paths: (c.paths ?? []).map(toPath) });
 
 const toSummary = (c) => ({
   id: c.id,
@@ -104,6 +128,7 @@ const toSummary = (c) => ({
   options: c.options ?? {},
   stepCount: c.step_count,
   stepsDone: c.steps_done,
+  path: toPath(c.path ?? null),
   publishedAt: c.published_at ? Date.parse(c.published_at) : null,
 });
 
@@ -137,13 +162,19 @@ async function fileToBase64(file) {
 */
 export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
   const authListeners = new Set();
+  const shared = createSharedReads();
   const client = createClient({
     baseUrl,
     fetchImpl,
-    onAuthProblem: (error) => authListeners.forEach((l) => l(error)),
+    onAuthProblem: (error) => {
+      shared.clear();
+      authListeners.forEach((l) => l(error));
+    },
   });
   const storage = createRemoteStorage(client);
   const api = createLocalApi({ storage, fixtures });
+  // subscribed before any screen, so after a change the screens' next reads are new requests
+  api.subscribe(shared.clear);
 
   // a server-side change: tell every open screen to read again
   const changed = async (promise) => {
@@ -154,6 +185,13 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
   };
 
   const checklistsPath = (projectId) => `/projects/${projectId}/checklists`;
+  // the account changes: nothing read for the one before may answer the next
+  const asAccount = async (request) => {
+    shared.clear();
+    const me = toSession(await request());
+    shared.clear();
+    return me;
+  };
   const stepPath = (projectId, stepId) => `/projects/${projectId}/checklist/steps/${stepId}`;
   const lookupPath = (projectId) => `/projects/${projectId}/lookups/domain`;
   const lookupBody = async (file) => ({ name: file.name, content: await fileToBase64(file) });
@@ -166,12 +204,21 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
     },
 
     /* The Admin's checklist controls (one checklist per module) */
-    listChecklists: async (projectId) => (await client.get(checklistsPath(projectId))).map(toSummary),
-    /* What to ask before generating: the choices the SOP depends on, each with the suggestion read from the PI */
+    listChecklists: (projectId) =>
+      shared.read(`checklists:${projectId}`, async () => (await client.get(checklistsPath(projectId))).map(toSummary)),
+    /*
+      What to ask before generating: the work type this module's PI lines suggest, whether there are steps for the chosen
+      (else the suggested) work type, and the choices its SOP depends on. Leave `workType` out for the suggested one.
+    */
     getDraftOptions: async (projectId, { moduleRef, moduleType, workType }) => {
-      const query = new URLSearchParams({ work_type: workType, module_ref: moduleRef, module_type: moduleType });
-      return (await client.get(`${checklistsPath(projectId)}/draft-options?${query}`)).options;
+      const query = new URLSearchParams({ module_ref: moduleRef, module_type: moduleType });
+      if (workType) query.set('work_type', workType);
+      const r = await client.get(`${checklistsPath(projectId)}/draft-options?${query}`);
+      const { work_type: suggested, source, more } = r.suggestion;
+      return { workType: r.work_type, available: r.available, suggestion: { workType: suggested, source, more }, options: r.options };
     },
+    /* One work type per project: { projectId: 'new' | 'existing' | 'mixed' | null }. Admin only. */
+    listWorkTypes: async () => Object.fromEntries((await client.get('/work-types')).map((r) => [r.project_id, r.work_type])),
     generateChecklist: (projectId, { moduleRef, moduleType, workType, options }) =>
       changed(client.post(checklistsPath(projectId), { module_ref: moduleRef, module_type: moduleType, work_type: workType, options })),
     publishChecklist: (projectId, checklistId) => changed(client.post(`${checklistsPath(projectId)}/${checklistId}/publish`)),
@@ -230,9 +277,10 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
         throw error;
       }
     },
-    signIn: async (email, password) => toSession(await client.post('/auth/login', { email, password })),
+    signIn: (email, password) => asAccount(() => client.post('/auth/login', { email, password })),
     signOut: async () => {
       storage.forget();
+      shared.clear();
       await client.post('/auth/logout');
     },
     changePassword: async (currentPassword, newPassword) =>
@@ -254,10 +302,16 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
       changed(client.put(`/projects/${projectId}/assignments`, { engineer_ids: engineerIds }).then((rows) => rows.map(toAssignment))),
     removeProjectEngineer: (projectId, engineerId) => changed(client.delete(`/projects/${projectId}/assignments/${engineerId}`)),
 
-    async listNotifications({ background = false } = {}) {
-      const { unread_count: unread, items } = await client.get('/notifications', { background });
-      return { unread, items: items.map(toNotification) };
-    },
+    // the bell and My work show the same alerts, and ask within moments of each other; the bell's poll is far apart
+    listNotifications: ({ background = false } = {}) =>
+      shared.read(
+        'alerts',
+        async () => {
+          const { unread_count: unread, items } = await client.get('/notifications', { background });
+          return { unread, items: items.map(toNotification) };
+        },
+        { keepMs: 5000 },
+      ),
     markNotificationRead: (id) => changed(client.post(`/notifications/${id}/read`).then(toNotification)),
     markAllNotificationsRead: () => changed(client.post('/notifications/read-all')),
 
@@ -277,7 +331,10 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
         stepsDone: p.steps_done,
       })),
     getWork: async (projectId) => {
-      const w = await client.get(`/projects/${projectId}/work`);
+      const answer = client.get(`/projects/${projectId}/work`);
+      // it holds the whole checklist, which the checklist tab asks for next: that read is answered from here
+      shared.handOver(`checklist:${projectId}`, answer);
+      const w = await answer;
       return {
         project: { id: w.project.id, number: w.project.number, customerName: w.project.customer_name },
         lines: w.lines,
@@ -285,7 +342,8 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
       };
     },
 
-    getChecklist: async (projectId) => toChecklist(await client.get(`/projects/${projectId}/checklist`)),
+    getChecklist: async (projectId) =>
+      toChecklist(await (shared.take(`checklist:${projectId}`) ?? client.get(`/projects/${projectId}/checklist`))),
     completeStep: (projectId, stepId) => changed(client.post(`/projects/${projectId}/checklist/steps/${stepId}/complete`)),
     untickStep: (projectId, stepId) => changed(client.post(`/projects/${projectId}/checklist/steps/${stepId}/untick`)),
     addEvidence: async (projectId, stepId, file, slot) =>
@@ -296,6 +354,7 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
           slot,
         }),
       ),
+    saveAnswers: (projectId, stepId, answers) => changed(client.put(`${stepPath(projectId, stepId)}/answers`, { answers })),
     saveServerName: (projectId, stepId, name) => changed(client.put(`${stepPath(projectId, stepId)}/server-name`, { name })),
     skipStep: (projectId, stepId, reason) => changed(client.post(`${stepPath(projectId, stepId)}/skip`, { reason })),
     removeEvidence: (projectId, stepId, evidenceId) =>

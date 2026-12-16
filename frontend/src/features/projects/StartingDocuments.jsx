@@ -10,17 +10,42 @@ const ORDER_TYPES = [
 ];
 
 /*
-  How a new project gets its documents. What is offered depends on the entry path: a post-audit project can import from
-  PrismSuite (not connected yet, so the button only says so), upload the PO/PI and upload the PrismSuite report; new
-  infrastructure and restructuring offer the PO/PI and the PrismSuite report only. Nothing is shown until an entry path
-  is chosen. The chosen files are only held here and are added once the project is created.
-  `value` is { order: File|null, orderType: 'pi'|'po', report: File|null }.
+  The order document (PO or PI) of a new project, at the top of the screen so that a PI chosen here can fill in the
+  customer details below it. `value` is { order, orderType, report }; only `order` and
+  `orderType` change here.
 */
-export function StartingDocuments({ entryPath, value, onChange, disabled = false }) {
+export function OrderDocument({ value, onChange, disabled = false }) {
+  const [problem, setProblem] = useState('');
+  return (
+    <div className="start-docs" role="group" aria-label="Order document">
+      {problem && <Notice tone="error">{problem}</Notice>}
+      <UploadCard
+        title="Order document"
+        hint="PO/PI"
+        types={ORDER_TYPES}
+        disabled={disabled}
+        value={value.order}
+        onFile={(file, type) => {
+          const why = fileProblem(file);
+          setProblem(why ? `${file.name}: ${why}` : '');
+          if (!why) onChange({ ...value, order: file, orderType: type });
+        }}
+        onTypeChange={(orderType) => onChange({ ...value, orderType })}
+        onClear={() => onChange({ ...value, order: null })}
+      />
+    </div>
+  );
+}
+
+/*
+  How a new project gets its other documents: import from PrismSuite (not connected yet, so the button only says so) or
+  upload the PrismSuite report. A project with a report attached is a post-audit one and is marked PrismSuite. The chosen
+  files are only held here and are added once the project is created (the order document is chosen above, see
+  OrderDocument). `value` is { order: File|null, orderType: 'pi'|'po', report: File|null }.
+*/
+export function StartingDocuments({ value, onChange, disabled = false }) {
   const [problem, setProblem] = useState('');
   const [prismNote, setPrismNote] = useState(false);
-
-  if (!entryPath) return <p className="muted">Choose an entry path to add the documents.</p>;
 
   const take = (key) => (file, extra) => {
     const why = fileProblem(file);
@@ -30,15 +55,13 @@ export function StartingDocuments({ entryPath, value, onChange, disabled = false
 
   return (
     <div className="start-docs" role="group" aria-label="Documents">
-      {entryPath === 'post_audit' && (
-        <div className="action-row">
-          <button type="button" className="btn ghost sm" disabled={disabled} onClick={() => setPrismNote(true)}>
-            <DownloadSimpleIcon size={15} aria-hidden="true" />
-            Import from PrismSuite
-          </button>
-          <small>or upload the documents below</small>
-        </div>
-      )}
+      <div className="action-row">
+        <button type="button" className="btn ghost sm" disabled={disabled} onClick={() => setPrismNote(true)}>
+          <DownloadSimpleIcon size={15} aria-hidden="true" />
+          Import from PrismSuite
+        </button>
+        <small>or upload the report below, if the work follows a PrismSuite audit</small>
+      </div>
       {prismNote && (
         <Notice
           tone="info"
@@ -53,16 +76,6 @@ export function StartingDocuments({ entryPath, value, onChange, disabled = false
       )}
       {problem && <Notice tone="error">{problem}</Notice>}
       <div className="upload-grid">
-        <UploadCard
-          title="Order document"
-          hint="PO/PI"
-          types={ORDER_TYPES}
-          disabled={disabled}
-          value={value.order}
-          onFile={(file, type) => take('order')(file, { orderType: type })}
-          onTypeChange={(orderType) => onChange({ ...value, orderType })}
-          onClear={() => onChange({ ...value, order: null })}
-        />
         <UploadCard
           title="PrismSuite report"
           hint="Optional"

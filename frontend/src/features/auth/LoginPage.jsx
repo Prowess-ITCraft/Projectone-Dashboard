@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { FormField, Notice } from '@/components';
 import { demoAccount, useSession } from '@/app/session';
-import { landingFor } from '@/app/navigation';
+import { homeFor } from '@/app/navigation';
 import logo from '@/assets/projectone-logo.png';
 import { PasswordInput } from './PasswordInput';
 import { ProjectSteps } from './ProjectSteps';
@@ -12,7 +12,6 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export default function LoginPage() {
   const { signIn, ended } = useSession();
   const nav = useNavigate();
-  const loc = useLocation();
   // decided when the app is built: a production build leaves the box out entirely
   const demo = import.meta.env.DEV ? demoAccount() : null;
   const [email, setEmail] = useState('');
@@ -34,7 +33,7 @@ export default function LoginPage() {
     setBusy(true);
     try {
       const me = await signIn(email, password);
-      nav(landingFor(me, loc.state?.from), { replace: true });
+      nav(homeFor(me), { replace: true });
     } catch (error) {
       setFailure(error.message);
       setBusy(false);

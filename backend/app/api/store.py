@@ -58,5 +58,5 @@ async def list_records(store: str, user: CurrentUser, session: SessionDep) -> li
 
 
 @router.get("/{store}/{key}")
-async def get_record(store: str, key: str, user: CurrentUser, session: SessionDep) -> dict[str, Any]:
+async def get_record(store: str, key: str, user: CurrentUser, session: SessionDep) -> dict[str, Any] | None:
     return await Store(session, user).get(store, key)

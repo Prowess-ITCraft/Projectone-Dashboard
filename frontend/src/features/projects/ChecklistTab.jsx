@@ -13,14 +13,19 @@ import { useStepLookup } from './lookup/useStepLookup';
 export const NO_STEPS = 'No checklist yet. It appears here once your Admin publishes it.';
 
 /* One block per published checklist, named after its module; two of one module type are numbered */
-function blocksOf(checklists, steps) {
+function blocksOf(checklists, steps, paths = []) {
   const names = checklists.map((c) => (c.moduleType ? moduleLabel(c.moduleType) : 'Whole project'));
   return checklists.map((checklist, i) => {
     const twins = names.filter((n) => n === names[i]).length > 1;
+    // a step that does not apply on this path is not shown and not counted
+    const own = steps.filter((s) => s.checklistId === checklist.id);
+    const shown = own.filter((s) => s.applies !== false);
     return {
       checklist,
       name: twins ? `${names[i]} ${names.slice(0, i + 1).filter((n) => n === names[i]).length}` : names[i],
-      steps: steps.filter((s) => s.checklistId === checklist.id),
+      steps: shown,
+      hidden: own.length - shown.length,
+      path: paths.find((p) => p.checklistId === checklist.id) ?? null,
     };
   });
 }
@@ -53,7 +58,7 @@ export default function ChecklistTab({ projectId, viewOnly = false }) {
     comment: can(actor, 'comment_step'),
     add: can(actor, 'add_step'),
   };
-  const blocks = blocksOf(data.checklists, data.steps);
+  const blocks = blocksOf(data.checklists, data.steps, data.paths);
   const mayAdd = allowed.add && !viewOnly;
   const dialogOpen = adding && mayAdd && blocks.length > 0;
 
@@ -80,12 +85,14 @@ export default function ChecklistTab({ projectId, viewOnly = false }) {
               </button>
             )}
           </div>
-          {blocks.map(({ checklist, name, steps }) => (
+          {blocks.map(({ checklist, name, steps, path, hidden }) => (
             <EngineerBlock
               key={checklist.id}
               projectId={projectId}
               name={name}
               steps={steps}
+              path={path}
+              hidden={hidden}
               limits={data.limits}
               actorId={actor?.id}
               allowed={allowed}

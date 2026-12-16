@@ -247,9 +247,9 @@ describe('stage tracker', () => {
   const order = { id: 'd1', type: 'pi', active: true, status: 'parsed', fileName: 'pi.pdf' };
   const state = (s, id) => s.find((x) => x.id === id);
 
-  it('is blocked at the start until an entry path is chosen', () => {
+  it('needs no entry path: it starts by asking for an order', () => {
     const tracker = computeTracker({ project: {}, documents: [], lines: [] });
-    expect(state(tracker, 'trigger')).toMatchObject({ state: 'blocked', reason: 'Choose an entry path for this project.' });
+    expect(state(tracker, 'trigger')).toMatchObject({ state: 'todo', reason: 'Upload a proforma invoice or a purchase order.' });
     expect(state(tracker, 'intake').state).toBe('locked');
   });
 

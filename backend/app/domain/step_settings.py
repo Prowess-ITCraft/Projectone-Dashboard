@@ -7,10 +7,14 @@
 "sub_points": ["...", "..."]            shown under the step
 "lookup": {"table": ..., "view": ...}   a view of the customer's lookup sheet
 "title_aliases": ["...", "..."]         old titles; checklists copied under them still get these params
+"fields": [...]                         questions the engineer answers on the step (see step_fields)
+"step_key", "path_group"                where the step sits on a reconfiguration path (see reconfiguration)
 """
 
 import unicodedata
 from typing import Any
+
+from app.domain import step_fields
 
 SERVER_NAME_MAX = 100
 
@@ -67,6 +71,10 @@ def settings(params: dict[str, Any], customer_name: str) -> dict[str, Any] | Non
         "server_name_suggestion": suggested_name(params, customer_name) if asks else "",
         "evidence_slots": slots_of(params),
         "sub_points": [str(p) for p in sub_points] if isinstance(sub_points, list) else [],
+        "fields": [
+            {k: f[k] for k in ("key", "type", "label", "required", "required_if")}
+            for f in step_fields.fields_of(params)
+        ],
     }
     return out if any(out.values()) else None
 

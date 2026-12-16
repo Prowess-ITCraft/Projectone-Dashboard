@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom';
 import { DataTable, StatusBadge } from '@/components';
-import { entryPathLabel, PROJECT_STATUS, statusOf } from '@/domain/projects';
+import { PROJECT_STATUS, statusOf, workTypeLabel } from '@/domain/projects';
 import { currentStage } from '@/domain/stages';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { NARROW_QUERY } from '@/app/navigation';
@@ -8,7 +8,7 @@ import { PrismSuiteBadge } from '@/features/customers/PrismSuiteBadge';
 import { ProjectEngineers } from './AssignEngineers';
 import { formatTimestamp } from './labels';
 
-const COLUMNS = ['Project', 'Customer', 'Sites', 'Entry path', 'Stage', 'Status', 'Engineers', 'Last activity'];
+const COLUMNS = ['Project', 'Customer', 'Sites', 'Work type', 'Stage', 'Status', 'Engineers', 'Last activity'];
 
 export function StageCell({ tracker }) {
   const stage = currentStage(tracker);
@@ -56,7 +56,7 @@ export function ProjectList({ rows, empty, team }) {
   if (narrow) {
     return (
       <ul className="row-cards" aria-label="Projects">
-        {rows.map(({ project, customer, sites, tracker, audited, lastActivityAt }) => (
+        {rows.map(({ project, customer, sites, tracker, audited, lastActivityAt, workType }) => (
           <li key={project.id} className="row-card">
             <div className="row-card-head">
               <Link to={`/projects/${project.id}`} className="strong">
@@ -71,8 +71,8 @@ export function ProjectList({ rows, empty, team }) {
             <dl className="row-card-facts">
               <dt>Sites</dt>
               <dd>{siteNames(sites) || 'No site chosen'}</dd>
-              <dt>Entry path</dt>
-              <dd>{project.entryPath ? entryPathLabel(project.entryPath) : 'Needed'}</dd>
+              <dt>Work type</dt>
+              <dd>{workTypeLabel(workType)}</dd>
               <dt>Stage</dt>
               <dd>
                 <StageCell tracker={tracker} />
@@ -91,7 +91,7 @@ export function ProjectList({ rows, empty, team }) {
 
   return (
     <DataTable columns={COLUMNS} isEmpty={!rows.length} empty={empty} className="projects">
-      {rows.map(({ project, customer, sites, tracker, audited, lastActivityAt }) => (
+      {rows.map(({ project, customer, sites, tracker, audited, lastActivityAt, workType }) => (
         <tr key={project.id}>
           <td className="strong">
             <Link to={`/projects/${project.id}`}>{project.number}</Link>
@@ -101,7 +101,7 @@ export function ProjectList({ rows, empty, team }) {
             {audited && <PrismSuiteBadge className="inline" />}
           </td>
           <td>{siteNames(sites) || <span className="muted">No site chosen</span>}</td>
-          <td>{project.entryPath ? entryPathLabel(project.entryPath) : <StatusBadge tone="warning">Needed</StatusBadge>}</td>
+          <td>{workTypeLabel(workType)}</td>
           <td>
             <StageCell tracker={tracker} />
           </td>

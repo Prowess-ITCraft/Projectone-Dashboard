@@ -1,6 +1,6 @@
 import uuid
 from datetime import date, datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
@@ -143,6 +143,16 @@ class EvidenceSlotOut(BaseModel):
     label: str
 
 
+class StepFieldOut(BaseModel):
+    """One question on a step. `type` is yesno, checkbox, number or text."""
+
+    key: str
+    type: str
+    label: str
+    required: bool = False
+    required_if: dict[str, Any] | None = None
+
+
 class StepSettingsOut(BaseModel):
     """What a step asks for beyond the ordinary, read live from the newest published SOP."""
 
@@ -152,6 +162,7 @@ class StepSettingsOut(BaseModel):
     server_name_suggestion: str = ""
     evidence_slots: list[EvidenceSlotOut] = []
     sub_points: list[str] = []
+    fields: list[StepFieldOut] = []
 
 
 class ChecklistStepOut(BaseModel):
@@ -190,6 +201,13 @@ class ChecklistStepOut(BaseModel):
     skipped_by_name: str | None = None
     skipped_at: datetime | None = None
     skip_reason: str | None = None
+    # the engineer's answers; `applies` false means the step is hidden on this path (not counted, nothing to do);
+    # `blocked_reason` is set while a step cannot be written on yet
+    answers: dict[str, Any] = {}
+    applies: bool = True
+    blocked_reason: str | None = None
+    path_group: str | None = None
+    step_key: str | None = None
 
 
 class EvidenceLimitsOut(BaseModel):
@@ -197,6 +215,20 @@ class EvidenceLimitsOut(BaseModel):
     max_files: int
     accepted: list[str]
     accepted_text: str
+
+
+class PathOut(BaseModel):
+    """Where a server reconfiguration checklist stands: what the answers say to do. `severity` is required or
+    recommended when a format is needed; `recommended_start` is format, domain or policies (None until known);
+    `badges` are format_required, format_recommended and blocked."""
+
+    checklist_id: uuid.UUID
+    recommended_start: str | None
+    recommended_start_label: str | None
+    severity: str | None
+    reason: str | None
+    badges: list[str]
+    blocked_count: int
 
 
 class ChecklistSummaryOut(BaseModel):
@@ -211,11 +243,13 @@ class ChecklistSummaryOut(BaseModel):
     published_at: datetime | None
     step_count: int
     steps_done: int
+    path: PathOut | None = None
 
 
 class ChecklistOut(BaseModel):
     limits: EvidenceLimitsOut
     steps: list[ChecklistStepOut]
+    paths: list[PathOut] = []
 
 
 class StepIn(BaseModel):
@@ -275,8 +309,30 @@ class DraftOptionOut(BaseModel):
     more: int = 0
 
 
+class WorkTypeSuggestionOut(BaseModel):
+    """New installation or existing setup, as the module's own lines suggest it. `source` is the first line that says
+    existing and `more` counts the others; with no source the suggestion is a new installation."""
+
+    work_type: str
+    source: DraftOptionSourceOut | None = None
+    more: int = 0
+
+
 class DraftOptionsOut(BaseModel):
+    """`work_type` is the one `available` and `options` are for: the one asked about, else the suggested one.
+    `available` is false when an existing setup has no SOP set, so nothing can be generated."""
+
+    work_type: str
+    available: bool
+    suggestion: WorkTypeSuggestionOut
     options: list[DraftOptionOut]
+
+
+class ProjectWorkTypeOut(BaseModel):
+    """new, existing or mixed; null when nothing is decided."""
+
+    project_id: uuid.UUID
+    work_type: str | None
 
 
 class GenerateChecklistIn(BaseModel):
@@ -302,6 +358,13 @@ class EvidenceIn(BaseModel):
     name: str = Field(min_length=1, max_length=300)
     content: str = Field(min_length=1)
     slot: str | None = Field(default=None, max_length=40)
+
+
+class AnswersIn(BaseModel):
+    """The answers to save on a step: field key to value. They replace what was saved before; the server checks the
+    types against the step's fields."""
+
+    answers: dict[str, Any]
 
 
 class ServerNameIn(BaseModel):
@@ -381,6 +444,7 @@ class WorkOut(BaseModel):
     lines: list[WorkLineOut]
     limits: EvidenceLimitsOut
     steps: list[ChecklistStepOut]
+    paths: list[PathOut] = []
 
 
 class MyProjectOut(BaseModel):

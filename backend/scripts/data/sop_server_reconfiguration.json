@@ -1,0 +1,448 @@
+{
+  "key": "server-reconfiguration",
+  "name": "Server reconfiguration (existing server)",
+  "module_type": "server",
+  "work_type": "existing",
+  "version": 1,
+  "based_on": {
+    "file": "sop_server_new.json",
+    "version": 5
+  },
+  "steps": [
+    {
+      "phase": "installation",
+      "title": "Server condition: is it unstable, with constant critical errors or visible issues?",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot or photo that shows the server's condition (the errors or issues you see)",
+      "params": {
+        "step_key": "condition",
+        "path_group": "diagnose",
+        "fields": [
+          {
+            "key": "unstable",
+            "type": "yesno",
+            "label": "Is the server unstable, with constant critical errors or visible issues?",
+            "required": true
+          },
+          {
+            "key": "what_you_see",
+            "type": "text",
+            "label": "What you see",
+            "required_if": {
+              "field": "unstable",
+              "equals": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "phase": "installation",
+      "title": "Event Viewer: Windows logs",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the Event Viewer error list (Windows logs)",
+      "params": {
+        "step_key": "event_viewer",
+        "path_group": "diagnose",
+        "fields": [
+          {
+            "key": "total_errors",
+            "type": "number",
+            "label": "Total errors",
+            "required": true
+          },
+          {
+            "key": "critical_errors",
+            "type": "number",
+            "label": "Critical errors",
+            "required": true
+          },
+          {
+            "key": "kernel_error",
+            "type": "checkbox",
+            "label": "A Windows kernel error is present",
+            "recommends_format": true
+          },
+          {
+            "key": "ignored_errors",
+            "type": "text",
+            "label": "Ignored errors and why"
+          }
+        ]
+      }
+    },
+    {
+      "phase": "installation",
+      "title": "System file check: sfc /scannow",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the sfc /scannow result",
+      "params": {
+        "step_key": "sfc",
+        "path_group": "diagnose",
+        "fields": [
+          {
+            "key": "fixed",
+            "type": "yesno",
+            "label": "Were all errors fixed?",
+            "required": true
+          }
+        ]
+      }
+    },
+    {
+      "phase": "installation",
+      "title": "DISM online repair",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the DISM repair result",
+      "params": {
+        "step_key": "dism",
+        "path_group": "diagnose",
+        "fields": [
+          {
+            "key": "fixed",
+            "type": "yesno",
+            "label": "Were all errors fixed?",
+            "required": true
+          }
+        ]
+      }
+    },
+    {
+      "phase": "installation",
+      "title": "Check Disk",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the Check Disk result",
+      "params": {
+        "step_key": "chkdsk",
+        "path_group": "diagnose",
+        "fields": [
+          {
+            "key": "fixed",
+            "type": "yesno",
+            "label": "Were all errors fixed?",
+            "required": true
+          }
+        ]
+      }
+    },
+    {
+      "phase": "installation",
+      "title": "Manual fix of the remaining errors",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the Event Viewer error list after the manual fix",
+      "params": {
+        "step_key": "manual_fix",
+        "path_group": "diagnose",
+        "fields": [
+          {
+            "key": "frequent_errors",
+            "type": "text",
+            "label": "Frequent error types"
+          },
+          {
+            "key": "other_errors",
+            "type": "text",
+            "label": "Other errors"
+          },
+          {
+            "key": "fixed",
+            "type": "yesno",
+            "label": "Were all errors fixed?",
+            "required": true
+          },
+          {
+            "key": "ignored_errors",
+            "type": "text",
+            "label": "Ignored errors and why"
+          }
+        ]
+      }
+    },
+    {
+      "phase": "installation",
+      "title": "Data backup before format",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot or photo that shows the data backup is complete",
+      "params": {
+        "step_key": "backup",
+        "path_group": "format",
+        "fields": []
+      }
+    },
+    {
+      "phase": "installation",
+      "title": "Format (C drive) done",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot or photo that shows the C drive formatted",
+      "params": {
+        "step_key": "format",
+        "path_group": "format",
+        "fields": []
+      }
+    },
+    {
+      "ref": "OS installation on the C drive",
+      "params": {
+        "path_group": "format_only"
+      }
+    },
+    {
+      "ref": "Drivers update",
+      "params": {
+        "path_group": "format_only"
+      }
+    },
+    {
+      "ref": "Define network connectivity",
+      "params": {
+        "path_group": "format_only"
+      }
+    },
+    {
+      "ref": "Assign IP address",
+      "params": {
+        "path_group": "format_only"
+      }
+    },
+    {
+      "ref": "Define server name",
+      "params": {
+        "path_group": "format_only"
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Domain controller health in Event Viewer",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the Directory Service and DNS logs in Event Viewer",
+      "params": {
+        "step_key": "dc_health",
+        "path_group": "domain_check",
+        "fields": [
+          {
+            "key": "errors_found",
+            "type": "yesno",
+            "label": "Are there errors?",
+            "required": true
+          },
+          {
+            "key": "description",
+            "type": "text",
+            "label": "Describe the errors",
+            "required_if": {
+              "field": "errors_found",
+              "equals": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "DCDIAG",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the DCDIAG result",
+      "params": {
+        "step_key": "dcdiag",
+        "path_group": "domain_check",
+        "fields": [
+          {
+            "key": "errors",
+            "type": "text",
+            "label": "Errors found"
+          },
+          {
+            "key": "resolution",
+            "type": "text",
+            "label": "Resolution, if any"
+          },
+          {
+            "key": "resolved",
+            "type": "yesno",
+            "label": "Were the errors resolved?",
+            "required": true
+          }
+        ]
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Remove Active Directory",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the AD removal result",
+      "params": {
+        "step_key": "remove_ad",
+        "path_group": "domain_check",
+        "fields": []
+      }
+    },
+    {
+      "ref": "Server Manager: install the AD/DC role",
+      "params": {
+        "path_group": "ad_rebuild"
+      }
+    },
+    {
+      "ref": "Server Manager: install the DNS role",
+      "params": {
+        "path_group": "ad_rebuild"
+      }
+    },
+    {
+      "ref": "Server Manager: install the DHCP role",
+      "params": {
+        "path_group": "ad_rebuild"
+      }
+    },
+    {
+      "ref": "Server Manager: install the Hyper-V role",
+      "params": {
+        "path_group": "format_only"
+      }
+    },
+    {
+      "ref": "Select features",
+      "params": {
+        "path_group": "ad_rebuild"
+      }
+    },
+    {
+      "ref": "Apply roles and features, install, restart",
+      "params": {
+        "path_group": "ad_rebuild"
+      }
+    },
+    {
+      "ref": "Promote to AD/DC",
+      "params": {
+        "path_group": "ad_rebuild"
+      }
+    },
+    {
+      "ref": "Define NetBIOS / domain name",
+      "params": {
+        "path_group": "ad_rebuild"
+      }
+    },
+    {
+      "ref": "Forest definition (new forest; for an existing forest: new domain in the existing forest or child domain)",
+      "params": {
+        "path_group": "ad_rebuild"
+      }
+    },
+    {
+      "ref": "AD recovery password",
+      "params": {
+        "path_group": "ad_rebuild"
+      }
+    },
+    {
+      "ref": "Apply, then restart",
+      "params": {
+        "path_group": "ad_rebuild"
+      }
+    },
+    {
+      "ref": "Open AD users and define OUs",
+      "params": {
+        "path_group": "ad_rebuild"
+      }
+    },
+    {
+      "ref": "Create departments and users",
+      "params": {
+        "path_group": "ad_rebuild"
+      }
+    },
+    {
+      "ref": "Define groups for every department",
+      "params": {
+        "path_group": "ad_rebuild"
+      }
+    },
+    {
+      "ref": "File and folder creation (data)",
+      "params": {
+        "path_group": "ad_rebuild"
+      }
+    },
+    {
+      "ref": "User mapping: file and folder permissions",
+      "params": {
+        "path_group": "ad_rebuild"
+      }
+    },
+    {
+      "ref": "Group policies creation: fine-tune user policies",
+      "params": {
+        "path_group": "policies"
+      }
+    },
+    {
+      "ref": "Hyper-V: open Hyper-V Manager",
+      "params": {
+        "path_group": "format_only"
+      }
+    },
+    {
+      "ref": "Hyper-V: create a new VM",
+      "params": {
+        "path_group": "format_only"
+      }
+    },
+    {
+      "ref": "Hyper-V: define the hardware",
+      "params": {
+        "path_group": "format_only"
+      }
+    },
+    {
+      "ref": "Hyper-V: mount the OS",
+      "params": {
+        "path_group": "format_only"
+      }
+    },
+    {
+      "ref": "Hyper-V: begin the installation",
+      "params": {
+        "path_group": "format_only"
+      }
+    },
+    {
+      "ref": "Network teaming",
+      "params": {
+        "path_group": "format_only"
+      }
+    },
+    {
+      "ref": "EPS installation",
+      "params": {
+        "path_group": "format_only"
+      }
+    },
+    {
+      "ref": "EPS definitions update",
+      "params": {
+        "path_group": "format_only"
+      }
+    },
+    {
+      "ref": "Windows authentication and activation",
+      "params": {
+        "path_group": "format_only"
+      }
+    },
+    {
+      "ref": "Restart server",
+      "params": {
+        "path_group": "format_only"
+      }
+    },
+    {
+      "ref": "Data transfer (server ready)",
+      "params": {
+        "path_group": "format_only"
+      }
+    }
+  ]
+}

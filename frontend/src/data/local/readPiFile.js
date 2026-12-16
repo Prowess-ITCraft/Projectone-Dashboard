@@ -1,4 +1,4 @@
-import { readPi } from '@/domain/piReader';
+import { readCustomer, readPi } from '@/domain/piReader';
 
 const startsLikeAPdf = (bytes) => new TextDecoder().decode(new Uint8Array(bytes.slice(0, 5))) === '%PDF-';
 
@@ -27,5 +27,22 @@ export async function readPiFile(bytes, { timeout = READ_TIMEOUT_MS } = {}) {
     return await within(timeout, read());
   } catch {
     return { extraction: null, problems: [] };
+  }
+}
+
+/*
+  The customer details in the "Bill To" block of a PDF, read in the browser the moment it is chosen. Nothing is saved or
+  sent anywhere. Null when there is nothing to read (not a PDF, a scan, no block, a reader that fails or never finishes).
+*/
+export async function readPiCustomerFile(bytes, { timeout = READ_TIMEOUT_MS } = {}) {
+  try {
+    if (!startsLikeAPdf(bytes)) return null;
+    const read = async () => {
+      const { extractPdfText } = await import('@/lib/pdfText');
+      return readCustomer(await extractPdfText(bytes));
+    };
+    return await within(timeout, read());
+  } catch {
+    return null;
   }
 }
