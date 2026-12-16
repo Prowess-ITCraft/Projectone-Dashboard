@@ -1,6 +1,7 @@
 import { createLocalApi } from '@/data/local/localApi';
 import { ApiError, createClient } from './client';
 import { createRemoteStorage } from './remoteStorage';
+import { createSharedReads } from './sharedReads';
 
 /* The API's snake_case records as the camelCase the screens use */
 const toSession = (me) =>
@@ -161,13 +162,19 @@ async function fileToBase64(file) {
 */
 export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
   const authListeners = new Set();
+  const shared = createSharedReads();
   const client = createClient({
     baseUrl,
     fetchImpl,
-    onAuthProblem: (error) => authListeners.forEach((l) => l(error)),
+    onAuthProblem: (error) => {
+      shared.clear();
+      authListeners.forEach((l) => l(error));
+    },
   });
   const storage = createRemoteStorage(client);
   const api = createLocalApi({ storage, fixtures });
+  // subscribed before any screen, so after a change the screens' next reads are new requests
+  api.subscribe(shared.clear);
 
   // a server-side change: tell every open screen to read again
   const changed = async (promise) => {
@@ -178,6 +185,13 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
   };
 
   const checklistsPath = (projectId) => `/projects/${projectId}/checklists`;
+  // the account changes: nothing read for the one before may answer the next
+  const asAccount = async (request) => {
+    shared.clear();
+    const me = toSession(await request());
+    shared.clear();
+    return me;
+  };
   const stepPath = (projectId, stepId) => `/projects/${projectId}/checklist/steps/${stepId}`;
   const lookupPath = (projectId) => `/projects/${projectId}/lookups/domain`;
   const lookupBody = async (file) => ({ name: file.name, content: await fileToBase64(file) });
@@ -190,7 +204,8 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
     },
 
     /* The Admin's checklist controls (one checklist per module) */
-    listChecklists: async (projectId) => (await client.get(checklistsPath(projectId))).map(toSummary),
+    listChecklists: (projectId) =>
+      shared.read(`checklists:${projectId}`, async () => (await client.get(checklistsPath(projectId))).map(toSummary)),
     /*
       What to ask before generating: the work type this module's PI lines suggest, whether there are steps for the chosen
       (else the suggested) work type, and the choices its SOP depends on. Leave `workType` out for the suggested one.
@@ -262,9 +277,10 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
         throw error;
       }
     },
-    signIn: async (email, password) => toSession(await client.post('/auth/login', { email, password })),
+    signIn: (email, password) => asAccount(() => client.post('/auth/login', { email, password })),
     signOut: async () => {
       storage.forget();
+      shared.clear();
       await client.post('/auth/logout');
     },
     changePassword: async (currentPassword, newPassword) =>
@@ -286,10 +302,16 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
       changed(client.put(`/projects/${projectId}/assignments`, { engineer_ids: engineerIds }).then((rows) => rows.map(toAssignment))),
     removeProjectEngineer: (projectId, engineerId) => changed(client.delete(`/projects/${projectId}/assignments/${engineerId}`)),
 
-    async listNotifications({ background = false } = {}) {
-      const { unread_count: unread, items } = await client.get('/notifications', { background });
-      return { unread, items: items.map(toNotification) };
-    },
+    // the bell and My work show the same alerts, and ask within moments of each other; the bell's poll is far apart
+    listNotifications: ({ background = false } = {}) =>
+      shared.read(
+        'alerts',
+        async () => {
+          const { unread_count: unread, items } = await client.get('/notifications', { background });
+          return { unread, items: items.map(toNotification) };
+        },
+        { keepMs: 5000 },
+      ),
     markNotificationRead: (id) => changed(client.post(`/notifications/${id}/read`).then(toNotification)),
     markAllNotificationsRead: () => changed(client.post('/notifications/read-all')),
 
@@ -309,7 +331,10 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
         stepsDone: p.steps_done,
       })),
     getWork: async (projectId) => {
-      const w = await client.get(`/projects/${projectId}/work`);
+      const answer = client.get(`/projects/${projectId}/work`);
+      // it holds the whole checklist, which the checklist tab asks for next: that read is answered from here
+      shared.handOver(`checklist:${projectId}`, answer);
+      const w = await answer;
       return {
         project: { id: w.project.id, number: w.project.number, customerName: w.project.customer_name },
         lines: w.lines,
@@ -317,7 +342,8 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
       };
     },
 
-    getChecklist: async (projectId) => toChecklist(await client.get(`/projects/${projectId}/checklist`)),
+    getChecklist: async (projectId) =>
+      toChecklist(await (shared.take(`checklist:${projectId}`) ?? client.get(`/projects/${projectId}/checklist`))),
     completeStep: (projectId, stepId) => changed(client.post(`/projects/${projectId}/checklist/steps/${stepId}/complete`)),
     untickStep: (projectId, stepId) => changed(client.post(`/projects/${projectId}/checklist/steps/${stepId}/untick`)),
     addEvidence: async (projectId, stepId, file, slot) =>
