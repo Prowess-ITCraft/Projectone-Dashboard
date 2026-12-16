@@ -77,7 +77,8 @@ Tests need no Docker: without `TEST_DATABASE_URL` they start an embedded Postgre
 | `POST /projects/{id}/lookups/domain/preview` | Admin (`manage_lookup`) | Read the filled lookup sheet (.xlsx or .csv); saves nothing |
 | `POST /projects/{id}/lookups/domain` | Admin, project in progress | Save the sheet as the next version and alert the assigned engineers |
 | `GET /projects/{id}/lookups/domain` | Admin, or an engineer who is or was on the project | The current table and its views, or none |
-| `GET /projects/{id}/checklists/draft-options` | Admin | What to ask before generating (Hyper-V), with the suggestion from the PI (ADR 0009) |
+| `GET /projects/{id}/checklists/draft-options` | Admin | What to ask before generating: new or existing as the module's PI lines suggest it (ADR 0012), and Hyper-V (ADR 0009) |
+| `GET /work-types` | Admin | New, existing or mixed for every project (ADR 0012) |
 | `GET, POST /projects/{id}/checklists` | Admin or assigned engineer; POST Admin | The project's checklists; POST drafts one for a module from the published SOP |
 | `POST .../checklists/{id}/publish`, `DELETE .../checklists/{id}`, `POST .../checklists/{id}/steps`, `PUT .../checklists/{id}/order` | Admin | Publish a draft (alerts the assigned engineers), discard a draft, add a step, reorder (ADR 0008) |
 | `/store/...`          | signed in, by permission and assignment | The record store the frontend data layer saves through |

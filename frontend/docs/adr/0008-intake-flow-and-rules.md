@@ -9,8 +9,8 @@ An order document has to become a reviewed, classified set of lines and one modu
 
 ## Decision
 
-- **Flow.** Create a project (customer, entry path, purpose), add documents, review lines, confirm intake (project lead), classify, confirm classification (creates modules). Stages are strict: each unlocks only when the one before it is recorded done. Stages after classification are shown locked and marked as coming later.
-- **Entry path is required.** Until it is chosen, the first stage is blocked with that reason.
+- **Flow.** Create a project (customer), add documents, review lines, confirm intake (project lead), classify, confirm classification (creates modules). Stages are strict: each unlocks only when the one before it is recorded done. Stages after classification are shown locked and marked as coming later.
+- **No entry path.** It was required here once. New or existing is now decided per module (backend ADR 0012).
 - **Documents.** PDF only, up to 25 MB, original kept and viewable beside the lines. Known samples are recognised by hash and load their extraction; anything else opens manual entry (header, bill-to, lines, totals). A PrismSuite report needs only a customer, date and recommendations typed one per line.
 - **Duplicates.** The same document number (or the same file) is held for a decision and shown side by side. Replacing keeps the earlier document as history and resets confirmations; a number used in another project can only be cancelled.
 - **Validation** (totals, GST at 18 percent within a rupee, quantity times rate, expired proforma, GSTIN format) only ever warns; nothing blocks. Findings that quote money are shown only to roles that may see money.
