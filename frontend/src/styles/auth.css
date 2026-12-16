@@ -169,7 +169,7 @@
     margin: var(--space-4) 0;
     border-radius: var(--rad-full);
     background:
-      linear-gradient(var(--lime), var(--lime)) top / 100% 0 no-repeat,
+      linear-gradient(var(--data), var(--data)) top / 100% 0 no-repeat,
       var(--line-2);
     transition: background-size var(--dur-slow) var(--ease-out);
   }
@@ -195,8 +195,8 @@
   }
 
   .steps-item.is-done .steps-dot {
-    background: var(--lime);
-    border-color: var(--lime);
+    background: var(--data);
+    border-color: var(--data);
   }
   .steps-item.is-done .steps-line {
     background-size:
@@ -204,9 +204,9 @@
       auto;
   }
   .steps-item.is-current .steps-dot {
-    background: var(--lime);
-    border-color: var(--lime);
-    box-shadow: 0 0 0 5px color-mix(in srgb, var(--lime) 28%, transparent);
+    background: var(--data);
+    border-color: var(--data);
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--data) 28%, transparent);
     animation: steps-pulse 1.6s var(--ease-out) infinite;
   }
   .steps-item.is-pending .steps-body b,
@@ -217,7 +217,7 @@
 
   @keyframes steps-pulse {
     50% {
-      box-shadow: 0 0 0 9px color-mix(in srgb, var(--lime) 8%, transparent);
+      box-shadow: 0 0 0 9px color-mix(in srgb, var(--data) 8%, transparent);
     }
   }
 

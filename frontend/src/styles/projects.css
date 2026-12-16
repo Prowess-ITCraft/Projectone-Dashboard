@@ -198,7 +198,7 @@
     padding: var(--space-4);
     margin-bottom: var(--space-20);
     border: 1px solid var(--glass-bd);
-    border-radius: var(--rad-full);
+    border-radius: var(--rad-input);
     background: var(--seg-track);
     box-shadow: var(--rim);
     -webkit-backdrop-filter: var(--glass-blur);
@@ -211,7 +211,7 @@
     align-items: center;
     gap: var(--space-8);
     padding: var(--space-8) var(--space-16);
-    border-radius: var(--rad-full);
+    border-radius: var(--rad-btn);
     color: var(--mut);
     font-weight: var(--fw-medium);
     font-size: var(--fs-ui);
@@ -221,8 +221,8 @@
     color: var(--ink);
   }
   .tab[aria-current='page'] {
-    background: var(--lime-grad);
-    color: var(--on-lime);
+    background: var(--btn-bg);
+    color: var(--btn-fg);
     box-shadow: var(--shadow-seg-on);
   }
   .tab-count {
@@ -235,8 +235,8 @@
     text-align: center;
   }
   .tab[aria-current='page'] .tab-count {
-    background: rgba(255, 255, 255, 0.55);
-    color: var(--on-lime);
+    background: color-mix(in srgb, var(--btn-fg) 18%, transparent);
+    color: var(--btn-fg);
   }
 
   /* overview and stage tracker */
@@ -317,7 +317,7 @@
     font-size: var(--fs-caption);
     color: var(--faint);
     border: 1px solid var(--line-2);
-    border-radius: var(--rad-full);
+    border-radius: var(--rad-pill);
     padding: 0 var(--space-8);
   }
   .stage small {

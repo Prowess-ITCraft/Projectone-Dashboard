@@ -163,7 +163,7 @@
   .mbar i {
     display: block;
     height: 100%;
-    background: var(--bar);
+    background: var(--data);
     border-radius: var(--rad-full);
   }
   .bl-t {
@@ -360,7 +360,7 @@
     stroke: var(--track);
   }
   .pring-fg {
-    stroke: var(--lime);
+    stroke: var(--data);
   }
   .pring-in {
     position: absolute;

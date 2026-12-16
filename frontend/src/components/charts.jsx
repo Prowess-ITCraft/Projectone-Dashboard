@@ -1,8 +1,8 @@
 import { motion } from 'framer-motion';
 import { Icon } from './Icon';
 
-/* One hue for data (teal), at three intensities for a state machine; grey for nothing yet. */
-export const TONE = { done: 'var(--data)', active: 'var(--data-mid)', pending: 'var(--track)' };
+/* Done and in progress in the status colours; the track for nothing yet. */
+export const TONE = { done: 'var(--st-done)', active: 'var(--st-progress)', pending: 'var(--track)' };
 
 /* 100% stacked bar with 2px seams */
 export function Stacked({ parts }) {

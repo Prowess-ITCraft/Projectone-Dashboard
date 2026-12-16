@@ -60,7 +60,7 @@
     width: 32px;
     height: 32px;
     border: 0;
-    border-radius: var(--rad-full);
+    border-radius: var(--rad-btn);
     background: none;
     color: var(--mut);
     transition:
@@ -95,7 +95,7 @@
     height: 34px;
     padding: 0 var(--space-6) 0 var(--space-12);
     border: 1px solid var(--glass-bd);
-    border-radius: var(--rad-full);
+    border-radius: var(--rad-input);
     background: var(--card);
     color: var(--mut);
     box-shadow: var(--rim), var(--shadow);
@@ -137,13 +137,13 @@
       background var(--dur-base);
   }
   .theme-switch.on {
-    background: var(--lime-grad);
+    background: var(--btn-bg);
     border-color: transparent;
     box-shadow: var(--shadow-seg-on);
   }
   .theme-switch.on i {
     transform: translateX(12px);
-    background: var(--on-lime);
+    background: var(--btn-fg);
   }
 
   /* phone navigation: shown only below the nav breakpoint */

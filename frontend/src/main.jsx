@@ -6,6 +6,7 @@ import { SessionProvider } from './app/session.jsx';
 import { ApiProvider } from './data/api.jsx';
 import { createFixtures } from './data/fixtures';
 import { createHttpApi } from './data/http/httpApi.js';
+import '@fontsource-variable/inter';
 import './styles/tailwind.css';
 import './styles/tokens.css';
 import './styles/base.css';

@@ -14,8 +14,8 @@
     min-width: 17px;
     padding: 0 var(--space-4);
     border-radius: var(--rad-full);
-    background: var(--lime);
-    color: var(--on-lime);
+    background: var(--data);
+    color: var(--btn-fg);
     font-size: var(--fs-nano);
     font-weight: var(--fw-semibold);
     line-height: 17px;
@@ -264,7 +264,7 @@
     height: 34px;
     padding: 0 var(--space-10) 0 var(--space-4);
     border: 1px solid var(--glass-bd);
-    border-radius: var(--rad-full);
+    border-radius: var(--rad-btn);
     background: var(--card);
     color: var(--ink);
     box-shadow: var(--rim), var(--shadow);
