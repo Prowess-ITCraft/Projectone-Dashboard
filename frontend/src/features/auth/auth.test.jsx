@@ -116,10 +116,10 @@ describe('sign-in gate', () => {
     expect(screen.getByRole('button', { name: 'Hide password' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('signs out from the profile menu and returns to the sign-in page, and the sidebar has no sign out button', async () => {
+  it('signs out from the profile menu and returns to the sign-in page, and the navigation has no sign out button', async () => {
     renderApp(<App />, { path: '/dashboard' });
-    const sidebar = (await screen.findByRole('navigation', { name: 'Main' })).closest('aside');
-    expect(within(sidebar).queryByRole('button', { name: /Sign out/ })).not.toBeInTheDocument();
+    const menu = await screen.findByRole('navigation', { name: 'Main' });
+    expect(within(menu).queryByRole('button', { name: /Sign out/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Account menu, ITCraft' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
     expect(await screen.findByRole('heading', { level: 1, name: 'Welcome back' })).toBeInTheDocument();

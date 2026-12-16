@@ -26,7 +26,7 @@ import { can } from '@/domain/permissions';
 import { LoadingState } from '@/components';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { showDevTools } from '@/lib/devTools';
-import logo from '@/assets/projectone-logo.png';
+import { LOGO } from '@/lib/logo';
 
 // Each page is its own file in the build, so the sign-in page and every screen load only what they need
 const Dashboard = lazy(() => import('@/pages/Dashboard.jsx'));
@@ -49,6 +49,7 @@ import { useSession } from './session';
 import { SidebarNav } from './Sidebar';
 import { CommandSearch } from './CommandSearch';
 import { BottomBar } from './BottomBar';
+import { TopNav } from './TopNav';
 import { NARROW_QUERY, AREAS, activeFor, bottomBarItems, homeFor, navGroups } from './navigation';
 
 const INFRA_ICONS = {
@@ -131,18 +132,18 @@ function Shell() {
   const home = homeFor(actor);
   const allProjects = can(actor, 'view_all_projects');
   const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || 'dark');
-  const [sideOpen, setSideOpen] = useState(() => !window.matchMedia(NARROW_QUERY).matches);
+  // the phone drawer; wide screens have the top bar instead
+  const [sideOpen, setSideOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const drawerOpen = narrow && sideOpen;
   // an engineer's own projects, active and past, for the search; read each time the search opens
   const [mine, setMine] = useState([]);
 
-  // Becoming narrow (a window made smaller, a tablet turned) closes the sidebar, so the drawer never covers the page
-  // by itself; it then opens only from More. Becoming wide leaves the person's open or collapsed choice alone.
+  // Widening the window (a tablet turned) closes the drawer, so it never covers the page when it becomes narrow again
   const [wasNarrow, setWasNarrow] = useState(narrow);
   if (narrow !== wasNarrow) {
     setWasNarrow(narrow);
-    if (narrow) setSideOpen(false);
+    setSideOpen(false);
   }
 
   useEffect(() => {
@@ -186,6 +187,7 @@ function Shell() {
   }, [drawerOpen]);
 
   const dark = theme === 'dark';
+  const canReset = showDevTools() && can(actor, 'reset_data');
   const bottomItems = [
     {
       id: 'theme',
@@ -197,7 +199,7 @@ function Shell() {
         </span>
       ),
     },
-    ...(showDevTools() && can(actor, 'reset_data') ? [{ id: 'reset', title: 'Reset all data', icon: ArrowCounterClockwiseIcon }] : []),
+    ...(canReset ? [{ id: 'reset', title: 'Reset all data', icon: ArrowCounterClockwiseIcon }] : []),
   ];
 
   const entries = useMemo(
@@ -242,39 +244,58 @@ function Shell() {
   };
 
   return (
-    <div className={`shell ${sideOpen ? '' : 'collapsed'}`}>
-      <aside className="side" id="app-sidebar" inert={sideOpen ? undefined : ''}>
-        <SidebarNav
-          className="side-panel w-full"
+    <div className="shell">
+      {!narrow && (
+        <TopNav
           groups={groups}
-          bottomItems={bottomItems}
           activeId={activeFor(loc.pathname)}
-          onSelect={onSelect}
-          logo={logo}
-          product="ProjectOne"
-          onHome={() => onSelect(home)}
+          home={home}
+          dark={dark}
+          onToggleTheme={() => onSelect('theme')}
+          onSearch={() => setSearchOpen(true)}
+          onReset={canReset ? () => onSelect('reset') : undefined}
         />
-      </aside>
+      )}
+      {narrow && (
+        <aside className={`side${sideOpen ? ' open' : ''}`} id="app-sidebar" inert={sideOpen ? undefined : ''}>
+          <SidebarNav
+            className="side-panel w-full"
+            groups={groups}
+            bottomItems={bottomItems}
+            activeId={activeFor(loc.pathname)}
+            onSelect={onSelect}
+            logo={LOGO}
+            product="ProjectOne"
+            onHome={() => onSelect(home)}
+          />
+        </aside>
+      )}
       {drawerOpen && <button type="button" className="scrim" aria-label="Close navigation" onClick={() => setSideOpen(false)} />}
 
       <main className="sheet">
-        <header className="topbar">
-          <button className="icon-btn" onClick={() => setSideOpen(!sideOpen)} aria-label={sideOpen ? 'Collapse sidebar' : 'Expand sidebar'}>
-            <SidebarSimpleIcon size={18} />
-          </button>
-          <div className="crumbs">
-            <span>ProjectOne</span>
-            <span aria-hidden="true">/</span>
-            <b>{titleFor(loc.pathname, catalog)}</b>
-          </div>
-          <button className="search-trigger" onClick={() => setSearchOpen(true)}>
-            <MagnifyingGlassIcon size={15} />
-            <span>Search</span>
-            <kbd>Ctrl K</kbd>
-          </button>
-          <NotificationBell />
-          <ProfileMenu />
-        </header>
+        {narrow && (
+          <header className="topbar">
+            <button
+              className="icon-btn"
+              onClick={() => setSideOpen(!sideOpen)}
+              aria-label={sideOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+            >
+              <SidebarSimpleIcon size={18} />
+            </button>
+            <div className="crumbs">
+              <span>ProjectOne</span>
+              <span aria-hidden="true">/</span>
+              <b>{titleFor(loc.pathname, catalog)}</b>
+            </div>
+            <button className="search-trigger" onClick={() => setSearchOpen(true)}>
+              <MagnifyingGlassIcon size={15} />
+              <span>Search</span>
+              <kbd>Ctrl K</kbd>
+            </button>
+            <NotificationBell />
+            <ProfileMenu />
+          </header>
+        )}
 
         <div className="canvas">
           {/* A page fades in; it never waits for the old one to fade out, because a page holding a shared-layout control can stall that exit forever */}
@@ -367,13 +388,15 @@ function Shell() {
         </div>
       </main>
 
-      <BottomBar
-        items={barItems}
-        activeId={activeFor(loc.pathname)}
-        onSelect={onSelect}
-        moreOpen={drawerOpen}
-        onMore={() => setSideOpen(!sideOpen)}
-      />
+      {narrow && (
+        <BottomBar
+          items={barItems}
+          activeId={activeFor(loc.pathname)}
+          onSelect={onSelect}
+          moreOpen={drawerOpen}
+          onMore={() => setSideOpen(!sideOpen)}
+        />
+      )}
       <CommandSearch open={searchOpen} onClose={() => setSearchOpen(false)} entries={entries} onPick={(id) => nav(id)} />
     </div>
   );

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CaretDownIcon, KeyIcon, SignOutIcon } from '@phosphor-icons/react';
+import { ArrowCounterClockwiseIcon, CaretDownIcon, KeyIcon, SignOutIcon } from '@phosphor-icons/react';
 import { Dialog, FormField, Notice } from '@/components';
 import { useSession } from '@/app/session';
 import { PasswordInput } from '@/features/auth/PasswordInput';
@@ -18,10 +18,10 @@ const initialsOf = (name = '') =>
 
 /*
   The signed-in person at the top right: initials in a circle and the name (hidden on very small screens). It opens a
-  menu with their name, email and role, "Change password" and "Sign out". Escape and a click outside close it, and the
+  menu with their name, email and role (and, where the development tools are on, "Reset all data"), "Change password" and "Sign out". Escape and a click outside close it, and the
   arrow keys move between the two items.
 */
-export function ProfileMenu() {
+export function ProfileMenu({ onReset }) {
   const { session, signOut } = useSession();
   const nav = useNavigate();
   const id = useId();
@@ -99,6 +99,20 @@ export function ProfileMenu() {
             <KeyIcon size={16} aria-hidden="true" />
             Change password
           </button>
+          {onReset && (
+            <button
+              type="button"
+              role="menuitem"
+              className="profile-item"
+              onClick={() => {
+                setOpen(false);
+                onReset();
+              }}
+            >
+              <ArrowCounterClockwiseIcon size={16} aria-hidden="true" />
+              Reset all data
+            </button>
+          )}
           <button type="button" role="menuitem" className="profile-item" onClick={leave}>
             <SignOutIcon size={16} aria-hidden="true" />
             Sign out

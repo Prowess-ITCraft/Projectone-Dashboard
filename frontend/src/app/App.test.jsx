@@ -22,29 +22,51 @@ describe('App shell', () => {
   it('shows only built areas in the menu', async () => {
     renderAt('/dashboard');
     const menu = await screen.findByRole('navigation', { name: 'Main' });
-    expect(within(menu).getByRole('button', { name: 'Dashboard' })).toBeInTheDocument();
-    expect(within(menu).getByRole('button', { name: 'Projects' })).toBeInTheDocument();
-    expect(within(menu).queryByRole('button', { name: 'Approvals' })).not.toBeInTheDocument();
+    expect(within(menu).getByRole('link', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(within(menu).getByRole('link', { name: 'Projects' })).toBeInTheDocument();
+    expect(within(menu).queryByRole('link', { name: 'Approvals' })).not.toBeInTheDocument();
   });
 });
 
-describe('Reset all data in the sidebar', () => {
-  afterEach(() => vi.unstubAllEnvs());
-  const menu = async () => {
+describe('the top navigation', () => {
+  it('marks the current page and opens the questionnaire links under their tab', async () => {
     renderAt('/dashboard');
-    return screen.findByRole('navigation', { name: 'Main' });
+    const menu = await screen.findByRole('navigation', { name: 'Main' });
+    expect(within(menu).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page');
+    fireEvent.click(within(menu).getByRole('button', { name: 'Questionnaire' }));
+    expect(within(menu).getByRole('link', { name: 'Server' })).toHaveAttribute('href', '/q/server');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(within(menu).queryByRole('link', { name: 'Server' })).not.toBeInTheDocument();
+  });
+
+  it('switches the theme and remembers it', async () => {
+    document.documentElement.dataset.theme = 'dark';
+    renderAt('/dashboard');
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch to light theme' }));
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(localStorage.getItem('projectone.theme')).toBe('light');
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to dark theme' }));
+    expect(document.documentElement.dataset.theme).toBe('dark');
+  });
+});
+
+describe('Reset all data in the account menu', () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const openMenu = async () => {
+    renderAt('/dashboard');
+    fireEvent.click(await screen.findByRole('button', { name: /^Account menu/ }));
   };
 
   it.each([undefined, 'false'])('is hidden when the setting is %j', async (value) => {
     vi.stubEnv('VITE_SHOW_DEV_TOOLS', value);
-    await menu();
-    expect(screen.queryByRole('button', { name: 'Reset all data' })).not.toBeInTheDocument();
+    await openMenu();
+    expect(screen.queryByRole('menuitem', { name: 'Reset all data' })).not.toBeInTheDocument();
   });
 
   it('is offered when the setting is "true"', async () => {
     vi.stubEnv('VITE_SHOW_DEV_TOOLS', 'true');
-    await menu();
-    expect(screen.getByRole('button', { name: 'Reset all data' })).toBeInTheDocument();
+    await openMenu();
+    expect(screen.getByRole('menuitem', { name: 'Reset all data' })).toBeInTheDocument();
   });
 });
 
@@ -127,7 +149,7 @@ describe('App shell when the window changes width', () => {
     try {
       renderAt('/dashboard');
       await screen.findByRole('heading', { level: 1, name: 'Overview' });
-      expect(document.getElementById('app-sidebar')).not.toHaveAttribute('inert');
+      expect(document.getElementById('app-sidebar')).not.toBeInTheDocument();
       act(() => {
         narrow = true;
         listeners.forEach((l) => l({ matches: true }));
@@ -148,9 +170,9 @@ describe('an engineer', () => {
     asEngineer('/dashboard');
     expect(await screen.findByRole('heading', { level: 1, name: 'My work' })).toBeInTheDocument();
     const menu = screen.getByRole('navigation', { name: 'Main' });
-    expect(within(menu).getByRole('button', { name: 'My work' })).toBeInTheDocument();
+    expect(within(menu).getByRole('link', { name: 'My work' })).toBeInTheDocument();
     for (const name of ['Dashboard', 'Projects', 'Customers', 'Users', 'Implementation services']) {
-      expect(within(menu).queryByRole('button', { name })).not.toBeInTheDocument();
+      expect(within(menu).queryByRole('link', { name })).not.toBeInTheDocument();
     }
   });
 
