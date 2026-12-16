@@ -1,6 +1,6 @@
 # The setup for people using the app: a production build served over HTTPS, the API in production mode and its own
 # database. It has its own project name, so its containers and volumes are never those of docker-compose.yml.
-# How to use it: docs/production.md. Every value comes from .env.prod (copy .env.prod.example):
+# How to use it: frontend/docs/production.md. Every value comes from .env.prod (copy .env.prod.example):
 #
 #   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 name: projectone-prod

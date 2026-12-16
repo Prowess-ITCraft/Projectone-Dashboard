@@ -57,4 +57,6 @@ The app is served on http://localhost:9555 and needs the API (see `backend/READM
 
 ## Deployment
 
+To run the app for people on your own server (HTTPS, production build, separate database), see [frontend/docs/production.md](frontend/docs/production.md). Development stays `docker compose up`.
+
 The frontend deploys on Vercel with the project root directory set to `frontend/`. Continuous integration runs lint, format check, typecheck, tests and build on every pull request (`.github/workflows/ci.yml`).
