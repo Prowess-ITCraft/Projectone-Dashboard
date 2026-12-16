@@ -39,7 +39,7 @@ export function ProjectSteps({ intervalMs = 2200 }) {
         {STEPS.map((step, i) => (
           <li key={step.title} className={cn('steps-item', `is-${stateOf(i)}`)} data-state={stateOf(i)}>
             <span className="steps-rail" aria-hidden="true">
-              <span className="steps-dot" />
+              <span className="steps-dot">{i + 1}</span>
               {i < STEPS.length - 1 && <span className="steps-line" />}
             </span>
             <span className="steps-body">

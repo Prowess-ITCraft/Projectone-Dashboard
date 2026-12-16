@@ -32,7 +32,7 @@ describe('demo access box', () => {
 
   it('is not on the sign-in page without that setting', async () => {
     signedOut();
-    await screen.findByRole('heading', { level: 1, name: 'Welcome back' });
+    await screen.findByRole('heading', { level: 1, name: 'Welcome' });
     expect(screen.queryByText('Demo access')).not.toBeInTheDocument();
   });
 });
@@ -40,7 +40,7 @@ describe('demo access box', () => {
 describe('sign-in gate', () => {
   it('sends a signed-out visit to the sign-in page', async () => {
     signedOut();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Welcome back' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Welcome' })).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
   });
 
@@ -60,7 +60,7 @@ describe('sign-in gate', () => {
     await screen.findByLabelText('Email');
     signIn('engineer01@test.com', 'wrong');
     expect(await screen.findByText('That email and password do not match.')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: 'Welcome back' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Welcome' })).toBeInTheDocument();
   });
 
   it('signs an Admin in to the dashboard', async () => {
@@ -122,7 +122,7 @@ describe('sign-in gate', () => {
     expect(within(menu).queryByRole('button', { name: /Sign out/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Account menu, ITCraft' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Welcome back' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Welcome' })).toBeInTheDocument();
   });
 
   it('shows the signed-in person in a profile menu for an Admin and for an engineer, closing on Escape and outside click', async () => {

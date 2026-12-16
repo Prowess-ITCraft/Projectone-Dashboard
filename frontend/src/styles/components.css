@@ -81,7 +81,8 @@
     box-shadow: var(--shadow-btn);
   }
   .btn:not(.ghost):hover:not(:disabled) {
-    filter: brightness(1.06);
+    background: var(--btn-h);
+    background-origin: border-box;
   }
   .btn:active:not(:disabled) {
     transform: translateY(1px);
