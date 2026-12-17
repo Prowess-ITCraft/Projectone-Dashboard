@@ -9,6 +9,7 @@ import { can } from '@/domain/permissions';
 import { useAction } from '@/lib/useAction';
 import { DocumentViewer } from './DocumentViewer';
 import { DuplicateDialog } from './DuplicateDialog';
+import { LookupTableCard } from './LookupTableCard';
 import { ManualEntryDialog } from './ManualEntryDialog';
 import { ReadNotice } from './ReadNotice';
 import { DOCUMENT_STATUS, formatDate } from './labels';
@@ -166,6 +167,8 @@ export default function DocumentsTab({ snapshot }) {
           })}
         </DataTable>
       </Card>
+
+      <LookupTableCard project={project} />
 
       <Dialog open={Boolean(viewing)} wide onClose={() => setViewing(null)} title={viewing?.fileName ?? ''}>
         {viewing && <DocumentViewer fileId={viewing.fileId} title={viewing.fileName} className="viewer-tall" />}
