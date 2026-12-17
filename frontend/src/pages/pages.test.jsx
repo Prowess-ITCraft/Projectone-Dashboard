@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { Route, Routes } from 'react-router-dom';
-import { makeApi, renderApp } from '@/test/providers.jsx';
+import { ADMIN, makeApi, renderApp } from '@/test/providers.jsx';
 import ImplementationServices from './ImplementationServices.jsx';
 import Dashboard from './Dashboard.jsx';
 import Detail from './Detail.jsx';
@@ -17,11 +17,43 @@ const Routing = () => (
 );
 
 describe('component pages on the data layer', () => {
-  it('shows the overview from stored progress', async () => {
-    const api = makeApi();
+  it('shows the dashboard from the projects on the data layer', async () => {
+    const api = makeApi({ users: [{ id: 'u-eng', name: 'Ravi', email: 'eng@test.com', role: 'engineer', active: true }] });
+    const project = await api.createProject({ customer: { name: 'Dash Customer' }, actor: ADMIN });
     renderApp(<Routing />, { path: '/dashboard', api });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument();
-    expect(screen.getByText(/No task has been ticked yet/)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening), ITCraft$/ })).toBeInTheDocument();
+    const figure = (label) => screen.getByText(label, { selector: 'dt' }).nextElementSibling.textContent;
+    expect(['Total projects', 'In progress', 'Needs attention', 'Customers'].map(figure)).toEqual(['1', '1', '1', '1']);
+    const table = screen.getByRole('table', { name: 'Recent projects' });
+    expect(within(table).getByRole('link', { name: project.number })).toHaveAttribute('href', `/projects/${project.id}`);
+    expect(screen.getByText('No engineer assigned')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'In progress 1, Completed 0, On hold 0, Cancelled 0' })).toBeInTheDocument();
+  });
+
+  it('shows the five busiest engineers on the load card, and the rest after "Show all"', async () => {
+    const users = Array.from({ length: 7 }, (_, i) => ({
+      id: `u-${i}`,
+      name: `Engineer 0${i + 1}`,
+      email: `e${i}@test.com`,
+      role: 'engineer',
+      active: true,
+    }));
+    const api = makeApi({ users });
+    const project = await api.createProject({ customer: { name: 'Load Customer' }, actor: ADMIN });
+    // the last two engineers are the only ones with a project, so they come first
+    api.assign(project.id, 'u-5');
+    api.assign(project.id, 'u-6');
+    renderApp(<Routing />, { path: '/dashboard', api });
+    const card = (await screen.findByRole('heading', { name: 'Engineer load' })).closest('.card');
+    const names = () =>
+      within(card)
+        .getAllByText(/^Engineer 0\d$/)
+        .map((n) => n.textContent);
+    expect(names()).toEqual(['Engineer 06', 'Engineer 07', 'Engineer 01', 'Engineer 02', 'Engineer 03']);
+    fireEvent.click(within(card).getByRole('button', { name: 'Show all 7' }));
+    expect(names()).toHaveLength(7);
+    fireEvent.click(within(card).getByRole('button', { name: 'Show fewer' }));
+    expect(names()).toHaveLength(5);
   });
 
   it('lists the implementation services and filters them', async () => {

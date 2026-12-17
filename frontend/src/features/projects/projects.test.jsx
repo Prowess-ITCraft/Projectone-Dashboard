@@ -66,7 +66,7 @@ describe('projects list', () => {
     expect(screen.getByRole('link', { name: /New project/ })).toHaveAttribute('href', '/projects/new');
 
     fireEvent.click(screen.getByRole('button', { name: 'Load sample projects' }));
-    expect(await screen.findByText('PRJ-2627-0001', {}, { timeout: 3000 })).toBeInTheDocument();
+    expect(await screen.findByText('PRJ-2627-0001')).toBeInTheDocument();
     expect(screen.getByText('PRJ-2627-0002')).toBeInTheDocument();
     expect(screen.getAllByRole('cell', { name: '-' })).not.toHaveLength(0);
   });

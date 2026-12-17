@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { FormField, Notice } from '@/components';
 import { useSession } from '@/app/session';
 import { homeFor } from '@/app/navigation';
-import logo from '@/assets/projectone-logo.png';
+import { LOGO } from '@/lib/logo';
 import { PasswordInput } from './PasswordInput';
 import { ProjectSteps } from './ProjectSteps';
 
@@ -52,7 +52,7 @@ export default function ChangePasswordPage() {
       <main className="login-main">
         <div className="login-form-wrap">
           <div className="login-brand">
-            <img src={logo} alt="" />
+            <img src={LOGO} alt="" />
             <span>ProjectOne</span>
           </div>
           <h1 className="login-title">Choose a new password</h1>

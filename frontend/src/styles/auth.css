@@ -1,9 +1,18 @@
-/* Sign-in page: form on the left, the animated project steps on the right. Built only from the theme tokens. */
+/* Sign-in page: form on the left, the project steps on a glass card on the right. Built only from the theme tokens. */
 @layer base {
   .login {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     min-height: 100dvh;
+  }
+
+  /* the theme button, top right of the page (over the rainbow line on wide screens) */
+  .login-theme {
+    position: absolute;
+    top: var(--space-14);
+    right: var(--space-16);
+    z-index: 1;
   }
 
   .login-main {
@@ -24,18 +33,17 @@
     color: var(--ink);
   }
   .login-brand img {
-    width: 34px;
-    height: 34px;
-    border-radius: var(--rad-sm);
+    height: 40px;
+    width: auto;
   }
   .login-title {
-    margin: 0;
-    font: var(--fw-medium) var(--fs-h1) var(--display);
+    margin: 0 0 var(--space-30);
+    font: var(--fw-semibold) var(--fs-h1) var(--display);
     letter-spacing: var(--tracking-heading);
     color: var(--ink);
   }
   .login-sub {
-    margin: var(--space-6) 0 var(--space-30);
+    margin: calc(-1 * var(--space-22)) 0 var(--space-30);
     color: var(--mut);
   }
   .login-form {
@@ -103,36 +111,58 @@
     font-size: var(--fs-small);
   }
 
-  /* right side: a quiet panel with a dot grid, holding the steps card */
+  /* right side: a dotted ground with soft colour glows and a thin rainbow line along the top */
   .login-aside {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
     display: flex;
     align-items: center;
     justify-content: center;
     padding: var(--space-40);
-    background-color: color-mix(in srgb, var(--sheet) 22%, transparent);
     background-image: radial-gradient(var(--line-2) 1px, transparent 1px);
     background-size: 22px 22px;
     border-left: 1px solid var(--line);
+  }
+  .login-aside::before {
+    content: '';
+    position: absolute;
+    inset: -10%;
+    z-index: -1;
+    background:
+      radial-gradient(30% 26% at 24% 22%, var(--glow-cyan), transparent 70%),
+      radial-gradient(28% 26% at 80% 28%, var(--glow-magenta), transparent 70%),
+      radial-gradient(28% 26% at 74% 80%, var(--glow-yellow), transparent 70%),
+      radial-gradient(32% 28% at 22% 76%, var(--glow-blue), transparent 70%);
+    filter: blur(50px);
+    opacity: 0.28;
+  }
+  .login-aside::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto;
+    height: 3px;
+    background: var(--rainbow);
   }
 
   .steps-card {
     width: 100%;
     max-width: 450px;
     padding: var(--space-34) var(--space-36);
-    border: 1px solid var(--glass-bd);
-    border-radius: var(--rad-sheet);
-    background: var(--card);
-    box-shadow: var(--rim), var(--shadow);
-    -webkit-backdrop-filter: var(--glass-blur);
-    backdrop-filter: var(--glass-blur);
+    border: 1px solid var(--line);
+    border-radius: var(--rad-card);
+    background: color-mix(in srgb, var(--sheet) 72%, transparent);
+    box-shadow: var(--shadow);
+    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(20px);
   }
   .steps-eyebrow {
     margin: 0 0 var(--space-26);
     font-size: var(--fs-micro);
     font-weight: var(--fw-semibold);
-    letter-spacing: var(--tracking-title);
+    letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: var(--faint);
+    color: var(--mut);
   }
   .steps-list {
     list-style: none;
@@ -141,7 +171,7 @@
   }
   .steps-item {
     display: grid;
-    grid-template-columns: 22px 1fr;
+    grid-template-columns: 28px 1fr;
     gap: var(--space-14);
   }
   .steps-rail {
@@ -150,75 +180,57 @@
     align-items: center;
   }
   .steps-dot {
+    --step: var(--step-1);
     flex: none;
-    width: 12px;
-    height: 12px;
-    margin-top: var(--space-4);
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
     border-radius: var(--rad-full);
-    border: 2px solid var(--line-2);
-    background: transparent;
-    transition:
-      background var(--dur-base) var(--ease-out),
-      border-color var(--dur-base) var(--ease-out),
-      box-shadow var(--dur-base) var(--ease-out);
+    background: var(--step);
+    color: var(--on-step);
+    font-size: var(--fs-small);
+    font-weight: var(--fw-semibold);
+    transition: box-shadow var(--dur-base) var(--ease-out);
+  }
+  .steps-item:nth-child(2) .steps-dot {
+    --step: var(--step-2);
+  }
+  .steps-item:nth-child(3) .steps-dot {
+    --step: var(--step-3);
+  }
+  .steps-item:nth-child(4) .steps-dot {
+    --step: var(--step-4);
   }
   .steps-line {
     flex: 1;
-    width: 2px;
-    min-height: var(--space-30);
+    width: 1px;
+    min-height: var(--space-20);
     margin: var(--space-4) 0;
-    border-radius: var(--rad-full);
-    background:
-      linear-gradient(var(--lime), var(--lime)) top / 100% 0 no-repeat,
-      var(--line-2);
-    transition: background-size var(--dur-slow) var(--ease-out);
+    background: var(--line-2);
   }
   .steps-body {
     display: grid;
+    align-content: start;
     gap: var(--space-4);
-    padding-bottom: var(--space-24);
+    padding: var(--space-4) 0 var(--space-24);
   }
   .steps-body b {
     font: var(--fw-semibold) var(--fs-tile) var(--display);
     color: var(--ink);
-    transition: color var(--dur-base);
   }
   .steps-body small {
     font-size: var(--fs-small);
-    line-height: var(--lh-snug);
+    line-height: var(--lh-row);
     color: var(--mut);
-    max-width: 30ch;
-    transition: color var(--dur-base);
+    max-width: 34ch;
   }
   .steps-item:last-child .steps-body {
     padding-bottom: 0;
   }
-
-  .steps-item.is-done .steps-dot {
-    background: var(--lime);
-    border-color: var(--lime);
-  }
-  .steps-item.is-done .steps-line {
-    background-size:
-      100% 100%,
-      auto;
-  }
+  /* the steps still light up in turn: the current one has a ring around its number */
   .steps-item.is-current .steps-dot {
-    background: var(--lime);
-    border-color: var(--lime);
-    box-shadow: 0 0 0 5px color-mix(in srgb, var(--lime) 28%, transparent);
-    animation: steps-pulse 1.6s var(--ease-out) infinite;
-  }
-  .steps-item.is-pending .steps-body b,
-  .steps-item.is-pending .steps-body small {
-    color: var(--faint);
-    opacity: 0.6;
-  }
-
-  @keyframes steps-pulse {
-    50% {
-      box-shadow: 0 0 0 9px color-mix(in srgb, var(--lime) 8%, transparent);
-    }
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--step) 28%, transparent);
   }
 
   /* phones and narrow windows: the form first, the steps underneath in a compact card */

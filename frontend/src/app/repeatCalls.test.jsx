@@ -94,7 +94,7 @@ describe('one request for what a screen shows', { timeout: 60_000 }, () => {
 
   it('reads the alerts once for the bell and My work, and again after they change', async () => {
     const { api, times } = open('/my-work', ENGINEER);
-    await screen.findByRole('heading', { level: 1, name: 'My work' }, SLOW);
+    await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ }, SLOW);
     await screen.findByRole('link', { name: /Site Co/ });
     await settle();
     expect(times('/notifications')).toBe(1);

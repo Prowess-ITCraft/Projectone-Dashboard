@@ -227,6 +227,10 @@ export function withServer(
         mine.map(async (a) => {
           const { project, customer } = await api.getProject(a.projectId);
           const steps = state.steps[a.projectId] ?? [];
+          // the step numbers run through the steps that apply, installation first, as the checklist shows them
+          const shown = ['installation', 'configuration'].flatMap((phase) => steps.filter((x) => x.applies !== false && x.phase === phase));
+          const upcoming = shown.findIndex((x) => x.state !== 'complete');
+          const worked = steps.map((x) => x.workedAt ?? 0).filter(Boolean);
           const gone = state.handedOver.has(project.id) || state.removed.has(project.id);
           const status = state.statuses[project.id] ?? project.status;
           return {
@@ -239,6 +243,19 @@ export function withServer(
             handedOver: state.handedOver.has(project.id),
             stepCount: steps.filter((x) => x.applies !== false).length,
             stepsDone: steps.filter((x) => x.applies !== false && x.state === 'complete').length,
+            lastWorkedAt: worked.length ? Math.max(...worked) : null,
+            workType: steps.find((x) => x.workType)?.workType ?? null,
+            moduleTypes: [...new Set(steps.map((x) => x.moduleType).filter(Boolean))],
+            nextStep:
+              upcoming < 0
+                ? null
+                : {
+                    number: upcoming + 1,
+                    title: shown[upcoming].title,
+                    moduleType: shown[upcoming].moduleType ?? null,
+                    evidenceRequired: shown[upcoming].evidenceRequired !== false,
+                    evidenceHint: shown[upcoming].evidenceHint ?? '',
+                  },
           };
         }),
       );
@@ -288,6 +305,7 @@ export function withServer(
         step.state = 'complete';
         step.progress = 100;
       }
+      step.workedAt = Date.now();
       return changed(null);
     },
     async untickStep(projectId, stepId) {

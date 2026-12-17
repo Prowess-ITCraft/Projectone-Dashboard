@@ -1,25 +1,111 @@
-/* Shell: a floating glass sidebar beside the page; below 860px the sidebar becomes a drawer and a bottom bar appears. */
+/* Shell: a navigation bar across the top; below 860px a top strip, a drawer and a bottom bar instead. */
 @layer base {
   .shell {
-    display: grid;
-    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
     min-height: 100vh;
-    transition: grid-template-columns var(--dur-slow) ease;
   }
-  .shell.collapsed {
-    grid-template-columns: 0 minmax(0, 1fr);
-  }
-  .side {
+  /* desktop: logo, tabs, search and account across the top */
+  .topnav {
     position: sticky;
     top: 0;
-    height: 100vh;
-    overflow: hidden;
-    padding: var(--space-10) 0 var(--space-10) var(--space-10);
-    transition: opacity 0.25s;
+    z-index: var(--z-drawer);
+    display: flex;
+    align-items: center;
+    gap: var(--space-20);
+    min-height: var(--topnav-h);
+    padding: 0 max(var(--page-pad), calc((100% - var(--content-max)) / 2));
+    background: var(--bar-bg);
+    border-bottom: 1px solid var(--line);
   }
-  .shell.collapsed .side {
-    opacity: 0;
-    pointer-events: none;
+  .topnav-brand {
+    display: flex;
+    align-items: center;
+    gap: var(--space-10);
+    font: var(--fw-semibold) var(--fs-brand) var(--display);
+    white-space: nowrap;
+  }
+  .topnav-brand img {
+    height: 32px;
+    width: auto;
+  }
+  .topnav-tabs {
+    display: flex;
+    align-self: stretch;
+    align-items: stretch;
+    gap: var(--space-4);
+    min-width: 0;
+  }
+  .topnav-group {
+    position: relative;
+    display: flex;
+  }
+  .topnav-tab {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+    padding: 0 var(--space-10);
+    border-bottom: 2px solid transparent;
+    color: var(--mut);
+    font-size: var(--fs-ui);
+    font-weight: var(--fw-medium);
+    white-space: nowrap;
+  }
+  .topnav-tab:hover {
+    color: var(--ink);
+  }
+  .topnav-tab.active {
+    color: var(--ink);
+    border-bottom-color: var(--data);
+  }
+  .topnav-tab:focus-visible,
+  .topnav-menu a:focus-visible {
+    outline-offset: -2px;
+  }
+  .topnav-menu {
+    position: absolute;
+    left: 0;
+    top: 100%;
+    display: grid;
+    gap: var(--space-2);
+    min-width: 180px;
+    padding: var(--space-6);
+    border: 1px solid var(--line);
+    border-radius: var(--rad-card);
+    background: var(--card-solid);
+    box-shadow: var(--shadow-dialog);
+  }
+  .topnav-menu a {
+    padding: var(--space-8) var(--space-10);
+    border-radius: var(--rad-sm);
+  }
+  .topnav-menu a:hover,
+  .topnav-menu a[aria-current='page'] {
+    background: var(--hover);
+  }
+  .topnav-tools {
+    display: flex;
+    align-items: center;
+    gap: var(--space-8);
+    margin-left: auto;
+  }
+  .topnav .search-trigger {
+    width: 220px;
+  }
+  /* between the phone layout and a wide screen: the tabs take their own line */
+  @media (max-width: 1180px) {
+    .topnav {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+    .topnav-brand,
+    .topnav-tools {
+      min-height: var(--topnav-h);
+    }
+    .topnav-tabs {
+      order: 3;
+      flex-basis: 100%;
+      flex-wrap: wrap;
+      min-height: 40px;
+    }
   }
   .side-panel {
     border: 1px solid var(--glass-bd);
@@ -35,11 +121,7 @@
     box-shadow: var(--shadow-pill);
   }
   .sheet {
-    margin: var(--shell-inset) var(--shell-inset) var(--shell-inset) 0;
     min-width: 0;
-  }
-  .shell.collapsed .sheet {
-    margin-left: var(--shell-inset);
   }
 
   /* top bar */
@@ -51,8 +133,9 @@
     padding: 0 var(--space-22) 0 var(--space-18);
   }
   .canvas {
-    padding: var(--space-30) var(--space-40) var(--space-72);
-    max-width: var(--canvas-max);
+    padding: var(--space-30) var(--page-pad) var(--space-72);
+    max-width: calc(var(--content-max) + 2 * var(--page-pad));
+    margin: 0 auto;
   }
   .icon-btn {
     display: grid;
@@ -60,7 +143,7 @@
     width: 32px;
     height: 32px;
     border: 0;
-    border-radius: var(--rad-full);
+    border-radius: var(--rad-btn);
     background: none;
     color: var(--mut);
     transition:
@@ -95,7 +178,7 @@
     height: 34px;
     padding: 0 var(--space-6) 0 var(--space-12);
     border: 1px solid var(--glass-bd);
-    border-radius: var(--rad-full);
+    border-radius: var(--rad-input);
     background: var(--card);
     color: var(--mut);
     box-shadow: var(--rim), var(--shadow);
@@ -137,13 +220,13 @@
       background var(--dur-base);
   }
   .theme-switch.on {
-    background: var(--lime-grad);
+    background: var(--btn-bg);
     border-color: transparent;
     box-shadow: var(--shadow-seg-on);
   }
   .theme-switch.on i {
     transform: translateX(12px);
-    background: var(--on-lime);
+    background: var(--btn-fg);
   }
 
   /* phone navigation: shown only below the nav breakpoint */
@@ -153,10 +236,6 @@
   }
 
   @media (max-width: 860px) {
-    .shell,
-    .shell.collapsed {
-      grid-template-columns: minmax(0, 1fr);
-    }
     .side {
       position: fixed;
       inset: 0 auto 0 0;
@@ -164,9 +243,14 @@
       z-index: var(--z-drawer);
       background: var(--sheet);
       border-right: 1px solid var(--line);
+      padding: var(--space-10);
+      transition: opacity 0.25s;
     }
-    .sheet,
-    .shell.collapsed .sheet {
+    .side:not(.open) {
+      opacity: 0;
+      pointer-events: none;
+    }
+    .sheet {
       margin: var(--shell-inset);
     }
     .canvas {
@@ -178,6 +262,10 @@
     }
     .search-trigger span,
     .search-trigger kbd {
+      display: none;
+    }
+    /* on a phone the page name is what matters; the product name before it would push it out */
+    .crumbs > span {
       display: none;
     }
 

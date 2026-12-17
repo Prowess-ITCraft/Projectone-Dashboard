@@ -101,7 +101,7 @@ async function engineerChecklist({ handedOver = false } = {}) {
   const open = async () => {
     renderApp(<App />, { path: `/projects/${project.id}/checklist`, api, actor: ENGINEER, session: SESSION });
     // the first page of a test file can take more than the default second to appear
-    await screen.findByRole('button', { name: /lookup sheet: User mapping/ }, { timeout: 5000 });
+    await screen.findByRole('button', { name: /lookup sheet: User mapping/ });
   };
   return { api, project, open };
 }

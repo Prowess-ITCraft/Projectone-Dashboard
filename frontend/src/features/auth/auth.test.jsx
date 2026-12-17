@@ -32,7 +32,7 @@ describe('demo access box', () => {
 
   it('is not on the sign-in page without that setting', async () => {
     signedOut();
-    await screen.findByRole('heading', { level: 1, name: 'Welcome back' });
+    await screen.findByRole('heading', { level: 1, name: 'Welcome' });
     expect(screen.queryByText('Demo access')).not.toBeInTheDocument();
   });
 });
@@ -40,7 +40,7 @@ describe('demo access box', () => {
 describe('sign-in gate', () => {
   it('sends a signed-out visit to the sign-in page', async () => {
     signedOut();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Welcome back' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Welcome' })).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Main' })).not.toBeInTheDocument();
   });
 
@@ -60,14 +60,14 @@ describe('sign-in gate', () => {
     await screen.findByLabelText('Email');
     signIn('engineer01@test.com', 'wrong');
     expect(await screen.findByText('That email and password do not match.')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 1, name: 'Welcome back' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Welcome' })).toBeInTheDocument();
   });
 
   it('signs an Admin in to the dashboard', async () => {
     signedOut('/login');
     await screen.findByLabelText('Email');
     signIn('admin@test.com', 'admin password');
-    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Account menu, Head Admin' })).toBeInTheDocument();
   });
 
@@ -75,7 +75,7 @@ describe('sign-in gate', () => {
     signedOut('/projects');
     await screen.findByLabelText('Email');
     signIn('engineer01@test.com', 'engineer password');
-    expect(await screen.findByRole('heading', { level: 1, name: 'My work' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeInTheDocument();
   });
 
   it('signs an engineer with exactly one assigned project in to My work, not into the project', async () => {
@@ -86,7 +86,7 @@ describe('sign-in gate', () => {
     renderApp(<App />, { path: `/projects/${project.id}/checklist`, api, session: null, actor: null });
     await screen.findByLabelText('Email');
     signIn('engineer01@test.com', 'engineer password');
-    expect(await screen.findByRole('heading', { level: 1, name: 'My work' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: /Site Co/ })).toBeInTheDocument();
   });
 
@@ -104,7 +104,7 @@ describe('sign-in gate', () => {
     fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'my own password' } });
     fireEvent.change(screen.getByLabelText('New password again'), { target: { value: 'my own password' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'My work' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeInTheDocument();
   });
 
   it('shows and hides the password', async () => {
@@ -116,13 +116,13 @@ describe('sign-in gate', () => {
     expect(screen.getByRole('button', { name: 'Hide password' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('signs out from the profile menu and returns to the sign-in page, and the sidebar has no sign out button', async () => {
+  it('signs out from the profile menu and returns to the sign-in page, and the navigation has no sign out button', async () => {
     renderApp(<App />, { path: '/dashboard' });
-    const sidebar = (await screen.findByRole('navigation', { name: 'Main' })).closest('aside');
-    expect(within(sidebar).queryByRole('button', { name: /Sign out/ })).not.toBeInTheDocument();
+    const menu = await screen.findByRole('navigation', { name: 'Main' });
+    expect(within(menu).queryByRole('button', { name: /Sign out/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Account menu, ITCraft' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Welcome back' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Welcome' })).toBeInTheDocument();
   });
 
   it('shows the signed-in person in a profile menu for an Admin and for an engineer, closing on Escape and outside click', async () => {
@@ -156,14 +156,54 @@ describe('sign-in gate', () => {
   it('returns to the sign-in page and says why when the session ends', async () => {
     const api = makeApi({ users: [ADMIN_USER], me: ADMIN_USER });
     renderApp(<App />, { path: '/dashboard', api, session: undefined, actor: undefined });
-    await screen.findByRole('heading', { level: 1, name: 'Overview' });
+    await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ });
     act(() => api.endSession('session_expired'));
     expect(await screen.findByText('Your session ended after a period without activity. Sign in again.')).toBeInTheDocument();
   });
 
   it('sends a signed-in visit to the sign-in page on to the app', async () => {
     renderApp(<App />, { path: '/login' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Overview' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeInTheDocument();
+  });
+});
+
+describe('theme button on the sign-in page', () => {
+  const asComputer = (scheme) => {
+    const original = window.matchMedia;
+    window.matchMedia = (query) => ({
+      matches: query.includes('prefers-color-scheme') ? query.includes(scheme) : original(query).matches,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    return () => (window.matchMedia = original);
+  };
+
+  it('switches the theme and keeps it in the same stored preference as the top bar button', async () => {
+    document.documentElement.dataset.theme = 'dark';
+    signedOut();
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch to light theme' }));
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(localStorage.getItem('projectone.theme')).toBe('light');
+    expect(screen.getByRole('button', { name: 'Switch to dark theme' })).toBeInTheDocument();
+  });
+
+  it('starts from the stored choice, whatever the computer prefers', async () => {
+    const restore = asComputer('light');
+    localStorage.setItem('projectone.theme', 'dark');
+    signedOut();
+    expect(await screen.findByRole('button', { name: 'Switch to light theme' })).toBeInTheDocument();
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    restore();
+  });
+
+  it('follows the computer until a theme is chosen, without storing anything', async () => {
+    const restore = asComputer('light');
+    signedOut();
+    expect(await screen.findByRole('button', { name: 'Switch to dark theme' })).toBeInTheDocument();
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(localStorage.getItem('projectone.theme')).toBeNull();
+    restore();
   });
 });
 
