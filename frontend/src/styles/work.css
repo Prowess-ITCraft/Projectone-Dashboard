@@ -396,6 +396,10 @@
     gap: var(--space-4);
     min-width: 0;
   }
+  /* a grid item stretches to the row; the chip (No longer assigned, Completed...) stays a small pill */
+  .work-row-main > .badge {
+    justify-self: start;
+  }
   .work-row-customer,
   .work-row-meta small {
     color: var(--mut);
