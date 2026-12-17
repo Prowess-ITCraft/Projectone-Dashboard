@@ -1,7 +1,6 @@
 import { Link } from 'react-router-dom';
 import { Card } from '@/components';
 import { PrismSuiteBadge } from '@/features/customers/PrismSuiteBadge';
-import { LookupTableCard } from './LookupTableCard';
 import { ProjectSitesCard } from './ProjectSitesCard';
 import { ProjectStatusCard } from './ProjectStatusCard';
 import { StageActions } from './StageActions';
@@ -13,8 +12,6 @@ export default function OverviewTab({ snapshot }) {
   return (
     <div className="overview">
       <div className="overview-main">
-        <LookupTableCard project={project} />
-
         <Card title="Stages" hint="In strict order">
           <StageTracker tracker={tracker} />
           <StageActions snapshot={snapshot} />

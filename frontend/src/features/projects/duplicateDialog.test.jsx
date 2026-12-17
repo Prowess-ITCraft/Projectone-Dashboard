@@ -47,8 +47,8 @@ const decide = (dialog, label, reason = 'Checked with the customer') => {
 
 describe('the duplicate dialog', () => {
   it('opens without a crash and says so when the matching document cannot be found', async () => {
-    const { api, first, second, earlier } = await crossProject();
-    await api.removeDocument(earlier.id, { actor: ADMIN }); // the earlier upload is gone; the waiting one still points to it
+    const { api, storage, first, second, earlier } = await crossProject();
+    await storage.delete('documents', earlier.id); // the earlier upload is gone (removed in an older version); the waiting one still points to it
     fireEvent.click(await open(api, second));
     const dialog = await screen.findByRole('alertdialog');
     expect(await within(dialog).findByText(MISSING)).toBeInTheDocument();
@@ -58,8 +58,8 @@ describe('the duplicate dialog', () => {
   });
 
   it('lets the Admin keep the document when the match is gone, and cancel it', async () => {
-    const { api, second, earlier, waiting } = await crossProject();
-    await api.removeDocument(earlier.id, { actor: ADMIN });
+    const { api, storage, second, earlier, waiting } = await crossProject();
+    await storage.delete('documents', earlier.id);
     fireEvent.click(await open(api, second));
     let dialog = await screen.findByRole('alertdialog');
     await within(dialog).findByText(MISSING);
@@ -70,8 +70,8 @@ describe('the duplicate dialog', () => {
   });
 
   it('cancels the new upload when the match is gone', async () => {
-    const { api, second, earlier, waiting } = await crossProject();
-    await api.removeDocument(earlier.id, { actor: ADMIN });
+    const { api, storage, second, earlier, waiting } = await crossProject();
+    await storage.delete('documents', earlier.id);
     fireEvent.click(await open(api, second));
     const dialog = await screen.findByRole('alertdialog');
     await within(dialog).findByText(MISSING);
@@ -124,7 +124,7 @@ describe('a document waiting for a decision', () => {
 
   it('cannot be removed once the intake review is confirmed, and says why', async () => {
     const { api, storage, first, earlier } = await crossProject();
-    await api.removeDocument(earlier.id, { actor: ADMIN });
+    await storage.delete('documents', earlier.id);
     const { document: order } = await upload(api, first, 'third.pdf');
     await api.confirmIntake(first.id, { actor: ADMIN });
     // a waiting duplicate in the confirmed project, as left by an older version
@@ -134,6 +134,36 @@ describe('a document waiting for a decision', () => {
     expect(within(row).getByRole('button', { name: 'Remove' })).toBeDisabled();
     expect(within(row).getByText('The intake review is confirmed. Reopen it to remove this document.')).toBeInTheDocument();
     expect(within(row).getByRole('button', { name: 'View original' })).toBeInTheDocument();
+  });
+});
+
+describe('the PI of an existing project', () => {
+  it('has no Remove action, says why, and still shows View original and Details', async () => {
+    const { api } = makeApi();
+    const p = await project(api);
+    await upload(api, p, 'first.pdf');
+    renderApp(<Routing />, { path: `/projects/${p.id}/documents`, api, actor: ADMIN });
+    const row = (await screen.findByRole('button', { name: 'View original' })).closest('tr');
+    expect(within(row).queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
+    expect(within(row).getByText('The PI cannot be removed after the project is created.')).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: /Details|Enter details/ })).toBeInTheDocument();
+  });
+
+  it('is refused by the data layer too, and stays stored', async () => {
+    const { api } = makeApi();
+    const p = await project(api);
+    const { document } = await upload(api, p, 'first.pdf');
+    await expect(api.removeDocument(document.id, { actor: ADMIN })).rejects.toMatchObject({
+      code: 'pi_locked',
+      message: 'The PI cannot be removed after the project is created.',
+    });
+    expect(await api.getDocument(document.id)).not.toBeNull();
+  });
+
+  it('keeps Remove on a duplicate that is waiting for a decision', async () => {
+    const { api, second } = await crossProject();
+    const compare = await open(api, second);
+    expect(within(compare.closest('tr')).getByRole('button', { name: 'Remove' })).toBeInTheDocument();
   });
 });
 

@@ -8,6 +8,8 @@ coverage/
 
 # Vite
 .vite/
+# a temporary file Vite leaves next to its config
+frontend/vite.config.js.timestamp-*
 
 # Environment
 .env

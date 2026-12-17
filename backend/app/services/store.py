@@ -421,10 +421,25 @@ class Store:
             if any(c.status == "published" for c in await self._checklists_of(row.project_id)):
                 raise self._locked_by_checklist()
 
+    @staticmethod
+    def _guard_order_document(row: ProjectRecord, data: dict[str, Any] | None) -> None:
+        """The PI or PO a project was made from is never deleted. A duplicate waiting for a decision, a document that
+        was replaced (no longer active) and the other document types can still be removed."""
+        d = row.data
+        if (
+            row.store == "documents"
+            and data is None
+            and d.get("type") in ("pi", "po")
+            and d.get("active")
+            and not d.get("pendingDuplicate")
+        ):
+            raise AppError("pi_locked", "The PI cannot be removed after the project is created.", status=409)
+
     async def _record(self, op: Op) -> None:
         row = await self.session.get(ProjectRecord, (op.store, op.id))
         if row is not None:
             await self._open_project(row.project_id)
+            self._guard_order_document(row, op.data if op.op == "put" else None)
             await self._guard_published_module(row, op.data if op.op == "put" else None)
         if op.op == "delete":
             if row:

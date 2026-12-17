@@ -1,7 +1,7 @@
 import { applyAddRow, applyDeleteRow, applyPatchRow, applyTask, emptyChecklistState } from '@/domain/checklist';
 import { classifyLines, DEFAULT_RULES, upgradeStoredRules } from '@/domain/classification';
 import { PI_READER, UNREADABLE_MESSAGE } from '@/domain/piReader';
-import { DOCUMENT_TYPES, extractionToDocument, missingDetail } from '@/domain/documents';
+import { DOCUMENT_TYPES, extractionToDocument, missingDetail, PI_LOCKED } from '@/domain/documents';
 import { ACCEPTED_TEXT, FILE_KINDS, LOOKUP_ACCEPTED_TEXT, LOOKUP_KINDS, MAX_FILE_BYTES, fileKind, lookupKind } from '@/domain/files';
 import { ENTRY_PATHS, lockedByStatus, siteKey, statusChangeProblem, statusOf } from '@/domain/projects';
 import { financialYear, customerNumber, newId, projectNumber } from '@/domain/ids';
@@ -673,8 +673,10 @@ function buildApi({ storage, fixtures, now, listeners, write }) {
         const doc = await requireDocument(documentId);
         const project = await requireProject(doc.projectId);
         requireOpen(project);
-        if (project.intake && doc.active && ORDER_DOCUMENT_TYPES.includes(doc.type))
-          fail('The intake review is confirmed. Reopen it to remove this document.');
+        // the PI or PO a project was made from stays (the server refuses it too, with the code pi_locked); a duplicate
+        // waiting for a decision and the other document types can still be removed
+        if (doc.active && !doc.pendingDuplicate && ORDER_DOCUMENT_TYPES.includes(doc.type))
+          throw Object.assign(new Error(PI_LOCKED), { code: 'pi_locked' });
         await dropLines(doc.id);
         if (doc.fileId) await storage.delete('files', doc.fileId);
         await storage.delete('documents', doc.id);

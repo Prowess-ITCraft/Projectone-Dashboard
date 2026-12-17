@@ -1,5 +1,8 @@
 export const DOCUMENT_TYPES = { pi: 'Proforma invoice', po: 'Purchase order', prismsuite: 'PrismSuite report' };
 
+/* Shown (and sent by the server as pi_locked) when someone tries to remove the PI or PO a project was made from */
+export const PI_LOCKED = 'The PI cannot be removed after the project is created.';
+
 /*
   The first thing an order document still needs before its details can be saved, top to bottom as the form shows it, or
   null. `message` says what is wrong and `prompt` names the field. `field` is 'number', 'date', 'title' or 'qty' (none
