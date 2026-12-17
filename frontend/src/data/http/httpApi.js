@@ -329,6 +329,19 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
         handedOverAt: p.handed_over_at ? Date.parse(p.handed_over_at) : null,
         stepCount: p.step_count,
         stepsDone: p.steps_done,
+        // for the start page: when this engineer last worked on it, its work type and modules, and what to do next
+        lastWorkedAt: p.last_worked_at ? Date.parse(p.last_worked_at) : null,
+        workType: p.work_type ?? null,
+        moduleTypes: p.module_types ?? [],
+        nextStep: p.next_step
+          ? {
+              number: p.next_step.number,
+              title: p.next_step.title,
+              moduleType: p.next_step.module_type ?? null,
+              evidenceRequired: p.next_step.evidence_required !== false,
+              evidenceHint: p.next_step.evidence_hint ?? '',
+            }
+          : null,
       })),
     getWork: async (projectId) => {
       const answer = client.get(`/projects/${projectId}/work`);
