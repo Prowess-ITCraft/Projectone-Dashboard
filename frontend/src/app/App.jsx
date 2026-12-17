@@ -27,6 +27,7 @@ import { LoadingState } from '@/components';
 import { useMediaQuery } from '@/lib/useMediaQuery';
 import { showDevTools } from '@/lib/devTools';
 import { LOGO } from '@/lib/logo';
+import { useTheme } from '@/lib/theme';
 
 // Each page is its own file in the build, so the sign-in page and every screen load only what they need
 const Dashboard = lazy(() => import('@/pages/Dashboard.jsx'));
@@ -131,7 +132,7 @@ function Shell() {
   const barItems = useMemo(() => bottomBarItems(AREAS, actor), [actor]);
   const home = homeFor(actor);
   const allProjects = can(actor, 'view_all_projects');
-  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || 'dark');
+  const { dark, toggle: toggleTheme } = useTheme();
   // the phone drawer; wide screens have the top bar instead
   const [sideOpen, setSideOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -145,15 +146,6 @@ function Shell() {
     setWasNarrow(narrow);
     setSideOpen(false);
   }
-
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    try {
-      localStorage.setItem('projectone.theme', theme);
-    } catch {
-      // storage can be blocked (private mode); the theme still applies for this visit
-    }
-  }, [theme]);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -186,7 +178,6 @@ function Shell() {
     return () => window.removeEventListener('keydown', onKey);
   }, [drawerOpen]);
 
-  const dark = theme === 'dark';
   const canReset = showDevTools() && can(actor, 'reset_data');
   const bottomItems = [
     {
@@ -233,7 +224,7 @@ function Shell() {
   );
 
   const onSelect = (id) => {
-    if (id === 'theme') return setTheme(dark ? 'light' : 'dark');
+    if (id === 'theme') return toggleTheme();
     if (id === 'reset')
       return (
         window.confirm('Delete every customer, project, document, checklist record and questionnaire response for everyone?') &&

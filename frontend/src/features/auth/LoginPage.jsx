@@ -1,10 +1,11 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRightIcon } from '@phosphor-icons/react';
+import { ArrowRightIcon, MoonIcon, SunIcon } from '@phosphor-icons/react';
 import { FormField, Notice } from '@/components';
 import { demoAccount, useSession } from '@/app/session';
 import { homeFor } from '@/app/navigation';
 import { LOGO } from '@/lib/logo';
+import { useTheme } from '@/lib/theme';
 import { PasswordInput } from './PasswordInput';
 import { ProjectSteps } from './ProjectSteps';
 
@@ -13,6 +14,7 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export default function LoginPage() {
   const { signIn, ended } = useSession();
   const nav = useNavigate();
+  const { dark, toggle } = useTheme();
   // decided when the app is built: a production build leaves the box out entirely
   const demo = import.meta.env.DEV ? demoAccount() : null;
   const [email, setEmail] = useState('');
@@ -49,6 +51,15 @@ export default function LoginPage() {
 
   return (
     <div className="login">
+      <button
+        type="button"
+        className="icon-btn login-theme"
+        aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
+        title={dark ? 'Switch to light theme' : 'Switch to dark theme'}
+        onClick={toggle}
+      >
+        {dark ? <SunIcon size={18} aria-hidden="true" /> : <MoonIcon size={18} aria-hidden="true" />}
+      </button>
       <main className="login-main">
         <div className="login-form-wrap">
           <div className="login-brand">

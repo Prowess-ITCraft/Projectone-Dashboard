@@ -167,6 +167,46 @@ describe('sign-in gate', () => {
   });
 });
 
+describe('theme button on the sign-in page', () => {
+  const asComputer = (scheme) => {
+    const original = window.matchMedia;
+    window.matchMedia = (query) => ({
+      matches: query.includes('prefers-color-scheme') ? query.includes(scheme) : original(query).matches,
+      media: query,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    return () => (window.matchMedia = original);
+  };
+
+  it('switches the theme and keeps it in the same stored preference as the top bar button', async () => {
+    document.documentElement.dataset.theme = 'dark';
+    signedOut();
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch to light theme' }));
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(localStorage.getItem('projectone.theme')).toBe('light');
+    expect(screen.getByRole('button', { name: 'Switch to dark theme' })).toBeInTheDocument();
+  });
+
+  it('starts from the stored choice, whatever the computer prefers', async () => {
+    const restore = asComputer('light');
+    localStorage.setItem('projectone.theme', 'dark');
+    signedOut();
+    expect(await screen.findByRole('button', { name: 'Switch to light theme' })).toBeInTheDocument();
+    expect(document.documentElement.dataset.theme).toBe('dark');
+    restore();
+  });
+
+  it('follows the computer until a theme is chosen, without storing anything', async () => {
+    const restore = asComputer('light');
+    signedOut();
+    expect(await screen.findByRole('button', { name: 'Switch to dark theme' })).toBeInTheDocument();
+    expect(document.documentElement.dataset.theme).toBe('light');
+    expect(localStorage.getItem('projectone.theme')).toBeNull();
+    restore();
+  });
+});
+
 describe('project steps panel', () => {
   const stateOf = () => screen.getAllByRole('listitem').map((li) => li.dataset.state);
 

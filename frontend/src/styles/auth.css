@@ -1,9 +1,18 @@
 /* Sign-in page: form on the left, the project steps on a glass card on the right. Built only from the theme tokens. */
 @layer base {
   .login {
+    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     min-height: 100dvh;
+  }
+
+  /* the theme button, top right of the page (over the rainbow line on wide screens) */
+  .login-theme {
+    position: absolute;
+    top: var(--space-14);
+    right: var(--space-16);
+    z-index: 1;
   }
 
   .login-main {
