@@ -75,7 +75,7 @@ describe('sign-in gate', () => {
     signedOut('/projects');
     await screen.findByLabelText('Email');
     signIn('engineer01@test.com', 'engineer password');
-    expect(await screen.findByRole('heading', { level: 1, name: 'My work' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeInTheDocument();
   });
 
   it('signs an engineer with exactly one assigned project in to My work, not into the project', async () => {
@@ -86,7 +86,7 @@ describe('sign-in gate', () => {
     renderApp(<App />, { path: `/projects/${project.id}/checklist`, api, session: null, actor: null });
     await screen.findByLabelText('Email');
     signIn('engineer01@test.com', 'engineer password');
-    expect(await screen.findByRole('heading', { level: 1, name: 'My work' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeInTheDocument();
     expect(await screen.findByRole('link', { name: /Site Co/ })).toBeInTheDocument();
   });
 
@@ -104,7 +104,7 @@ describe('sign-in gate', () => {
     fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'my own password' } });
     fireEvent.change(screen.getByLabelText('New password again'), { target: { value: 'my own password' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'My work' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeInTheDocument();
   });
 
   it('shows and hides the password', async () => {

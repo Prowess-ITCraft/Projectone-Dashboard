@@ -168,7 +168,7 @@ const asEngineer = (path, api = makeApi()) => renderApp(<App />, { path, api, ac
 describe('an engineer', () => {
   it('sees only My work in the menu, and is sent there from the Admin pages', async () => {
     asEngineer('/dashboard');
-    expect(await screen.findByRole('heading', { level: 1, name: 'My work' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeInTheDocument();
     const menu = screen.getByRole('navigation', { name: 'Main' });
     expect(within(menu).getByRole('link', { name: 'My work' })).toBeInTheDocument();
     for (const name of ['Dashboard', 'Projects', 'Customers', 'Users', 'Implementation services']) {
@@ -178,7 +178,7 @@ describe('an engineer', () => {
 
   it('cannot open the Users page', async () => {
     asEngineer('/users');
-    expect(await screen.findByRole('heading', { level: 1, name: 'My work' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: /^Good (morning|afternoon|evening)/ })).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Users' })).not.toBeInTheDocument();
   });
 
