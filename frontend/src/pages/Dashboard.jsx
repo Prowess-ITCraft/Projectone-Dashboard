@@ -43,7 +43,7 @@ function Overview({ data, now }) {
   ];
 
   return (
-    <>
+    <div className="dash-page">
       <PageHead
         title={first ? `${greetingFor(now.getHours())}, ${first}` : greetingFor(now.getHours())}
         sub={now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
@@ -69,7 +69,7 @@ function Overview({ data, now }) {
           <Load rows={data.load} />
         </div>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -103,7 +103,8 @@ function Months({ months }) {
       <ul className="dash-months">
         {months.map((m) => (
           <li key={m.start} className={m.current ? 'current' : undefined}>
-            <b className="num">{m.count}</b>
+            {/* the number only for months that have projects; an empty month keeps the row's height */}
+            <b className="num">{m.count > 0 ? m.count : ''}</b>
             <span className="dash-column" aria-hidden="true">
               <i style={{ height: `${(m.count / most) * 100}%` }} />
             </span>

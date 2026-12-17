@@ -12,7 +12,7 @@
     align-items: center;
     gap: var(--space-20);
     min-height: var(--topnav-h);
-    padding: 0 var(--space-24);
+    padding: 0 max(var(--space-24), calc((100% - var(--dash-max)) / 2));
     background: var(--bar-bg);
     border-bottom: 1px solid var(--line);
   }

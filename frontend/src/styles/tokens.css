@@ -231,6 +231,7 @@
     --topnav-h: 60px;
     --bottom-bar-h: 64px;
     --canvas-max: 1480px;
+    --dash-max: 1360px; /* the Dashboard's width; the top bar's side padding follows it */
 
     /* motion */
     --dur-fast: 0.15s;
