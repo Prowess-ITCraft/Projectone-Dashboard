@@ -163,9 +163,12 @@ describe('My work', () => {
       notifications: [{ id: 'n1', type: 'project_assigned', message: 'New project assigned: PRJ-2627-0001, Alpha Ltd', projectId: 'p1' }],
     });
     renderApp(<App />, { path: '/my-work', api, actor: ENGINEER, session: engineerSession });
-    expect(await screen.findByText('You have 1 new alert')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'New project assigned: PRJ-2627-0001, Alpha Ltd' })).toHaveAttribute('href', '/projects/p1');
-    expect(screen.getByText(/No projects are assigned to you yet/)).toBeInTheDocument();
+    const alerts = (await screen.findByRole('heading', { name: 'Alerts' })).closest('section');
+    expect(within(alerts).getByRole('link', { name: /New project assigned: PRJ-2627-0001, Alpha Ltd/ })).toHaveAttribute(
+      'href',
+      '/projects/p1',
+    );
+    expect(screen.getByText(/Nothing is assigned to you yet/)).toBeInTheDocument();
   });
 });
 
@@ -203,8 +206,8 @@ describe('past projects', () => {
     ).toEqual([expect.stringContaining('Alpha Ltd')]);
     expect(within(active).queryByText(/Completed|Cancelled|Handed over/)).not.toBeInTheDocument();
 
-    expect(screen.getByRole('heading', { level: 2, name: 'Active projects' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: 'Past projects' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Active projects' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Past projects' })).toBeInTheDocument();
     const past = screen.getByRole('list', { name: 'Past projects' });
     const chipOf = (name) =>
       within(within(past).getByText(name).closest('a')).getByText(/Completed|Cancelled|Handed over|No longer assigned/);
@@ -247,7 +250,7 @@ describe('past projects', () => {
       createdAt: 0,
     });
     renderApp(<App />, { path: '/my-work', api, actor: ENGINEER, session: engineerSession });
-    fireEvent.click(await screen.findByRole('link', { name: `Removed from project: ${removed.number}, Echo Ltd` }));
+    fireEvent.click(await screen.findByRole('link', { name: new RegExp(`Removed from project: ${removed.number}, Echo Ltd`) }));
     expect(await screen.findByText('This project is no longer assigned to you. You can view it only.')).toBeInTheDocument();
   });
 

@@ -354,76 +354,265 @@
   }
 }
 
-/* My work: each project is one full-width row that is a single link */
+/* My work: the engineer's start page. The figures reuse the Dashboard's joined bar. */
 @layer base {
-  .work-rows {
+  .dash-kpis.mw-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .dash-kpis.mw-kpis dd.mw-cap {
+    margin: var(--space-4) 0 0;
+    font: var(--fw-medium) var(--fs-label) / var(--lh-row) var(--text);
+    letter-spacing: normal;
+    color: var(--mut);
+    overflow-wrap: anywhere;
+  }
+  .dash-kpis.mw-kpis dd.accent {
+    color: var(--data);
+  }
+
+  .mw-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 380px;
+    gap: var(--gutter);
+    align-items: start;
+  }
+  .mw-main,
+  .mw-side {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--gutter);
+  }
+
+  .mw-eyebrow {
+    margin: 0 0 var(--space-14);
+    color: var(--mut);
+    font-size: var(--fs-caption);
+    font-weight: var(--fw-semibold);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .mw-sub,
+  .mw-note {
+    margin: 0;
+    color: var(--mut);
+    font-size: var(--fs-label);
+    line-height: var(--lh-row);
+    overflow-wrap: anywhere;
+  }
+  .mw-note {
+    margin-bottom: var(--space-12);
+  }
+
+  .mw-continue {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-24);
+  }
+  .mw-continue-main,
+  .mw-continue-next {
+    display: grid;
+    align-content: start;
+    gap: var(--space-8);
+    min-width: 0;
+  }
+  .mw-continue-next {
+    padding-left: var(--space-24);
+    border-left: 1px solid var(--line);
+  }
+  .mw-continue-next .btn {
+    justify-self: start;
+    margin-top: var(--space-8);
+  }
+  .mw-number {
+    margin: 0;
+    font: var(--fw-semibold) var(--fs-stat-sm) / var(--lh-snug) var(--display);
+    letter-spacing: var(--tracking-figure);
+  }
+  .mw-next {
+    margin: 0;
+    font: var(--fw-semibold) var(--fs-tile) / var(--lh-row) var(--display);
+    overflow-wrap: anywhere;
+  }
+  .mw-progress {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-8);
+    margin: 0;
+    color: var(--mut);
+    font-size: var(--fs-label);
+  }
+
+  .mw-bar {
+    display: block;
+    height: 6px;
+    border-radius: var(--rad-full);
+    overflow: hidden;
+    background: var(--track);
+  }
+  .mw-bar i {
+    display: block;
+    height: 100%;
+    border-radius: var(--rad-full);
+    background: var(--data);
+  }
+
+  .mw-rows {
     list-style: none;
     margin: 0;
     padding: 0;
-    display: grid;
-    gap: var(--space-8);
   }
-  .work-row {
+  .mw-rows li + li {
+    border-top: 1px solid var(--line);
+  }
+  .mw-row {
     display: grid;
-    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 0.9fr) auto;
     align-items: center;
-    gap: var(--space-16);
-    width: 100%;
-    padding: var(--space-14) var(--space-20);
-    border: 1px solid var(--line);
-    border-radius: var(--rad-card);
-    background: var(--card-solid);
+    gap: var(--space-20);
+    padding: var(--space-14) var(--space-8);
+    border-radius: var(--rad-sm);
     color: var(--ink);
     text-decoration: none;
-    cursor: pointer;
-    transition:
-      background-color 120ms ease,
-      border-color 120ms ease;
+    transition: background-color 120ms ease;
   }
-  .work-row:hover {
+  .mw-row:hover,
+  .mw-row:focus-visible {
     background: var(--hover);
-    border-color: var(--line-2);
   }
-  .work-row:focus-visible {
+  .mw-row:focus-visible {
     outline: 2px solid var(--ring);
-    outline-offset: 2px;
-    background: var(--hover);
-    border-color: var(--line-2);
+    outline-offset: -2px;
   }
-  .work-row-main,
-  .work-row-meta {
+  .mw-row-main,
+  .mw-row-progress,
+  .mw-past-meta {
     display: grid;
     gap: var(--space-4);
     min-width: 0;
   }
-  /* a grid item stretches to the row; the chip (No longer assigned, Completed...) stays a small pill */
-  .work-row-main > .badge {
+  .mw-row-main > span:not(.badge),
+  .mw-row-progress > span:first-child,
+  .mw-row-when,
+  .mw-past-meta {
+    color: var(--mut);
+    font-size: var(--fs-label);
+  }
+  .mw-row-when {
+    text-align: right;
+  }
+  .mw-row-main > .badge {
     justify-self: start;
   }
-  .work-row-customer,
-  .work-row-meta small {
-    color: var(--mut);
-  }
-  .work-row-go {
+  .mw-go {
     color: var(--faint);
   }
-  .work-row:hover .work-row-go,
-  .work-row:focus-visible .work-row-go {
+  .mw-row:hover .mw-go,
+  .mw-row:focus-visible .mw-go {
     color: var(--ink);
   }
-  .work-empty {
-    padding: var(--space-20) 0;
+  .mw-past {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    gap: var(--space-12);
+  }
+  .mw-past-meta {
+    text-align: right;
+  }
+
+  .mw-alerts {
+    display: grid;
+    gap: var(--space-14);
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .mw-alerts li {
+    display: grid;
+    grid-template-columns: 8px minmax(0, 1fr);
+    gap: var(--space-12);
+    align-items: start;
+  }
+  .mw-dot {
+    width: 8px;
+    height: 8px;
+    margin-top: var(--space-6);
+    border-radius: var(--rad-full);
+    background: var(--data);
+  }
+  .mw-alert {
+    display: grid;
+    gap: var(--space-2);
+    color: var(--ink);
+    text-decoration: none;
+    overflow-wrap: anywhere;
+  }
+  a.mw-alert:hover b {
+    text-decoration: underline;
+  }
+  .mw-alert span,
+  .mw-alert small {
+    color: var(--mut);
+    font-size: var(--fs-label);
+  }
+  .mw-alert small {
+    color: var(--faint);
+    font-size: var(--fs-caption);
+  }
+  .mw-link {
+    margin-left: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--data);
+    font-size: var(--fs-label);
+    font-weight: var(--fw-semibold);
+    cursor: pointer;
+  }
+  .mw-link:hover {
+    text-decoration: underline;
+  }
+
+  @media (max-width: 1100px) {
+    .mw-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
   }
   @media (max-width: 860px) {
-    .work-row {
+    .mw-continue {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .mw-continue-next {
+      padding-left: 0;
+      border-left: 0;
+      padding-top: var(--space-16);
+      border-top: 1px solid var(--line);
+    }
+    .mw-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--space-8) var(--space-12);
+    }
+    .mw-row-progress,
+    .mw-row-when {
+      grid-column: 1;
+      text-align: left;
+    }
+    .mw-row .mw-go {
+      grid-column: 2;
+      grid-row: 1 / span 3;
+    }
+    .mw-past {
       grid-template-columns: minmax(0, 1fr) auto;
     }
-    .work-row-meta {
-      grid-column: 1;
+    .mw-past .mw-past-meta {
+      display: none;
     }
-    .work-row-go {
-      grid-column: 2;
-      grid-row: 1 / span 2;
+  }
+  @media (max-width: 600px) {
+    .dash-kpis.mw-kpis {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .dash-kpis.mw-kpis > div + div {
+      border-left: 0;
+      border-top: 1px solid var(--line);
     }
   }
 
