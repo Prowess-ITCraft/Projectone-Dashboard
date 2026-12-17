@@ -125,7 +125,7 @@ describe('project tabs', () => {
       ['Checklist', new RegExp(NO_COMPONENTS.slice(0, 30))],
     ]) {
       fireEvent.click(screen.getByRole('link', { name: new RegExp(`^${tab}`) }));
-      expect(await screen.findByText(text, {}, { timeout: 3000 })).toBeInTheDocument();
+      expect(await screen.findByText(text)).toBeInTheDocument();
       expect(screen.getByRole('heading', { level: 1, name: 'Tab Customer' })).toBeInTheDocument();
     }
   });

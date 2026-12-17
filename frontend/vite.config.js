@@ -28,5 +28,8 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/test/setup.js'],
     css: false,
+    // a slow machine or a busy CI run must not fail a test that is only slow; the finds inside wait up to 5 s each
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
   },
 });

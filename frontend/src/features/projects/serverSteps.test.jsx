@@ -45,7 +45,7 @@ async function open(steps, options) {
   const ctx = await setup(steps, options);
   renderApp(<App />, { path: `/projects/${ctx.project.id}/checklist`, api: ctx.api, actor: ENGINEER, session: SESSION });
   // the first page of a test file can take more than the default second to appear
-  await screen.findByRole('region', { name: 'Server' }, { timeout: 5000 });
+  await screen.findByRole('region', { name: 'Server' });
   return ctx;
 }
 const complete = () => screen.getByRole('button', { name: 'Complete' });
@@ -193,7 +193,7 @@ describe("the Admin's view", () => {
       { title: 'Components check', settings: SLOTS, state: 'awaiting_evidence', evidence: [file('e1', 'raid'), file('old', null)] },
     ]);
     renderApp(<AdminChecklists snapshot={{ project, modules: [{ id: 'm', moduleType: 'server' }], lines: [] }} />, { api });
-    expect(await screen.findByText('ACME-DC01', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByText('ACME-DC01')).toBeInTheDocument();
     expect(screen.getByText(/Skipped by Ravi, .*Reason: Not wanted here/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Show evidence and comments for Components check' }));
     expect(within(screen.getByRole('region', { name: 'RAID' })).getByRole('button', { name: 'Download e1.png' })).toBeInTheDocument();

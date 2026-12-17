@@ -43,7 +43,7 @@ async function open({ steps, paths = [], handedOver = false }) {
   steps.forEach((s) => api.addStep(project.id, { checklistId: 'cl-1', ...s }));
   api.server.paths[project.id] = paths;
   renderApp(<App />, { path: `/projects/${project.id}/checklist`, api, actor: ENGINEER, session: SESSION });
-  await screen.findByRole('region', { name: 'Server' }, { timeout: 5000 });
+  await screen.findByRole('region', { name: 'Server' });
   return { api, project };
 }
 
