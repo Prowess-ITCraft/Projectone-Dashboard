@@ -70,15 +70,18 @@ export function summarise({ snapshots, customers, assignments, engineers, now })
       .filter((r) => OPEN.includes(r.status))
       .map((r) => ({ id: r.id, number: r.number, customer: r.customer, reasons: reasonsFor(r.snapshot, r.engineers) }))
       .filter((r) => r.reasons.length),
-    load: engineers.map((e) => {
-      const theirs = assignments.filter((a) => a.engineerId === e.id).map((a) => statusById.get(a.projectId));
-      return {
-        id: e.id,
-        name: e.name,
-        active: theirs.filter((s) => s === 'in_progress').length,
-        done: theirs.filter((s) => s === 'closed').length,
-      };
-    }),
+    // the busiest engineer first; engineers with the same figures stay in name order
+    load: engineers
+      .map((e) => {
+        const theirs = assignments.filter((a) => a.engineerId === e.id).map((a) => statusById.get(a.projectId));
+        return {
+          id: e.id,
+          name: e.name,
+          active: theirs.filter((s) => s === 'in_progress').length,
+          done: theirs.filter((s) => s === 'closed').length,
+        };
+      })
+      .sort((a, b) => b.active - a.active || b.done - a.done || a.name.localeCompare(b.name, 'en', { numeric: true })),
   };
 }
 

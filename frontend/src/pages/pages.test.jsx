@@ -30,6 +30,32 @@ describe('component pages on the data layer', () => {
     expect(screen.getByRole('img', { name: 'In progress 1, Completed 0, On hold 0, Cancelled 0' })).toBeInTheDocument();
   });
 
+  it('shows the five busiest engineers on the load card, and the rest after "Show all"', async () => {
+    const users = Array.from({ length: 7 }, (_, i) => ({
+      id: `u-${i}`,
+      name: `Engineer 0${i + 1}`,
+      email: `e${i}@test.com`,
+      role: 'engineer',
+      active: true,
+    }));
+    const api = makeApi({ users });
+    const project = await api.createProject({ customer: { name: 'Load Customer' }, actor: ADMIN });
+    // the last two engineers are the only ones with a project, so they come first
+    api.assign(project.id, 'u-5');
+    api.assign(project.id, 'u-6');
+    renderApp(<Routing />, { path: '/dashboard', api });
+    const card = (await screen.findByRole('heading', { name: 'Engineer load' })).closest('.card');
+    const names = () =>
+      within(card)
+        .getAllByText(/^Engineer 0\d$/)
+        .map((n) => n.textContent);
+    expect(names()).toEqual(['Engineer 06', 'Engineer 07', 'Engineer 01', 'Engineer 02', 'Engineer 03']);
+    fireEvent.click(within(card).getByRole('button', { name: 'Show all 7' }));
+    expect(names()).toHaveLength(7);
+    fireEvent.click(within(card).getByRole('button', { name: 'Show fewer' }));
+    expect(names()).toHaveLength(5);
+  });
+
   it('lists the implementation services and filters them', async () => {
     renderApp(<Routing />, { path: '/services' });
     expect(await screen.findByRole('heading', { level: 1, name: 'Implementation services' })).toBeInTheDocument();

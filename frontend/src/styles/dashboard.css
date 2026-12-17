@@ -184,6 +184,9 @@
     display: grid;
     gap: var(--space-6);
   }
+  .dash-more {
+    margin-top: var(--space-14);
+  }
   .dash-name {
     font-weight: var(--fw-semibold);
     overflow-wrap: anywhere;

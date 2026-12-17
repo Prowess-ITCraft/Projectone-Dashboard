@@ -49,6 +49,23 @@ describe('dashboard figures', () => {
     ]);
   });
 
+  it('sorts the engineers by active projects, highest first, then by done projects, then by name', () => {
+    const team = ['Engineer 10', 'Engineer 2', 'Engineer 1', 'Zoe'].map((name, i) => ({ id: `x${i}`, name }));
+    const rows = [
+      { projectId: '1', engineerId: 'x0' },
+      { projectId: '3', engineerId: 'x0' },
+      { projectId: '1', engineerId: 'x3' },
+      { projectId: '3', engineerId: 'x1' },
+    ];
+    const sorted = summarise({ snapshots, customers: [], assignments: rows, engineers: team, now: NOW }).load;
+    expect(sorted.map((e) => [e.name, e.active, e.done])).toEqual([
+      ['Engineer 10', 1, 1],
+      ['Zoe', 1, 0],
+      ['Engineer 2', 0, 1],
+      ['Engineer 1', 0, 0],
+    ]);
+  });
+
   it('counts the last six months and marks the current one', () => {
     const months = projectsPerMonth(snapshots, NOW);
     expect(months.map((m) => [m.label, m.count])).toEqual([

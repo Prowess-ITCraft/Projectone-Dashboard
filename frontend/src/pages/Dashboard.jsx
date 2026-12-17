@@ -198,15 +198,20 @@ function Attention({ rows }) {
   );
 }
 
+/* The most active engineers; the rest open with "Show all" */
+const LOAD_SHOWN = 5;
+
 function Load({ rows }) {
+  const [all, setAll] = useState(false);
   const most = Math.max(1, ...rows.flatMap((r) => [r.active, r.done]));
+  const shown = all ? rows : rows.slice(0, LOAD_SHOWN);
   return (
     <Card title="Engineer load">
       {rows.length === 0 ? (
         <EmptyState>No engineers yet.</EmptyState>
       ) : (
         <ul className="dash-load">
-          {rows.map((r) => (
+          {shown.map((r) => (
             <li key={r.id}>
               <span className="dash-name">{r.name}</span>
               {[
@@ -224,6 +229,11 @@ function Load({ rows }) {
             </li>
           ))}
         </ul>
+      )}
+      {rows.length > LOAD_SHOWN && (
+        <button type="button" className="btn ghost sm dash-more" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? 'Show fewer' : `Show all ${rows.length}`}
+        </button>
       )}
     </Card>
   );
