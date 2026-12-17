@@ -3,7 +3,8 @@ import { useLocation } from 'react-router-dom';
 import { Card, DataTable, Dialog, DialogBoundary, Notice, StatusBadge } from '@/components';
 import { useActor } from '@/app/actor';
 import { useApi } from '@/data/api';
-import { DOCUMENT_TYPES } from '@/domain/documents';
+import { DOCUMENT_TYPES, PI_LOCKED } from '@/domain/documents';
+import { ORDER_DOCUMENT_TYPES } from '@/domain/stages';
 import { can } from '@/domain/permissions';
 import { useAction } from '@/lib/useAction';
 import { DocumentViewer } from './DocumentViewer';
@@ -144,7 +145,8 @@ export default function DocumentsTab({ snapshot }) {
                           {d.status === 'needs_manual' ? 'Enter details' : 'Details'}
                         </button>
                       )}
-                      {d.active && allowed && !(locked && d.type !== 'prismsuite') && (
+                      {d.active && allowed && ORDER_DOCUMENT_TYPES.includes(d.type) && <small className="muted">{PI_LOCKED}</small>}
+                      {d.active && allowed && !ORDER_DOCUMENT_TYPES.includes(d.type) && (
                         <button
                           type="button"
                           className="btn ghost sm"
