@@ -43,7 +43,7 @@ function Overview({ data, now }) {
   ];
 
   return (
-    <div className="dash-page">
+    <>
       <PageHead
         title={first ? `${greetingFor(now.getHours())}, ${first}` : greetingFor(now.getHours())}
         sub={now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
@@ -69,7 +69,7 @@ function Overview({ data, now }) {
           <Load rows={data.load} />
         </div>
       </div>
-    </div>
+    </>
   );
 }
 

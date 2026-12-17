@@ -12,7 +12,7 @@
     align-items: center;
     gap: var(--space-20);
     min-height: var(--topnav-h);
-    padding: 0 max(var(--space-24), calc((100% - var(--dash-max)) / 2));
+    padding: 0 max(var(--page-pad), calc((100% - var(--content-max)) / 2));
     background: var(--bar-bg);
     border-bottom: 1px solid var(--line);
   }
@@ -133,8 +133,8 @@
     padding: 0 var(--space-22) 0 var(--space-18);
   }
   .canvas {
-    padding: var(--space-30) var(--space-40) var(--space-72);
-    max-width: var(--canvas-max);
+    padding: var(--space-30) var(--page-pad) var(--space-72);
+    max-width: calc(var(--content-max) + 2 * var(--page-pad));
     margin: 0 auto;
   }
   .icon-btn {

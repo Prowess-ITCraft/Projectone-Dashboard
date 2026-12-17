@@ -230,8 +230,9 @@
     --topbar-h: 58px;
     --topnav-h: 60px;
     --bottom-bar-h: 64px;
-    --canvas-max: 1480px;
-    --dash-max: 1360px; /* the Dashboard's width; the top bar's side padding follows it */
+    /* one content column for every page: the top bar and the canvas share the width and the side padding */
+    --content-max: 1360px;
+    --page-pad: var(--space-24);
 
     /* motion */
     --dur-fast: 0.15s;

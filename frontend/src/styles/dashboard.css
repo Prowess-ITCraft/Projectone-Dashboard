@@ -1,13 +1,5 @@
 /* The Admin's dashboard: a joined row of figures, then the charts and the table with a narrow column beside them. */
 @layer base {
-  /*
-    The page is at most 1360px wide and centred. Its left edge is the top bar's (the canvas pads 40px, the bar 24px,
-    so below that width the page reaches 16px back into the padding on each side).
-  */
-  .dash-page {
-    width: min(var(--dash-max), 100% + 2 * (var(--space-40) - var(--space-24)));
-    margin-inline: auto;
-  }
   .dash-kpis {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
