@@ -447,6 +447,17 @@ class WorkOut(BaseModel):
     paths: list[PathOut] = []
 
 
+class NextStepOut(BaseModel):
+    """The first step an engineer has not finished on a project: its number in its checklist (as the checklist shows
+    it), its title and what evidence it asks for."""
+
+    number: int
+    title: str
+    module_type: str | None = None
+    evidence_required: bool = True
+    evidence_hint: str = ""
+
+
 class MyProjectOut(BaseModel):
     id: uuid.UUID
     number: str
@@ -458,6 +469,12 @@ class MyProjectOut(BaseModel):
     handed_over_at: datetime | None = None
     step_count: int
     steps_done: int
+    # for the engineer's own start page: when they last did something on the project (finished a step, uploaded
+    # evidence, wrote a comment), the work type and modules of its published checklists, and the step to do next
+    last_worked_at: datetime | None = None
+    work_type: str | None = None
+    module_types: list[str] = []
+    next_step: NextStepOut | None = None
 
 
 class SampleStepsIn(BaseModel):

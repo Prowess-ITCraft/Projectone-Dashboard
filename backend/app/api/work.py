@@ -3,19 +3,105 @@ These responses are built field by field, so nothing else about a project (docum
 stages) can reach an engineer through them."""
 
 import uuid
+from datetime import datetime
 from typing import Any
 
 from fastapi import APIRouter
 from sqlalchemy import func, select
 
 from app.api.deps import CurrentUser, SessionDep, SettingsDep
-from app.models import ChecklistStep, Customer, Project, ProjectAssignment, ProjectChecklist, ProjectRecord
-from app.schemas.common import MyProjectOut, WorkLineOut, WorkOut, WorkProjectOut
+from app.domain import work_type as work_types
+from app.models import (
+    ChecklistComment,
+    ChecklistEvidence,
+    ChecklistStep,
+    Customer,
+    Project,
+    ProjectAssignment,
+    ProjectChecklist,
+    ProjectRecord,
+)
+from app.schemas.common import MyProjectOut, NextStepOut, WorkLineOut, WorkOut, WorkProjectOut
 from app.services import checklist
 from app.services.access import relation, standing, visible_project
 
 router = APIRouter(tags=["work"])
 ORDER_DOCUMENT_TYPES = ("pi", "po")
+
+
+async def _start_page_facts(
+    session: Any, user: Any, project_ids: list[uuid.UUID]
+) -> tuple[dict[uuid.UUID, datetime], dict[uuid.UUID, tuple[str | None, list[str]]], dict[uuid.UUID, NextStepOut]]:
+    """What the start page adds to each project, from the same published checklists the counts come from: when the
+    user last worked on it, its work type and modules, and the step to do next. One query each, for all projects."""
+    mine = (
+        select(ChecklistStep.project_id, func.max(ChecklistStep.completed_at)).where(
+            ChecklistStep.completed_by == user.id
+        ),
+        select(ChecklistStep.project_id, func.max(ChecklistEvidence.uploaded_at))
+        .join(ChecklistEvidence, ChecklistEvidence.step_id == ChecklistStep.id)
+        .where(ChecklistEvidence.uploaded_by == user.id),
+        select(ChecklistStep.project_id, func.max(ChecklistComment.created_at))
+        .join(ChecklistComment, ChecklistComment.step_id == ChecklistStep.id)
+        .where(ChecklistComment.author_id == user.id),
+    )
+    last: dict[uuid.UUID, datetime] = {}
+    for query in mine:
+        grouped = await session.execute(
+            query.where(ChecklistStep.project_id.in_(project_ids)).group_by(ChecklistStep.project_id)
+        )
+        for pid, at in grouped.all():
+            if at is not None and (pid not in last or at > last[pid]):
+                last[pid] = at
+
+    owners = (
+        await session.execute(
+            select(ProjectChecklist)
+            .where(ProjectChecklist.project_id.in_(project_ids), ProjectChecklist.status == "published")
+            .order_by(ProjectChecklist.created_at, ProjectChecklist.id)
+        )
+    ).scalars()
+    by_project: dict[uuid.UUID, list[ProjectChecklist]] = {}
+    for owner in owners:
+        by_project.setdefault(owner.project_id, []).append(owner)
+    steps = (
+        (
+            await session.execute(
+                select(ChecklistStep).where(
+                    ChecklistStep.checklist_id.in_([o.id for group in by_project.values() for o in group]),
+                    ChecklistStep.applies.is_(True),  # a hidden step is not shown to the engineer, so it has no number
+                )
+            )
+        ).scalars()
+        if by_project
+        else []
+    )
+    steps_of: dict[uuid.UUID, list[ChecklistStep]] = {}
+    for step in steps:
+        steps_of.setdefault(step.checklist_id, []).append(step)
+
+    kinds: dict[uuid.UUID, tuple[str | None, list[str]]] = {}
+    upcoming: dict[uuid.UUID, NextStepOut] = {}
+    for pid, group in by_project.items():
+        kinds[pid] = (
+            work_types.overall(o.work_type for o in group),
+            list(dict.fromkeys(o.module_type for o in group if o.module_type)),
+        )
+        for owner in group:
+            ordered = sorted(steps_of.get(owner.id, []), key=lambda s: (checklist.PHASES.index(s.phase), s.position))
+            for number, step in enumerate(ordered, start=1):
+                if step.state != checklist.COMPLETE:
+                    upcoming[pid] = NextStepOut(
+                        number=number,
+                        title=step.title,
+                        module_type=owner.module_type,
+                        evidence_required=step.evidence_required,
+                        evidence_hint=step.evidence_hint,
+                    )
+                    break
+            if pid in upcoming:
+                break
+    return last, kinds, upcoming
 
 
 @router.get("/my/projects", response_model=list[MyProjectOut])
@@ -53,6 +139,9 @@ async def my_projects(user: CurrentUser, session: SessionDep) -> list[MyProjectO
             .group_by(ChecklistStep.project_id)
         )
         counts = {pid: (total, done) for pid, total, done in grouped.all()}
+    last, kinds, upcoming = (
+        await _start_page_facts(session, user, [p.id for p, _, _, _ in found]) if found else ({}, {}, {})
+    )
     return [
         MyProjectOut(
             id=p.id,
@@ -65,6 +154,10 @@ async def my_projects(user: CurrentUser, session: SessionDep) -> list[MyProjectO
             handed_over_at=ended if p.id in handed else None,
             step_count=counts.get(p.id, (0, 0))[0],
             steps_done=counts.get(p.id, (0, 0))[1],
+            last_worked_at=last.get(p.id),
+            work_type=kinds.get(p.id, (None, []))[0],
+            module_types=kinds.get(p.id, (None, []))[1],
+            next_step=upcoming.get(p.id),
         )
         for p, name, at, ended in found
     ]
