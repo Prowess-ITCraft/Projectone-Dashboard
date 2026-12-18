@@ -34,6 +34,23 @@ def test_only_whole_words_of_the_list_count(text: str) -> None:
     assert work_type.existing_setup_matches([(1, [text])]) == []
 
 
+NAS_SETUP = (
+    "QNAP Setup, Installation, Configuration, one time Data migration, porting & One year support charges",
+    "Server files/folders migration, remote access configuration",
+)
+
+
+def test_migration_is_new_work_for_a_nas_and_still_an_existing_setup_for_other_modules() -> None:
+    lines = [(2, list(NAS_SETUP))]
+    assert work_type.existing_setup_matches(lines, "nas") == []
+    for module_type in ("server", "firewall", None):
+        (match,) = work_type.existing_setup_matches(lines, module_type)
+        assert (match.line, match.word) == (2, "migration")
+    # the other words still count for a NAS
+    (match,) = work_type.existing_setup_matches([(1, ["XXXXXX NAS reconfiguration"])], "nas")
+    assert match.word == "reconfiguration"
+
+
 def test_one_word_for_the_whole_project() -> None:
     assert work_type.overall([]) is None
     assert work_type.overall(["new", "new"]) == "new"
@@ -137,3 +154,14 @@ async def test_a_project_of_only_one_kind_says_so(office: Office) -> None:
 
 async def test_an_engineer_cannot_read_the_work_types(office: Office) -> None:
     assert (await office.eng["first"].get("/work-types")).status_code == 403
+
+
+async def test_a_nas_whose_lines_speak_of_data_migration_is_new_work(office: Office) -> None:
+    await seed_sets(office)
+    nas = await add_module(office, "nas", ["16TB Redundant QNAP Auto Data Backup Storage Solution", *NAS_SETUP])
+    answer = await ask(office, "nas", nas)
+    assert answer["suggestion"] == {"work_type": "new", "source": None, "more": 0}
+    assert answer["work_type"] == "new"
+    assert (await work_types_of(office))[office.project] == "new"
+    server = await add_module(office, "server", [SERVER_AD, "XXXXXX migration of mailboxes"])
+    assert (await ask(office, "server", server))["suggestion"]["work_type"] == "existing"

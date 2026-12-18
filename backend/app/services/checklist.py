@@ -1287,7 +1287,7 @@ async def draft_choices(
     module_type = await _module_of(session, project, module_ref or None, module_type)
     records = (await _order_records(session, project.id)).get(project.id, [])
     lines = _module_lines(records, module_ref or None, module_type)
-    existing = work_types.existing_setup_matches(lines)
+    existing = work_types.existing_setup_matches(lines, module_type)
     suggested = work_types.EXISTING if existing else work_types.NEW
     work_type = chosen_work_type or suggested
     sop = await resolve(session, module_type, work_type)
@@ -1339,7 +1339,9 @@ async def project_work_types(session: AsyncSession) -> dict[uuid.UUID, str | Non
             kind = chosen.get(module.id)
             if kind is None:
                 lines = _module_lines(own, module.id, None)
-                kind = work_types.EXISTING if work_types.existing_setup_matches(lines) else work_types.NEW
+                found_type = module.data.get("moduleType")
+                matches = work_types.existing_setup_matches(lines, found_type if isinstance(found_type, str) else None)
+                kind = work_types.EXISTING if matches else work_types.NEW
             found.append(kind)
         out[project_id] = work_types.overall(found if modules else chosen.values())
     return out
