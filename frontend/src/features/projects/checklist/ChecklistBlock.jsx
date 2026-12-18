@@ -23,6 +23,9 @@ function whySuggested({ matched, source, more }) {
   return `Suggested because line ${source.line} says '${said}'${more ? ` and ${more} more` : ''}.`;
 }
 
+/* The question of an option: its own, or Hyper-V's, which the server does not send */
+const questionOf = (option) => option.label ?? 'Hyper-V needed?';
+
 export const NOT_AVAILABLE = 'Reconfiguration steps for this module are not available yet';
 
 /* Why Existing setup is pre-selected: the first of this module's PI lines that says so */
@@ -36,7 +39,7 @@ function Generate({ projectId, name, module, why, write, state }) {
   const api = useApi();
   const id = useId();
   const [picked, setWorkType] = useState(null); // the Admin's own choice; null while they have not touched it
-  const [chosen, setChosen] = useState(null); // the Admin's own Yes or No; null while they have not touched it
+  const [chosen, setChosen] = useState({}); // the Admin's own Yes or No for each option they have touched
 
   const query = useApiQuery(
     async (client) => ({
@@ -54,15 +57,15 @@ function Generate({ projectId, name, module, why, write, state }) {
   const suggestion = query.data?.answer.suggestion;
   const workType = picked ?? asked?.workType ?? WORK_TYPE_NEW;
   const unavailable = asked?.available === false;
-  const hyperV = asked?.options.find((o) => o.key === 'hyper_v');
-  const needed = chosen ?? hyperV?.suggested ?? false;
+  const options = asked?.options ?? [];
+  const needed = (option) => chosen[option.key] ?? option.suggested ?? false;
   const off = Boolean(why) || state.busy || !asked || unavailable;
 
   const generate = () =>
     write(async () => {
       try {
-        const options = hyperV ? { hyper_v: needed } : undefined;
-        await api.generateChecklist(projectId, { moduleRef: module.id, moduleType: module.moduleType, workType, options });
+        const answers = options.length ? Object.fromEntries(options.map((o) => [o.key, needed(o)])) : undefined;
+        await api.generateChecklist(projectId, { moduleRef: module.id, moduleType: module.moduleType, workType, options: answers });
       } catch (e) {
         if (e.code !== 'sop_not_found') throw e;
         const kind = WORK_TYPES.find(([value]) => value === workType)[1].toLowerCase();
@@ -92,33 +95,37 @@ function Generate({ projectId, name, module, why, write, state }) {
             </option>
           ))}
         </select>
-        {hyperV && !why && (
-          <span className="ck-option">
-            <span aria-hidden="true">Hyper-V needed?</span>
-            <SegmentedControl
-              id={`${id}-hyper-v`}
-              aria-label={`Hyper-V needed for ${name}?`}
-              value={needed}
-              options={[
-                [true, 'Yes'],
-                [false, 'No', 'off'],
-              ]}
-              onChange={setChosen}
-            />
-          </span>
-        )}
+        {!why &&
+          options.map((option) => (
+            <span className="ck-option" key={option.key}>
+              <span aria-hidden="true">{questionOf(option)}</span>
+              <SegmentedControl
+                id={`${id}-${option.key}`}
+                aria-label={option.label ? `${option.label} (${name})` : `Hyper-V needed for ${name}?`}
+                value={needed(option)}
+                options={[
+                  [true, 'Yes'],
+                  [false, 'No', 'off'],
+                ]}
+                onChange={(value) => setChosen((now) => ({ ...now, [option.key]: value }))}
+              />
+            </span>
+          ))}
         <button type="button" className="btn sm" disabled={off} title={why ?? undefined} onClick={generate}>
           Generate checklist
         </button>
       </div>
       {!why && suggestion?.workType === WORK_TYPE_EXISTING && <p className="note">{whyExisting(suggestion)}</p>}
       {!why && unavailable && <Notice tone="warning">{NOT_AVAILABLE}</Notice>}
-      {hyperV && !why && (
-        <p className="note">
-          Yes adds the Hyper-V role and virtual machine steps to the draft.
-          {hyperV.suggested && ` ${whySuggested(hyperV)}`}
-        </p>
-      )}
+      {!why &&
+        options.map((option) => (
+          <p className="note" key={option.key}>
+            {option.label
+              ? `Yes adds the steps for: ${option.label.replace(/ needed\?$/, '')}.`
+              : 'Yes adds the Hyper-V role and virtual machine steps to the draft.'}
+            {option.suggested && ` ${whySuggested(option)}`}
+          </p>
+        ))}
       {!asked && query.error && (
         <Notice
           tone="error"

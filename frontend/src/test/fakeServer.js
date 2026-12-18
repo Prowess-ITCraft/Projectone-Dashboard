@@ -416,7 +416,9 @@ export function withServer(
     async generateChecklist(projectId, { moduleRef, moduleType, workType, options }) {
       record('generateChecklist', projectId, moduleRef, workType, ...(options ? [options] : []));
       if (!state.sops[workType]) fail('No published SOP matches this module and work type.', 'sop_not_found', 404);
-      const made = api.addChecklist(projectId, { moduleRef, moduleType, workType, options: options ?? {} });
+      // the server sends the question of each option that has one, for the draft to show what was chosen
+      const optionLabels = Object.fromEntries((draftOptions[moduleType] ?? []).filter((o) => o.label).map((o) => [o.key, o.label]));
+      const made = api.addChecklist(projectId, { moduleRef, moduleType, workType, options: options ?? {}, optionLabels });
       state.sops[workType].forEach((s) => api.addStep(projectId, { checklistId: made.id, ...s }));
       return changed(null);
     },

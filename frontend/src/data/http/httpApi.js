@@ -126,6 +126,7 @@ const toSummary = (c) => ({
   workType: c.work_type,
   status: c.status,
   options: c.options ?? {},
+  optionLabels: c.option_labels ?? {},
   stepCount: c.step_count,
   stepsDone: c.steps_done,
   path: toPath(c.path ?? null),

@@ -246,6 +246,7 @@ async def list_checklists(session: AsyncSession, user: User, project: Project) -
                 status=owner.status,
                 sop_version_id=owner.sop_version_id,
                 options=owner.options,
+                option_labels={k: draft_options.LABELS[k] for k in owner.options if k in draft_options.LABELS},
                 created_at=owner.created_at,
                 published_at=owner.published_at,
                 step_count=len(shown),
@@ -1293,16 +1294,19 @@ async def draft_choices(
     sop = await resolve(session, module_type, work_type)
     keys = {draft_options.option_of(step.params) for step in sop.steps} if sop else set()
     out: list[DraftOptionOut] = []
-    if draft_options.HYPER_V in keys:
-        matches = draft_options.hyper_v_matches(lines)
+    for option in draft_options.OPTIONS:
+        if option.key not in keys or not option.applies_to(module_type):
+            continue
+        matches = option.matches(lines)
         first = matches[0] if matches else None
         out.append(
             DraftOptionOut(
-                key=draft_options.HYPER_V,
+                key=option.key,
                 suggested=first is not None,
                 matched=first.word if first else None,
                 source=_source(first),
                 more=max(len(matches) - 1, 0),
+                label=option.label,
             )
         )
     return DraftOptionsOut(

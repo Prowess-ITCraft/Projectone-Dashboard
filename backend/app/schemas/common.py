@@ -2,7 +2,17 @@ import uuid
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    StrictBool,
+    model_serializer,
+    model_validator,
+)
+
+from app.domain import draft_options
 
 
 class HealthOut(BaseModel):
@@ -239,6 +249,8 @@ class ChecklistSummaryOut(BaseModel):
     status: str
     sop_version_id: uuid.UUID | None
     options: dict[str, bool]
+    # the question of each option in `options` that has one (Hyper-V has none)
+    option_labels: dict[str, str] = Field(default_factory=dict)
     created_at: datetime
     published_at: datetime | None
     step_count: int
@@ -283,11 +295,21 @@ class StepPatch(BaseModel):
 
 
 class DraftOptionsIn(BaseModel):
-    """The choices made when generating. A key that is not listed here is refused."""
+    """The choices made when generating, by option key (`draft_options.OPTIONS`) to Yes or No. A key that is not in
+    that table, or a value that is not true or false, is refused."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="allow")
 
     hyper_v: StrictBool = False
+
+    @model_validator(mode="after")
+    def _known_and_boolean(self) -> "DraftOptionsIn":
+        for key, value in (self.model_extra or {}).items():
+            if key not in draft_options.OPTION_KEYS:
+                raise ValueError(f"Unknown option: {key[:40]}")
+            if not isinstance(value, bool):
+                raise ValueError(f"The option {key} must be true or false.")
+        return self
 
 
 class DraftOptionSourceOut(BaseModel):
@@ -307,6 +329,15 @@ class DraftOptionOut(BaseModel):
     matched: str | None
     source: DraftOptionSourceOut | None = None
     more: int = 0
+    # the question shown; Hyper-V has none here, its question is the one the screen has always had
+    label: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_empty_label(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if data.get("label") is None:
+            data.pop("label", None)
+        return data
 
 
 class WorkTypeSuggestionOut(BaseModel):
