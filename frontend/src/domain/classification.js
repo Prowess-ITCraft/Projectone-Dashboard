@@ -1,6 +1,7 @@
 import {
   DEFAULT_BRANDS,
   DEFAULT_MODULE_RULES,
+  FIREWALL_SCOPE_PATTERNS,
   MODULE_TYPES,
   NO_CHECKLIST,
   SERVER_HARDWARE_PATTERNS,
@@ -43,6 +44,7 @@ export const DEFAULT_KIND_RULES = [
       'sophos xgs',
       'fortigate',
       'sonicwall',
+      'fortiwifi',
       'thinksystem',
       'poweredge',
       'asus rt-',
@@ -77,14 +79,56 @@ export const DEFAULT_RULES = { kind: DEFAULT_KIND_RULES, module: DEFAULT_MODULE_
   so rules an Admin edited are kept. Returns the same object when there is nothing to add.
 */
 const XDR_RULE = DEFAULT_MODULE_RULES.find((r) => r.moduleType === 'eps' && r.patterns.includes('\\bxdr\\b'));
+const FORTINET_WORDS = ['fortinet', 'fortiwifi', 'fortiguard'];
+const lacks = (list, words) => words.some((w) => !list.includes(w));
+const added = (list, words) => [...list, ...words.filter((w) => !list.includes(w))];
+
+/*
+  The same for the Fortinet words. A stored list that still has the default 'fortigate' and lacks the new words gets
+  them added; a list an Admin rewrote without 'fortigate' is left alone. Returns the same object when nothing is added.
+*/
+function withFortinet(stored) {
+  const edit = (rules, match, words, pick) => {
+    let changed = false;
+    const out = rules.map((r) => {
+      if (!match(r) || !pick(r).includes('fortigate') || !lacks(pick(r), words)) return r;
+      changed = true;
+      return { ...r, patterns: added(r.patterns, words) };
+    });
+    return changed ? out : rules;
+  };
+  const module = edit(
+    stored.module,
+    (r) => r.moduleType === 'firewall',
+    FORTINET_WORDS,
+    (r) => r.patterns ?? [],
+  );
+  const kind = Array.isArray(stored.kind)
+    ? edit(
+        stored.kind,
+        (r) => r.id === 'hardware-models',
+        ['fortiwifi'],
+        (r) => r.patterns ?? [],
+      )
+    : stored.kind;
+  const brands =
+    Array.isArray(stored.brands) && stored.brands.includes('fortigate') && lacks(stored.brands, ['fortinet', 'fortiwifi'])
+      ? added(stored.brands, ['fortinet', 'fortiwifi'])
+      : stored.brands;
+  return module === stored.module && kind === stored.kind && brands === stored.brands ? stored : { ...stored, module, kind, brands };
+}
+
 export function upgradeStoredRules(stored) {
   const module = stored?.module;
   if (!Array.isArray(module)) return stored;
-  if (module.some((r) => r.patterns?.includes('\\bxdr\\b'))) return stored;
-  const at = module.findIndex((r) => r.moduleType === 'backup_software');
-  const next = [...module];
-  next.splice(at === -1 ? 0 : at, 0, XDR_RULE);
-  return { ...stored, module: next };
+  let next = stored;
+  if (!module.some((r) => r.patterns?.includes('\\bxdr\\b'))) {
+    const at = module.findIndex((r) => r.moduleType === 'backup_software');
+    const copy = [...module];
+    copy.splice(at === -1 ? 0 : at, 0, XDR_RULE);
+    next = { ...stored, module: copy };
+  }
+  return withFortinet(next);
 }
 
 const hits = (patterns, text) => patterns.some((p) => new RegExp(p, 'i').test(text));
@@ -141,15 +185,21 @@ export function classifyTitle(title, rules = DEFAULT_RULES) {
   return { kind: kindRule ? kindRule.kind : 'unknown', moduleType, rule: kindRule ? kindRule.id : null };
 }
 
+/* One drive is one word, and the Fortinet product names (FortiGate, FortiWiFi, FortiGuard) are all the brand Fortinet */
 const norm = (text) =>
   String(text)
     .toLowerCase()
-    .replace(/one drive/g, 'onedrive');
+    .replace(/one drive/g, 'onedrive')
+    .replace(/forti(gate|wifi|guard)/g, 'fortinet');
 
 export const brandsIn = (title, brands = DEFAULT_BRANDS) => {
   const text = norm(title);
   return brands.map(norm).filter((b) => text.includes(b));
 };
+
+/* The bullets of a line as one text, so a phrase wrapped over two printed lines is still found */
+const scopeText = (line) => (Array.isArray(line.scopeItems) ? line.scopeItems : []).join(' ').replace(/\s+/g, ' ');
+const saysFirewallInScope = (line) => hits(FIREWALL_SCOPE_PATTERNS, scopeText(line));
 
 const isProduct = (line) => line.kind === 'product' || line.kind === 'subscription';
 
@@ -227,6 +277,42 @@ function pairServerLines(result, kept = () => false) {
   });
 }
 
+export const FIREWALL_RULE = 'firewall-pairing';
+
+/* A firewall (hardware) line is the main line of its module, with its licences, setup and support paired to it */
+const isFirewallMain = (line) => line.kind === 'product' && line.moduleType === 'firewall';
+
+/*
+  Pairs every setup, support, licence and subscription line of a firewall to the firewall line of the SAME brand (any
+  firewall when it names no brand, or none has its brand): the nearest one above, else the nearest below. A pairing is
+  marked `pairCheck` ("Please check") when it cannot be certain: the firewall is below the line, or the line could as
+  well belong to the firewall before it, because that one has no line of its own in between ("hardware, hardware,
+  setup, setup"). A line is never left unpaired for that. Changes `result` in place.
+*/
+function pairFirewallLines(result, kept, brands) {
+  const mains = result.map((line, index) => (isFirewallMain(line) && !line.pairedToLineId ? index : -1)).filter((i) => i >= 0);
+  if (!mains.length) return;
+  result.forEach((line, index) => {
+    if (line.moduleType !== 'firewall' || isFirewallMain(line) || !['service', 'subscription'].includes(line.kind) || kept(line)) return;
+    const own = brandsIn(line.title, brands);
+    const sameBrand = mains.filter((i) => own.some((b) => brandsIn(result[i].title, brands).includes(b)));
+    const pool = sameBrand.length ? sameBrand : mains;
+    const above = pool.filter((i) => i < index).pop();
+    const target = above ?? pool.find((i) => i > index);
+    const before = pool.filter((i) => i < target).pop();
+    const ownLines =
+      before === undefined ? [] : result.slice(before + 1, target).filter((l) => l.moduleType === 'firewall' && !isFirewallMain(l));
+    const unclear = above === undefined || (before !== undefined && !ownLines.length);
+    Object.assign(line, {
+      pairedToLineId: result[target].id,
+      pairingSource: 'rule',
+      pairRule: FIREWALL_RULE,
+      pairCheck: unclear,
+      suggestion: null,
+    });
+  });
+}
+
 export const SAME_MODULE_RULE = 'same-module-pairing';
 
 /*
@@ -263,6 +349,7 @@ export function classifyLines(lines, rules = DEFAULT_RULES, { keepManual = false
   const result = lines.map((line) => {
     if (kept(line)) return { ...line };
     const c = classifyTitle(line.title, rules);
+    if (c.moduleType === null && ['service', 'subscription'].includes(c.kind) && saysFirewallInScope(line)) c.moduleType = 'firewall';
     return {
       ...line,
       kind: c.kind,
@@ -300,6 +387,7 @@ export function classifyLines(lines, rules = DEFAULT_RULES, { keepManual = false
     else if (!line.moduleType && earlier.length) line.suggestion = { moduleType: earlier[0].moduleType, pairedToLineId: earlier[0].id };
   });
   pairServerLines(result, kept);
+  pairFirewallLines(result, kept, rules.brands);
   pairPerProjectLines(result, kept);
   // a service that names no module and belongs to no line has nothing to make a checklist from (a suggestion stays)
   result.forEach((line) => {

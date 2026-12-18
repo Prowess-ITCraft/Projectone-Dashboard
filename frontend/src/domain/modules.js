@@ -55,7 +55,7 @@ export const DEFAULT_MODULE_RULES = [
   { moduleType: 'eps', patterns: ['\\bxdr\\b', 'extended detection'] },
   { moduleType: 'backup_software', patterns: ['acronis', 'veeam', 'backup software'] },
   { moduleType: 'eps', patterns: ['intercept x', 'xdr', 'endpoint protection', '\\beps\\b', 'sanitization', 'sanitisation'] },
-  { moduleType: 'firewall', patterns: ['sophos xgs', 'fortigate', 'sonicwall', 'firewall'] },
+  { moduleType: 'firewall', patterns: ['sophos xgs', 'fortigate', 'fortinet', 'fortiwifi', 'fortiguard', 'sonicwall', 'firewall'] },
   { moduleType: 'nas', patterns: ['qnap', 'synology', '\\bnas\\b'] },
   { moduleType: 'access_switch', patterns: ['access switch'] },
   { moduleType: 'network_switch', patterns: ['managed switch', '\\bswitch\\b'] },
@@ -64,6 +64,13 @@ export const DEFAULT_MODULE_RULES = [
   { moduleType: 'domain_controller', patterns: ['ad ds', 'domain controller'] },
   { moduleType: 'server', patterns: [...SERVER_HARDWARE_PATTERNS, '\\bserver\\b'] },
 ];
+
+/*
+  Wording in the specification of a service or subscription line (its bullets) that says the line is about a firewall,
+  for a line whose own title names no module ("Sophos One Time Setup ... Charges" with "Network Firewall Configuration"
+  under it). Only the bullets of a line with no module of its own are read for these.
+*/
+export const FIREWALL_SCOPE_PATTERNS = ['\\bfirewall\\b', '\\bssl[\\s-]*vpn\\b', 'content[\\s-]*filtering', 'unwanted\\s+sites?'];
 
 /* Brands used to pair a service line with the product it follows when the service names no product type */
 export const DEFAULT_BRANDS = [
@@ -77,6 +84,8 @@ export const DEFAULT_BRANDS = [
   'asus',
   'cisco',
   'fortigate',
+  'fortinet',
+  'fortiwifi',
   'sonicwall',
   'phoenyx',
   'dell',
