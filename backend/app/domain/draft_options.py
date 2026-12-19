@@ -87,6 +87,9 @@ class Option:
     module_types: tuple[str, ...] | None = None
     patterns: tuple[str, ...] = ()
     find: Callable[[Lines], list[LineMatch]] | None = None
+    # True: only the setup and service lines are read, never the product line with its specification bullets. Hyper-V
+    # is the one that also reads the server's product line, where an order names its VMs.
+    setup_only: bool = True
 
     def applies_to(self, module_type: str | None) -> bool:
         return self.module_types is None or module_type in self.module_types
@@ -107,7 +110,7 @@ class Option:
 # The one table of options. A step asks for one with params.when.option; a draft gets that step only when the option
 # was chosen Yes. Patterns start at a word boundary and may stop in the middle of a word ("load balanc").
 OPTIONS: tuple[Option, ...] = (
-    Option(HYPER_V, None, find=lambda lines: hyper_v_matches(lines)),
+    Option(HYPER_V, None, find=lambda lines: hyper_v_matches(lines), setup_only=False),
     Option(
         "security",
         "Security (content filtering, blocking sites) needed?",

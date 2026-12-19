@@ -1231,11 +1231,27 @@ async def _order_records(
     return out
 
 
-def _module_lines(records: list[ProjectRecord], module_ref: str | None, module_type: str | None) -> list[Line]:
+_SETUP_TITLE = re.compile(r"setup|installation|configuration|implementation", re.IGNORECASE)
+
+
+def _support_only(line: dict[str, Any]) -> bool:
+    """A line that only carries support (it becomes an entitlement), the same rule as isSupportOnly in the frontend."""
+    title = str(line.get("title") or "")
+    if not re.search("support", title, re.IGNORECASE):
+        return False
+    return line.get("supportScope") is True or (
+        bool(re.search("support charges", title, re.IGNORECASE)) and not _SETUP_TITLE.search(title)
+    )
+
+
+def _module_lines(
+    records: list[ProjectRecord], module_ref: str | None, module_type: str | None, *, setup_only: bool = False
+) -> list[Line]:
     """The number and text (description and scope bullets) of the proforma invoice lines that belong to one module, in
     order: its own line and the lines joined to it. Without a `module_ref` they are the lines of that module type.
     Lines of other modules, lines that need no checklist, archived lines, purchase orders and replaced or waiting
-    documents are left out."""
+    documents are left out, and so are support-only lines (their bullets stay support scope). With `setup_only` the
+    product line is left out too, so only the setup and service lines are read."""
     documents: set[str] = set()
     lines: list[tuple[str, dict[str, Any]]] = []
     module: dict[str, Any] = {}
@@ -1256,6 +1272,10 @@ def _module_lines(records: list[ProjectRecord], module_ref: str | None, module_t
     out: list[Line] = []
     for line_id, line in lines:
         if line.get("archived") or str(line.get("documentId")) not in documents or line.get("moduleType") == "none":
+            continue
+        if _support_only(line):
+            continue
+        if setup_only and (line_id == module.get("productLineId") if module_ref else line.get("kind") == "product"):
             continue
         if not (line_id in joined if module_ref else module_type and line.get("moduleType") == module_type):
             continue
@@ -1288,6 +1308,7 @@ async def draft_choices(
     module_type = await _module_of(session, project, module_ref or None, module_type)
     records = (await _order_records(session, project.id)).get(project.id, [])
     lines = _module_lines(records, module_ref or None, module_type)
+    setup_lines = _module_lines(records, module_ref or None, module_type, setup_only=True)
     existing = work_types.existing_setup_matches(lines, module_type)
     suggested = work_types.EXISTING if existing else work_types.NEW
     work_type = chosen_work_type or suggested
@@ -1297,7 +1318,7 @@ async def draft_choices(
     for option in draft_options.OPTIONS:
         if option.key not in keys or not option.applies_to(module_type):
             continue
-        matches = option.matches(lines)
+        matches = option.matches(setup_lines if option.setup_only else lines)
         first = matches[0] if matches else None
         out.append(
             DraftOptionOut(

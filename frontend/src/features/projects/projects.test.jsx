@@ -93,7 +93,7 @@ describe('projects list', () => {
     ['existing', 'Reconfiguration'],
     ['mixed', 'Mixed'],
     [null, '-'],
-  ])('shows the work type %j as "%s" in the list and on the project page', async (workType, label) => {
+  ])('shows the work type %j as "%s" in the list, and not in the project page header', async (workType, label) => {
     const api = apiRecognising('pi');
     const project = await projectWith(api, { entryPath: null });
     reportWorkTypes(api, { [project.id]: workType });
@@ -102,14 +102,14 @@ describe('projects list', () => {
     expect(await screen.findByRole('cell', { name: label })).toBeInTheDocument();
     list.unmount();
     renderApp(<AppRoutes />, { path: `/projects/${project.id}`, api });
-    expect(await screen.findByText(new RegExp(`Work type: ${label}, created`))).toBeInTheDocument();
+    expect(await screen.findByText(/PRJ-2627-0001, created/)).toBeInTheDocument();
   });
 
   it('still opens a project made with an entry path, and keeps the value', async () => {
     const api = apiRecognising('pi');
     const project = await projectWith(api);
     renderApp(<AppRoutes />, { path: `/projects/${project.id}`, api });
-    expect(await screen.findByText(/PRJ-2627-0001, Work type: -, Post-audit, created/)).toBeInTheDocument();
+    expect(await screen.findByText(/PRJ-2627-0001, Post-audit, created/)).toBeInTheDocument();
     expect((await api.getProject(project.id)).project.entryPath).toBe('post_audit');
   });
 

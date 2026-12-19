@@ -27,6 +27,10 @@ EXISTING_SETUP_WORDS = (
 NEW_WORK_WORDS = {"nas": ("migration",)}
 
 
+# Ordinary wording of almost every setup line, so it says nothing about an existing setup, whatever the module type.
+_STANDARD_WORDING = re.compile(r"\bone[\s-]*time\s+data\s+migration(?:\s*,?\s*porting)?", re.IGNORECASE)
+
+
 def _words_pattern(words: Iterable[str]) -> re.Pattern[str]:
     return re.compile(rf"\b({'|'.join(map(re.escape, words))})\b", re.IGNORECASE)
 
@@ -43,7 +47,8 @@ def existing_setup_matches(
 ) -> list[LineMatch]:
     """The lines, each given as (number, texts), that suggest an existing setup. None means a new installation. The
     module type, when known, leaves out the words that mean new work for that type."""
-    return line_matches(_EXISTING_BY_MODULE.get(module_type or "", _EXISTING), lines)
+    plain = [(number, [_STANDARD_WORDING.sub(" ", t) for t in texts]) for number, texts in lines]
+    return line_matches(_EXISTING_BY_MODULE.get(module_type or "", _EXISTING), plain)
 
 
 def overall(work_types: Iterable[str]) -> str | None:
