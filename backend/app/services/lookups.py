@@ -34,7 +34,7 @@ MEDIA_TYPES = {
 
 
 async def _need_admin(session: AsyncSession, user: User) -> None:
-    await require(session, user, "manage_lookup", "Only an Admin can upload the lookup table.")
+    await require(session, user, "manage_lookup", "Only an Admin can upload the server lookup table.")
 
 
 def _clean_name(name: str) -> str:
@@ -160,7 +160,7 @@ async def save(session: AsyncSession, user: User, project: Project, name: str, c
     await _alert(session, project, version)
     saved = await current(session, user, project)
     if saved is None:  # not reachable: the row was just written
-        raise AppError("not_saved", "The lookup table could not be saved.", status=500)
+        raise AppError("not_saved", "The server lookup table could not be saved.", status=500)
     return saved
 
 

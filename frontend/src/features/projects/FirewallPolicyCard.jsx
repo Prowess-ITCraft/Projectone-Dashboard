@@ -29,7 +29,7 @@ function Warnings({ warnings }) {
 /* What saving would give, before anything is stored */
 function Preview({ file, table, busy, onSave, onCancel }) {
   return (
-    <section className="stack" aria-label="Preview of the firewall policy sheet">
+    <section className="stack" aria-label="Preview of the firewall lookup table">
       <p>
         <b>{file.name}</b>: {count(table.counts.users, 'user')}, {count(table.counts.departments, 'department')},{' '}
         {count(table.counts.locations, 'location')}.
@@ -64,7 +64,7 @@ function Saved({ policy }) {
         </p>
       </div>
       {policy.warnings.length > 0 && <Warnings warnings={policy.warnings} />}
-      <div className="lk-tabs" role="tablist" aria-label="Views of the firewall policy sheet">
+      <div className="lk-tabs" role="tablist" aria-label="Views of the firewall lookup table">
         {FIREWALL_POLICY_VIEWS.map(([key, label]) => (
           <button
             key={key}
@@ -84,7 +84,7 @@ function Saved({ policy }) {
 }
 
 /*
-  The Admin's firewall policy sheet of a project, for a project with a firewall module: the customer's filled
+  The Admin's firewall lookup table of a project, for a project with a firewall module: the customer's filled
   "Firewall / Internet Security Policy Adoption Sheet", uploaded as it is, at any time while the project is in progress.
   It is previewed first; saving makes a new version. It never touches a checklist.
 */
@@ -115,11 +115,11 @@ export function FirewallPolicyCard({ project }) {
   };
 
   return (
-    <section aria-label="Firewall policy sheet">
-      <Card title="Firewall policy sheet" hint={policy ? undefined : 'What each user may do on the internet'}>
+    <section aria-label="Firewall lookup table">
+      <Card title="Firewall lookup table" hint={policy ? undefined : 'What each user may do on the internet'}>
         <div className="stack">
           {(problem || state.error) && <Notice tone="error">{problem || state.error}</Notice>}
-          {loading && <LoadingState label="Loading the firewall policy sheet" />}
+          {loading && <LoadingState label="Loading the firewall lookup table" />}
           {!loading && error && (
             <Notice
               tone="error"
@@ -129,12 +129,12 @@ export function FirewallPolicyCard({ project }) {
                 </button>
               }
             >
-              The firewall policy sheet could not be loaded. {error.message}
+              The firewall lookup table could not be loaded. {error.message}
             </Notice>
           )}
           {data && !policy && !pending && (
             <p className="note">
-              No firewall policy sheet yet. Upload the customer&apos;s filled Firewall / Internet Security Policy Adoption Sheet as it is:
+              No firewall lookup table yet. Upload the customer&apos;s filled Firewall / Internet Security Policy Adoption Sheet as it is:
               Excel (.xlsx) or CSV (.csv), up to 5 MB.
             </p>
           )}
@@ -150,7 +150,7 @@ export function FirewallPolicyCard({ project }) {
                 accept=".xlsx,.csv"
                 className="sr-only"
                 tabIndex={-1}
-                aria-label="Choose the firewall policy sheet"
+                aria-label="Choose the firewall lookup table"
                 disabled={Boolean(why)}
                 onChange={pick}
               />

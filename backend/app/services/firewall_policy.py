@@ -25,7 +25,7 @@ KIND = sheets.KIND
 
 
 async def _need_admin(session: AsyncSession, user: User) -> None:
-    await require(session, user, "manage_lookup", "Only an Admin can upload the firewall policy sheet.")
+    await require(session, user, "manage_lookup", "Only an Admin can upload the firewall lookup table.")
 
 
 def _table_out(table: dict[str, Any], warnings: list[dict[str, str]]) -> dict[str, Any]:
@@ -120,7 +120,7 @@ async def save(session: AsyncSession, user: User, project: Project, name: str, c
     await _alert(session, project, version)
     saved = await current(session, user, project)
     if saved is None:  # not reachable: the row was just written
-        raise AppError("not_saved", "The firewall policy sheet could not be saved.", status=500)
+        raise AppError("not_saved", "The firewall lookup table could not be saved.", status=500)
     return saved
 
 

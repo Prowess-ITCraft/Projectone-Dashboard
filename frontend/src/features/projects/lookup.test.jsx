@@ -23,12 +23,12 @@ describe("the Admin's lookup table card", () => {
   it('previews with the counts, customer, location and warnings, and saves nothing on Cancel', async () => {
     const { api } = await adminCard();
     await pick(sheet());
-    const preview = await screen.findByRole('region', { name: 'Preview of the lookup table' });
+    const preview = await screen.findByRole('region', { name: 'Preview of the server lookup table' });
     expect(preview).toHaveTextContent('2 users, 1 department, 1 location section.');
     expect(preview).toHaveTextContent('Customer name read: Site Co. Location read: Vashi.');
     expect(preview).toHaveTextContent('Designation shows an Excel error such as #N/A on row 24.');
     fireEvent.click(within(preview).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('region', { name: 'Preview of the lookup table' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Preview of the server lookup table' })).not.toBeInTheDocument();
     expect(called(api, 'saveLookup')).toHaveLength(0);
   });
 
@@ -73,7 +73,7 @@ describe("the Admin's lookup table card", () => {
     expect(await screen.findByText(/Excel \(\.xlsx\) or CSV \(\.csv\)/)).toBeInTheDocument();
     expect(screen.getByLabelText('Choose the lookup sheet')).toHaveAttribute('accept', '.xlsx,.csv');
     await pick(sheet('domain.CSV'));
-    const preview = await screen.findByRole('region', { name: 'Preview of the lookup table' });
+    const preview = await screen.findByRole('region', { name: 'Preview of the server lookup table' });
     expect(preview).toHaveTextContent('2 users, 1 department, 1 location section.');
     fireEvent.click(within(preview).getByRole('button', { name: 'Save' }));
     expect(await screen.findByText(/Version 1, uploaded by Asha/)).toBeInTheDocument();

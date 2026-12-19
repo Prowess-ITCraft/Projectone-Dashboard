@@ -115,13 +115,14 @@ describe('project tabs', () => {
   it('switches between the tabs of a project without losing the page', async () => {
     const api = makeApi();
     const project = await api.createProject({ customer: { name: 'Tab Customer' }, entryPath: 'post_audit', actor: ADMIN });
+    await api.saveLookup(project.id, new File(['x'], 'domain.xlsx')); // an uploaded table keeps its card
     renderApp(<App />, { path: `/projects/${project.id}/documents`, api });
     await screen.findByRole('heading', { level: 1, name: 'Tab Customer' });
     for (const gone of ['Coverage', 'Modules'])
       expect(screen.queryByRole('link', { name: new RegExp(`^${gone}`) })).not.toBeInTheDocument();
     // the lookup table is on the Documents tab, where the page opened
-    expect(await screen.findByRole('region', { name: 'Lookup table' })).toBeInTheDocument();
-    expect(screen.getByText(/No lookup table yet/)).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Server lookup table' })).toBeInTheDocument();
+    expect(screen.queryByText(/No server lookup table yet/)).not.toBeInTheDocument();
     for (const [tab, text] of [
       ['Order lines', /There are no order lines yet/],
       ['Overview', /In strict order/],
@@ -138,11 +139,12 @@ describe('the lookup table', () => {
   it('is a section of the Documents tab and no longer on the Overview', async () => {
     const api = makeApi();
     const project = await api.createProject({ customer: { name: 'Tab Customer' }, entryPath: 'post_audit', actor: ADMIN });
+    await api.saveLookup(project.id, new File(['x'], 'domain.xlsx'));
     renderApp(<App />, { path: `/projects/${project.id}`, api });
     await screen.findByText(/In strict order/);
-    expect(screen.queryByRole('region', { name: 'Lookup table' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Server lookup table' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('link', { name: /^Documents/ }));
-    const section = await screen.findByRole('region', { name: 'Lookup table' });
+    const section = await screen.findByRole('region', { name: 'Server lookup table' });
     expect(within(section).getByLabelText('Choose the lookup sheet')).toBeInTheDocument();
   });
 });

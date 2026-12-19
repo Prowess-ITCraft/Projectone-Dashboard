@@ -170,7 +170,7 @@ def parse(name: str, content: bytes) -> tuple[str, dict[str, Any]]:
     if table is None:
         raise LookupFileError(
             "header_not_found",
-            "Could not find the header row of the firewall policy sheet (User Name, Department).",
+            "Could not find the header row of the firewall lookup table (User Name, Department).",
             status=400,
         )
     return kind, table
