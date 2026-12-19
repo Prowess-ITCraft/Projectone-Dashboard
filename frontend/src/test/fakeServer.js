@@ -39,6 +39,7 @@ export function withServer(
     removed: new Set(), // projects this engineer was taken off without a handover: view only, like a handover
     statuses: {}, // projectId -> a status the server reports, to stand in for a project closed or cancelled
     lookups: {}, // projectId -> the saved versions, oldest first
+    firewallPolicies: {}, // the same for the firewall policy sheet
     lookupWarnings: [{ code: 'error_value', message: 'Designation shows an Excel error such as #N/A on row 24.' }],
     calls: [],
   };
@@ -51,6 +52,17 @@ export function withServer(
       counts: { users: 2, departments: 1, locations: 1 },
       warnings: state.lookupWarnings,
       views: Object.fromEntries(['departments', 'users', 'groups', 'folders', 'rights', 'policies', 'full'].map((v) => [v, view(v)])),
+    };
+  };
+  const policyTable = () => {
+    const view = (name) => ({ columns: [`${name} column`, 'Users'], rows: [[`${name} row`, '3']], empty: null });
+    return {
+      customerName: 'XXXXXX',
+      location: 'Vashi',
+      counts: { users: 3, departments: 2, locations: 1 },
+      warnings: [{ code: 'to_be_confirmed', message: '2 cells hold something other than Yes or No, so they are left to be confirmed.' }],
+      views: Object.fromEntries(['summary', 'policy_groups', 'vpn', 'full'].map((v) => [v, view(v)])),
+      details: {},
     };
   };
   const changed = (value) => {
@@ -382,6 +394,21 @@ export function withServer(
         uploadedByName: 'Asha',
         uploadedAt: 0,
       });
+      return changed(versions.at(-1));
+    },
+    /* The firewall policy sheet. The fake "reads" every file as the same small table. */
+    async getFirewallPolicy(projectId) {
+      state.calls.push(['getFirewallPolicy', projectId]);
+      return state.firewallPolicies[projectId]?.at(-1) ?? null;
+    },
+    async previewFirewallPolicy(projectId, file) {
+      record('previewFirewallPolicy', projectId, file.name);
+      return policyTable();
+    },
+    async saveFirewallPolicy(projectId, file) {
+      record('saveFirewallPolicy', projectId, file.name);
+      const versions = (state.firewallPolicies[projectId] ??= []);
+      versions.push({ ...policyTable(), version: versions.length + 1, fileName: file.name, uploadedByName: 'Asha', uploadedAt: 0 });
       return changed(versions.at(-1));
     },
     getEvidenceBlob: async () => new Blob(['x'], { type: 'image/png' }),

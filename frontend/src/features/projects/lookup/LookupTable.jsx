@@ -6,7 +6,7 @@ export function LookupTable({ view, label }) {
     // focusable so that a keyboard can scroll a long table
     // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
     <div className="lk-scroll" role="region" aria-label={label} tabIndex={0}>
-      <DataTable columns={view.columns} caption={label} isEmpty={!view.rows.length} empty="The sheet has nothing for this.">
+      <DataTable columns={view.columns} caption={label} isEmpty={!view.rows.length} empty={view.empty ?? 'The sheet has nothing for this.'}>
         {view.rows.map((row, i) => (
           <tr key={i}>
             {row.map((cell, c) => (
