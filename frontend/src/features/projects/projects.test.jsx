@@ -68,41 +68,43 @@ describe('projects list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Load sample projects' }));
     expect(await screen.findByText('PRJ-2627-0001')).toBeInTheDocument();
     expect(screen.getByText('PRJ-2627-0002')).toBeInTheDocument();
-    expect(screen.getAllByRole('cell', { name: '-' })).not.toHaveLength(0);
   });
 
-  it('filters by search text and work type', async () => {
+  it('filters by search text', async () => {
     const api = apiRecognising('pi');
     await api.loadSampleProjects({ actor: ADMIN });
-    const [first] = (await api.listProjects()).map((s) => s.project).filter((p) => p.number === 'PRJ-2627-0001');
-    reportWorkTypes(api, { [first.id]: 'mixed' });
     renderApp(<AppRoutes />, { path: '/projects', api });
     await screen.findByText('PRJ-2627-0001');
     fireEvent.change(screen.getByLabelText('Search projects'), { target: { value: 'engineers' } });
     expect(screen.queryByText('PRJ-2627-0001')).not.toBeInTheDocument();
     expect(screen.getByText('PRJ-2627-0002')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Search projects'), { target: { value: '' } });
-    await screen.findByRole('cell', { name: 'Mixed' });
-    fireEvent.change(screen.getByLabelText('Filter by work type'), { target: { value: 'mixed' } });
-    expect(screen.getByText('PRJ-2627-0001')).toBeInTheDocument();
-    expect(screen.queryByText('PRJ-2627-0002')).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['new', 'New installation'],
-    ['existing', 'Reconfiguration'],
-    ['mixed', 'Mixed'],
-    [null, '-'],
-  ])('shows the work type %j as "%s" in the list, and not in the project page header', async (workType, label) => {
+  it.each(['new', 'existing', 'mixed'])('shows no work type, whatever the server reports (%s)', async (workType) => {
     const api = apiRecognising('pi');
     const project = await projectWith(api, { entryPath: null });
     reportWorkTypes(api, { [project.id]: workType });
     const list = renderApp(<AppRoutes />, { path: '/projects', api });
-    expect(await screen.findByRole('columnheader', { name: 'Work type' })).toBeInTheDocument();
-    expect(await screen.findByRole('cell', { name: label })).toBeInTheDocument();
+    expect(await screen.findByRole('columnheader', { name: 'Stage' })).toBeInTheDocument();
+    expect(screen.getAllByRole('columnheader')).toHaveLength(7);
+    expect(screen.queryByRole('columnheader', { name: 'Work type' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Filter by work type')).not.toBeInTheDocument();
+    expect(screen.queryByText(/New installation|Reconfiguration|Mixed/)).not.toBeInTheDocument();
     list.unmount();
     renderApp(<AppRoutes />, { path: `/projects/${project.id}`, api });
     expect(await screen.findByText(/PRJ-2627-0001, created/)).toBeInTheDocument();
+  });
+
+  it('shows no work type in the cards on a phone', async () => {
+    window.__narrow = true;
+    const api = apiRecognising('pi');
+    const project = await projectWith(api, { entryPath: null });
+    reportWorkTypes(api, { [project.id]: 'mixed' });
+    renderApp(<AppRoutes />, { path: '/projects', api });
+    const list = await screen.findByRole('list', { name: 'Projects' });
+    expect(within(list).queryByText('Work type')).not.toBeInTheDocument();
+    expect(within(list).queryByText('Mixed')).not.toBeInTheDocument();
+    expect(within(list).getByText('Stage')).toBeInTheDocument();
   });
 
   it('still opens a project made with an entry path, and keeps the value', async () => {

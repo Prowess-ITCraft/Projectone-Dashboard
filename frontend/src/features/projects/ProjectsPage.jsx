@@ -4,7 +4,7 @@ import { Card, Dialog, ErrorState, Icon, LoadingState, Notice, PageHead } from '
 import { useActor } from '@/app/actor';
 import { useApi, useApiQuery } from '@/data/api';
 import { ALL, filterProjects, SORTS, sortProjects } from '@/domain/projectList';
-import { NOT_DECIDED, PROJECT_STATUS, WORK_TYPE_LABELS } from '@/domain/projects';
+import { PROJECT_STATUS } from '@/domain/projects';
 import { STAGES } from '@/domain/stages';
 import { can } from '@/domain/permissions';
 import { showDevTools } from '@/lib/devTools';
@@ -13,7 +13,6 @@ import { useMediaQuery } from '@/lib/useMediaQuery';
 import { NARROW_QUERY } from '@/app/navigation';
 import { ProjectList } from './ProjectList';
 import { useEngineers } from './useEngineers';
-import { useWorkTypes } from './useWorkTypes';
 
 function Select({ label, value, onChange, children }) {
   return (
@@ -31,16 +30,14 @@ export default function ProjectsPage() {
   const { actor } = useActor();
   const { data, error, loading, reload } = useApiQuery((a) => a.listProjects());
   const team = useEngineers();
-  const workTypes = useWorkTypes();
-  const [filters, setFilters] = useState({ query: '', workType: ALL, stage: ALL, status: ALL, customerId: ALL });
+  const [filters, setFilters] = useState({ query: '', stage: ALL, status: ALL, customerId: ALL });
   const [sort, setSort] = useState('activity');
   const [confirmReset, setConfirmReset] = useState(false);
   const [run, action] = useAction();
   const set = (key) => (value) => setFilters((f) => ({ ...f, [key]: value }));
   const narrow = useMediaQuery(NARROW_QUERY);
 
-  const typed = (data ?? []).map((s) => ({ ...s, workType: workTypes[s.project.id] ?? null }));
-  const rows = sortProjects(filterProjects(typed, filters), sort);
+  const rows = sortProjects(filterProjects(data ?? [], filters), sort);
   const customers = useMemo(() => {
     const seen = new Map();
     (data ?? []).forEach((s) => s.customer && seen.set(s.customer.id, s.customer.name));
@@ -49,15 +46,6 @@ export default function ProjectsPage() {
 
   const controls = (
     <>
-      <Select label="Filter by work type" value={filters.workType} onChange={set('workType')}>
-        <option value={ALL}>All work types</option>
-        {Object.entries(WORK_TYPE_LABELS).map(([k, l]) => (
-          <option key={k} value={k}>
-            {l}
-          </option>
-        ))}
-        <option value={NOT_DECIDED}>Not decided</option>
-      </Select>
       <Select label="Filter by stage" value={filters.stage} onChange={set('stage')}>
         <option value={ALL}>All stages</option>
         {STAGES.map((st) => (

@@ -73,7 +73,8 @@ describe('My work: the start page', () => {
 
     const card = await screen.findByRole('region', { name: 'Continue where you left off' });
     expect(within(card).getByText(alpha.number)).toBeInTheDocument();
-    expect(card).toHaveTextContent('Alpha Ltd · Server, Reconfiguration');
+    expect(card).toHaveTextContent('Alpha Ltd · Server');
+    expect(card).not.toHaveTextContent('Reconfiguration');
     expect(card).toHaveTextContent('1 of 3 steps complete');
     expect(card).toHaveTextContent('33%');
     expect(within(card).getByRole('progressbar', { name: `Progress of ${alpha.number}` })).toHaveAttribute('aria-valuenow', '33');
