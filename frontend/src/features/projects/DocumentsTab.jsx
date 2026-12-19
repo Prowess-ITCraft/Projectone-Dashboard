@@ -9,6 +9,7 @@ import { can } from '@/domain/permissions';
 import { useAction } from '@/lib/useAction';
 import { DocumentViewer } from './DocumentViewer';
 import { DuplicateDialog } from './DuplicateDialog';
+import { FirewallPolicyCard } from './FirewallPolicyCard';
 import { LookupTableCard } from './LookupTableCard';
 import { ManualEntryDialog } from './ManualEntryDialog';
 import { ReadNotice } from './ReadNotice';
@@ -25,7 +26,8 @@ export default function DocumentsTab({ snapshot }) {
   const [editing, setEditing] = useState(null);
   const [comparing, setComparing] = useState(null);
   const [removing, setRemoving] = useState(null);
-  const { project, customer, documents, lines } = snapshot;
+  const { project, customer, documents, lines, modules } = snapshot;
+  const hasFirewall = (modules ?? []).some((m) => m.moduleType === 'firewall');
   const locked = Boolean(project.intake);
   const allowed = can(actor, 'upload');
 
@@ -169,6 +171,7 @@ export default function DocumentsTab({ snapshot }) {
       </Card>
 
       <LookupTableCard project={project} />
+      {hasFirewall && <FirewallPolicyCard project={project} />}
 
       <Dialog open={Boolean(viewing)} wide onClose={() => setViewing(null)} title={viewing?.fileName ?? ''}>
         {viewing && <DocumentViewer fileId={viewing.fileId} title={viewing.fileName} className="viewer-tall" />}
