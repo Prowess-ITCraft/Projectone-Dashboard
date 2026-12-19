@@ -10,7 +10,7 @@ import csv
 import io
 import re
 import zipfile
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import date, datetime
 from difflib import SequenceMatcher
 from typing import Any
@@ -201,7 +201,7 @@ def _read_sheet(rows: Iterable[tuple[object, ...]]) -> dict[str, Any] | None:
     }
 
 
-def _parse_csv(content: bytes) -> dict[str, Any] | None:
+def _parse_csv(content: bytes, read: Callable[..., dict[str, Any] | None] | None = None) -> dict[str, Any] | None:
     """The delimiter is the one under which a header row appears: comma, semicolon or tab. Cells are only ever text,
     whatever they start with."""
     text = _decode(content)
@@ -209,7 +209,7 @@ def _parse_csv(content: bytes) -> dict[str, Any] | None:
     for delimiter in (",", ";", "\t"):
         reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter)
         try:
-            table = _read_sheet(tuple(row[:_MAX_COLUMNS]) for row in reader)
+            table = (read or _read_sheet)(tuple(row[:_MAX_COLUMNS]) for row in reader)
         except csv.Error:  # a cell too long to be one, as with an unclosed quote
             broken = True
             continue
@@ -220,13 +220,13 @@ def _parse_csv(content: bytes) -> dict[str, Any] | None:
     return None
 
 
-def _parse_xlsx(content: bytes) -> dict[str, Any] | None:
+def _parse_xlsx(content: bytes, read: Callable[..., dict[str, Any] | None] | None = None) -> dict[str, Any] | None:
     try:
         book = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
         try:
             for sheet in book.worksheets:
                 sheet.reset_dimensions()  # the size a file declares is not trusted
-                table = _read_sheet(sheet.iter_rows(max_col=_MAX_COLUMNS, values_only=True))
+                table = (read or _read_sheet)(sheet.iter_rows(max_col=_MAX_COLUMNS, values_only=True))
                 if table is not None:
                     return table
         finally:
