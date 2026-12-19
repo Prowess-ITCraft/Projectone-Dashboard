@@ -448,6 +448,37 @@ class CurrentLookupOut(BaseModel):
     lookup: LookupOut | None
 
 
+class FirewallPolicyViewOut(BaseModel):
+    """One view of the firewall policy sheet as a table; `empty` is what to say when it has no rows."""
+
+    columns: list[str]
+    rows: list[list[str]]
+    empty: str | None = None
+
+
+class FirewallPolicyTableOut(BaseModel):
+    """A parsed firewall policy sheet: the views as tables (what steps show) and the same facts kept apart in
+    `details` (summary, policy_groups, vpn). `warnings` is empty for anyone who cannot upload."""
+
+    customer_name: str
+    location: str
+    counts: LookupCountsOut
+    warnings: list[LookupWarningOut]
+    views: dict[str, FirewallPolicyViewOut]
+    details: dict[str, Any]
+
+
+class FirewallPolicyOut(FirewallPolicyTableOut):
+    version: int
+    file_name: str
+    uploaded_by_name: str
+    uploaded_at: datetime
+
+
+class CurrentFirewallPolicyOut(BaseModel):
+    lookup: FirewallPolicyOut | None
+
+
 class CommentIn(BaseModel):
     body: str = Field(min_length=1, max_length=2000)
 
