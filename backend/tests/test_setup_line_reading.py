@@ -35,7 +35,8 @@ async def suggestion(office: Office, module_type: str, module: str) -> dict[str,
 
 async def project_type(office: Office) -> str | None:
     response = await office.admin.get("/work-types")
-    return {row["project_id"]: row["work_type"] for row in response.json()}[office.project]
+    found: dict[str, str | None] = {row["project_id"]: row["work_type"] for row in response.json()}
+    return found[office.project]
 
 
 async def test_a_support_line_with_existing_users_wording_leaves_a_firewall_new(office: Office) -> None:
