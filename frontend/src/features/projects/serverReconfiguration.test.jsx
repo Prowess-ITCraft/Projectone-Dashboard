@@ -149,12 +149,13 @@ describe('Generate checklist (Admin)', () => {
 
   const NOT_AVAILABLE_BRAND = 'Checklist steps for this brand are not available yet';
 
-  async function open({ suggestions = { server: says }, entryPath, noBrand = [] } = {}) {
+  async function open({ suggestions = { server: says }, entryPath, noBrand = [], draftOptions } = {}) {
     const api = makeApi({
       sops: { new: [{ title: 'Rack it' }], existing: [{ title: 'Check it' }] },
       existingFor: ['server'],
       suggestions,
       noBrand,
+      draftOptions,
     });
     const project = await api.createProject({ customer: { name: 'Site Co' }, entryPath, actor: ADMIN });
     renderApp(<AdminChecklists snapshot={{ project, modules, lines: [] }} />, { api });
@@ -229,6 +230,30 @@ describe('Generate checklist (Admin)', () => {
     expect(button('NAS')).toBeEnabled();
     expect(within(region('NAS')).queryByText(NOT_AVAILABLE_BRAND)).not.toBeInTheDocument();
     expect(await generate(api, 'NAS')).toEqual(['m-nas', 'new']);
+  });
+
+  it('asks a firewall module "VPN needed?", pre-selected from its setup line, and sends the answer', async () => {
+    const vpn = {
+      key: 'vpn',
+      label: 'VPN needed?',
+      suggested: true,
+      matched: 'SSL VPN',
+      source: { line: 2, word: 'SSL VPN', snippet: 'SSL VPN Configuration for remote users' },
+      more: 0,
+    };
+    const { api } = await open({ suggestions: {}, draftOptions: { firewall: [vpn] } });
+    await starts('Firewall', 'new');
+    const group = await within(region('Firewall')).findByRole('group', { name: 'VPN needed? (Firewall)' });
+    expect(within(group).getByRole('button', { name: 'Yes' })).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      within(region('Firewall')).getByText(
+        "Yes adds the steps for: VPN. Suggested because line 2 says 'SSL VPN Configuration for remote users'.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(region('Server')).queryByRole('group', { name: /VPN needed/ })).not.toBeInTheDocument();
+    fireEvent.click(button('Firewall'));
+    await waitFor(() => expect(called(api, 'generateChecklist')).toHaveLength(1));
+    expect(called(api, 'generateChecklist')[0].at(-1)).toEqual({ vpn: true });
   });
 
   it('still says reconfiguration is not available for a firewall of a known brand set to Existing setup', async () => {

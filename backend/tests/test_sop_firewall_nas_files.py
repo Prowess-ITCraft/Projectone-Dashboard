@@ -104,3 +104,44 @@ async def test_the_seed_script_loads_the_three_sets_with_their_steps(database: D
             assert len(steps) == count
             assert [(s.phase, s.title) for s in steps] == [(s["phase"], s["title"]) for s in definition(name)["steps"]]
             assert [s.evidence_required for s in steps] == [s["evidence_required"] for s in definition(name)["steps"]]
+
+
+VPN_STEPS = {
+    "sop_firewall_fortigate_new.json": [
+        "SSL VPN or IPsec remote access: create a user",
+        "Remote access VPN: for SSL VPN or for IPsec",
+        "Create a policy from the VPN interface to LAN",
+    ],
+    "sop_firewall_sophos_new.json": [
+        "VPN: for SSL VPN remote access, create users",
+        "Configure > Remote access VPN > SSL VPN > Add",
+        "Users download the client",
+        "For site-to-site, use Site-to-site VPN > IPsec",
+        "Add a rule for VPN",
+    ],
+}
+
+
+@pytest.mark.parametrize(("name", "starts"), VPN_STEPS.items())
+def test_the_vpn_steps_are_copied_only_when_the_vpn_answer_is_yes(name: str, starts: list[str]) -> None:
+    steps = definition(name)["steps"]
+    asking = [s for s in steps if s.get("params", {}).get("when") == {"option": "vpn"}]
+    assert [s["title"] for s in steps if s["title"].startswith(tuple(starts))] == [s["title"] for s in asking]
+    # nothing else depends on an answer, so the count with No is the whole list less these
+    assert [s for s in steps if "when" in s.get("params", {}) and s not in asking] == []
+    assert len(steps) - len(asking) == {"sop_firewall_fortigate_new.json": 18, "sop_firewall_sophos_new.json": 17}[name]
+
+
+def test_only_the_sophos_site_to_site_step_can_be_skipped_and_it_still_asks_the_vpn_question() -> None:
+    for name in FILES:
+        for step in definition(name)["steps"]:
+            params = step.get("params", {})
+            site = step["title"].startswith("For site-to-site")
+            assert (params.get("optional") is True and params.get("skip_with_reason") is True) == (
+                site and name == "sop_firewall_sophos_new.json"
+            ), step["title"]
+            assert ("optional" in params or "skip_with_reason" in params) == (
+                site and name == "sop_firewall_sophos_new.json"
+            )
+            if site:
+                assert params["when"] == {"option": "vpn"}

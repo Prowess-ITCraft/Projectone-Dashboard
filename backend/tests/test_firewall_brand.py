@@ -19,10 +19,16 @@ from tests.test_lookups import office as office
 Line = tuple[str, list[str]]
 DEFINITIONS = Path(BACKEND) / "scripts" / "data"
 FORTIGATE: Line = ("FortiGate FG-XQ40 appliance with 1 year protection", [])
-FORTIGATE_SETUP = ("Fortinet One Time Setup Installation Configuration Charges:", ["Network Firewall Configuration"])
+FORTIGATE_SETUP = (
+    "Fortinet One Time Setup Installation Configuration Charges:",
+    ["Network Firewall Configuration", "SSL VPN Configuration for remote users"],
+)
 FORTIGATE_SUPPORT: Line = ("Fortinet One Year Support Charges", [])
 SOPHOS: Line = ("Sophos XGS-77 appliance with 3 years Xtreme Protection", [])
-SOPHOS_SETUP = ("Sophos One Time Setup Installation Configuration Charges:", ["Network Firewall Configuration"])
+SOPHOS_SETUP = (
+    "Sophos One Time Setup Installation Configuration Charges:",
+    ["Network Firewall Configuration", "SSL VPN Configuration for remote users"],
+)
 SOPHOS_SUPPORT: Line = ("Sophos One Year Support Charges for VPN Firewall", [])
 UNKNOWN: Line = ("Zentrix ZX-9 firewall appliance", [])
 UNKNOWN_SETUP = ("Zentrix One Time Setup Installation Configuration Charges:", ["Network Firewall Configuration"])
@@ -86,8 +92,12 @@ async def options_of(office: Office, module_type: str, module: str | None, work:
     return body
 
 
-async def generate(office: Office, module_type: str, module: str | None, work: str = "new") -> Any:
-    body = {"module_type": module_type, "work_type": work} | ({"module_ref": module} if module else {})
+async def generate(
+    office: Office, module_type: str, module: str | None, work: str = "new", vpn: bool | None = None
+) -> Any:
+    body: dict[str, Any] = {"module_type": module_type, "work_type": work}
+    body |= {"module_ref": module} if module else {}
+    body |= {"options": {"vpn": vpn}} if vpn is not None else {}
     return await office.admin.post(f"/projects/{office.project}/checklists", json=body)
 
 
@@ -96,10 +106,11 @@ async def titles_of(office: Office, module: str) -> list[str]:
     return [s["title"] for s in steps if s["module_ref"] == module]
 
 
-def file_titles(module_type: str) -> list[str]:
+def file_titles(module_type: str, *, vpn: bool = True) -> list[str]:
+    """The step titles of a set; without `vpn`, those that ask for the VPN answer Yes are left out."""
     name, _ = FILES[module_type]
     definition = json.loads((DEFINITIONS / name).read_text(encoding="utf-8"))
-    return [s["title"] for s in definition["steps"]]
+    return [s["title"] for s in definition["steps"] if vpn or s.get("params", {}).get("when") != {"option": "vpn"}]
 
 
 @pytest.mark.parametrize(
@@ -115,8 +126,9 @@ async def test_a_firewall_gets_the_list_of_its_brand(
     await seed_all(office)
     module = await add_module(office, "firewall", lines)
     answer = await options_of(office, "firewall", module)
-    assert (answer["available"], answer["unavailable"], answer["options"]) == (True, None, [])
-    made = await generate(office, "firewall", module)
+    assert (answer["available"], answer["unavailable"]) == (True, None)
+    assert [(o["key"], o["label"], o["suggested"]) for o in answer["options"]] == [("vpn", "VPN needed?", True)]
+    made = await generate(office, "firewall", module, vpn=True)
     assert made.status_code == 201, made.text
     assert made.json()["steps"] == FILES[set_type][1]
     assert sorted(await titles_of(office, module)) == sorted(file_titles(set_type))
@@ -125,12 +137,40 @@ async def test_a_firewall_gets_the_list_of_its_brand(
         assert (row.module_type, row.module_ref) == ("firewall", module)
 
 
-async def test_a_hardware_only_firewall_order_still_gets_the_whole_list(office: Office) -> None:
+async def test_a_hardware_only_firewall_order_still_gets_a_list_and_is_asked_about_vpn(office: Office) -> None:
     await seed_all(office)
     module = await add_module(office, "firewall", [FORTIGATE])
-    assert (await generate(office, "firewall", module)).json()["steps"] == 21
+    (vpn,) = (await options_of(office, "firewall", module))["options"]
+    assert (vpn["key"], vpn["suggested"]) == ("vpn", False)  # nothing in a hardware line says VPN was ordered
+    assert (await generate(office, "firewall", module, vpn=False)).json()["steps"] == 18
+    other = await add_module(office, "firewall", [FORTIGATE])
+    assert (await generate(office, "firewall", other, vpn=True)).json()["steps"] == 21  # the Admin can still say Yes
     steps = (await office.admin.get(f"/projects/{office.project}/checklist")).json()["steps"]
-    assert len(steps) == 21 and {s["state"] for s in steps} == {"pending"}  # no step is left out for lack of a line
+    assert len(steps) == 39 and {s["state"] for s in steps} == {"pending"}
+
+
+@pytest.mark.parametrize(
+    ("lines", "set_type", "with_vpn", "without_vpn"),
+    [
+        ([FORTIGATE, FORTIGATE_SETUP, FORTIGATE_SUPPORT], "firewall-fortigate", 21, 18),
+        ([SOPHOS, SOPHOS_SETUP, SOPHOS_SUPPORT], "firewall-sophos", 22, 17),
+    ],
+)
+async def test_the_vpn_answer_adds_or_leaves_out_the_vpn_steps(
+    office: Office, lines: list[Line], set_type: str, with_vpn: int, without_vpn: int
+) -> None:
+    await seed_all(office)
+    yes = await add_module(office, "firewall", lines)
+    no = await add_module(office, "firewall", lines)
+    assert (await generate(office, "firewall", yes, vpn=True)).json()["steps"] == with_vpn
+    assert (await generate(office, "firewall", no, vpn=False)).json()["steps"] == without_vpn
+    assert sorted(await titles_of(office, yes)) == sorted(file_titles(set_type))
+    assert sorted(await titles_of(office, no)) == sorted(file_titles(set_type, vpn=False))
+    assert not [t for t in await titles_of(office, no) if "VPN" in t]
+    listed = {
+        c["module_ref"]: c["options"] for c in (await office.admin.get(f"/projects/{office.project}/checklists")).json()
+    }
+    assert (listed[yes], listed[no]) == ({"vpn": True}, {"vpn": False})
 
 
 async def test_a_nas_gets_its_own_list(office: Office) -> None:
@@ -145,9 +185,9 @@ async def test_a_nas_gets_its_own_list(office: Office) -> None:
 async def test_the_brand_is_read_from_the_main_line_first_and_then_the_paired_lines(office: Office) -> None:
     await seed_all(office)
     main_first = await add_module(office, "firewall", [SOPHOS, FORTIGATE_SETUP])
-    assert (await generate(office, "firewall", main_first)).json()["steps"] == 22
+    assert (await generate(office, "firewall", main_first, vpn=True)).json()["steps"] == 22
     paired = await add_module(office, "firewall", [("Firewall 8 port 1U appliance", []), FORTIGATE_SETUP])
-    assert (await generate(office, "firewall", paired)).json()["steps"] == 21
+    assert (await generate(office, "firewall", paired, vpn=True)).json()["steps"] == 21
 
 
 async def test_a_brand_that_is_not_known_gets_no_checklist_and_no_general_one(office: Office) -> None:
@@ -180,8 +220,8 @@ async def test_two_firewalls_of_different_brands_each_get_their_own_list(office:
     await seed_all(office)
     sophos = await add_module(office, "firewall", [SOPHOS, SOPHOS_SETUP])
     forti = await add_module(office, "firewall", [FORTIGATE, FORTIGATE_SETUP, FORTIGATE_SUPPORT])
-    assert (await generate(office, "firewall", sophos)).json()["steps"] == 22
-    assert (await generate(office, "firewall", forti)).json()["steps"] == 21
+    assert (await generate(office, "firewall", sophos, vpn=True)).json()["steps"] == 22
+    assert (await generate(office, "firewall", forti, vpn=True)).json()["steps"] == 21
     assert sorted(await titles_of(office, sophos)) == sorted(file_titles("firewall-sophos"))
     assert sorted(await titles_of(office, forti)) == sorted(file_titles("firewall-fortigate"))
     async with office.database.sessions() as session:

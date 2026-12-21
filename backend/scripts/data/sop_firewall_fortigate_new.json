@@ -126,7 +126,12 @@
       "phase": "configuration",
       "title": "SSL VPN or IPsec remote access: create a user under User & Authentication > User Definition, then add them to a group",
       "evidence_required": true,
-      "evidence_hint": "Screenshot of the user group. Do not show any password."
+      "evidence_hint": "Screenshot of the user group. Do not show any password.",
+      "params": {
+        "when": {
+          "option": "vpn"
+        }
+      }
     },
     {
       "phase": "configuration",
@@ -137,14 +142,22 @@
         "sub_points": [
           "For SSL VPN, go to VPN > SSL-VPN Settings, pick the WAN interface, port (e.g. 10443) and the user group",
           "For IPsec, use VPN > IPsec Wizard > Remote Access (FortiClient)"
-        ]
+        ],
+        "when": {
+          "option": "vpn"
+        }
       }
     },
     {
       "phase": "configuration",
       "title": "Create a policy from the VPN interface to LAN with the VPN group as source",
       "evidence_required": true,
-      "evidence_hint": "Screenshot of the VPN to LAN policy"
+      "evidence_hint": "Screenshot of the VPN to LAN policy",
+      "params": {
+        "when": {
+          "option": "vpn"
+        }
+      }
     },
     {
       "phase": "configuration",

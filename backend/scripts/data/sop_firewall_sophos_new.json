@@ -108,25 +108,47 @@
       "phase": "configuration",
       "title": "VPN: for SSL VPN remote access, create users and a group under Authentication",
       "evidence_required": true,
-      "evidence_hint": "Screenshot of the user group. Do not show any password."
+      "evidence_hint": "Screenshot of the user group. Do not show any password.",
+      "params": {
+        "when": {
+          "option": "vpn"
+        }
+      }
     },
     {
       "phase": "configuration",
       "title": "Configure > Remote access VPN > SSL VPN > Add: pick the policy, user group and permitted network resources",
       "evidence_required": true,
-      "evidence_hint": "Screenshot of the SSL VPN entry"
+      "evidence_hint": "Screenshot of the SSL VPN entry",
+      "params": {
+        "when": {
+          "option": "vpn"
+        }
+      }
     },
     {
       "phase": "configuration",
       "title": "Users download the client from the User Portal (https://<WAN-IP>) or from Sophos Connect",
       "evidence_required": true,
-      "evidence_hint": "Screenshot of the client connected"
+      "evidence_hint": "Screenshot of the client connected",
+      "params": {
+        "when": {
+          "option": "vpn"
+        }
+      }
     },
     {
       "phase": "configuration",
       "title": "For site-to-site, use Site-to-site VPN > IPsec and match the settings on both ends",
       "evidence_required": true,
-      "evidence_hint": "Screenshot of the IPsec connection"
+      "evidence_hint": "Screenshot of the IPsec connection",
+      "params": {
+        "when": {
+          "option": "vpn"
+        },
+        "optional": true,
+        "skip_with_reason": true
+      }
     },
     {
       "phase": "configuration",
@@ -144,7 +166,12 @@
       "phase": "configuration",
       "title": "Add a rule for VPN → LAN so remote users can reach internal resources",
       "evidence_required": true,
-      "evidence_hint": "Screenshot of the VPN to LAN rule"
+      "evidence_hint": "Screenshot of the VPN to LAN rule",
+      "params": {
+        "when": {
+          "option": "vpn"
+        }
+      }
     }
   ]
 }
