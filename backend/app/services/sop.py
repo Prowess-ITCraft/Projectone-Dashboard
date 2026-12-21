@@ -128,13 +128,18 @@ async def _published_in(session: AsyncSession, where: ColumnElement[bool]) -> Re
     return ResolvedSop(sop_set=sop_set, version=version, steps=await steps_of(session, version.id))
 
 
-async def resolve(session: AsyncSession, module_type: str | None, work_type: str) -> ResolvedSop | None:
+async def resolve(
+    session: AsyncSession, module_type: str | None, work_type: str, *, general_fallback: bool = True
+) -> ResolvedSop | None:
     """The published SOP for this module type and work type, else the published general SOP for the work type, else
-    None. A set that has no published version yet is never chosen."""
+    None (with `general_fallback` False, None as soon as the module type has no set of its own). A set that has no
+    published version yet is never chosen."""
     if module_type is not None:
         exact = await _published_in(session, (SopSet.module_type == module_type) & (SopSet.work_type == work_type))
         if exact is not None:
             return exact
+    if not general_fallback:
+        return None
     return await _published_in(session, SopSet.module_type.is_(None) & (SopSet.work_type == work_type))
 
 

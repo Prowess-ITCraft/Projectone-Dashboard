@@ -42,7 +42,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
 from app.config import Settings
-from app.domain import draft_options, reconfiguration, step_fields, step_settings
+from app.domain import draft_options, firewall_brand, reconfiguration, step_fields, step_settings
 from app.domain import evidence as kinds
 from app.domain import work_type as work_types
 from app.errors import AppError, forbidden, not_found
@@ -80,7 +80,7 @@ from app.services import audit
 from app.services.access import assigned_project_ids, sees_all_projects
 from app.services.notifications import notify
 from app.services.permissions import can, require
-from app.services.sop import live_params, params_of, resolve
+from app.services.sop import ResolvedSop, live_params, params_of, resolve
 
 PHASES = ("installation", "configuration")
 PHASE_LABELS = {"installation": "Installation", "configuration": "Configuration"}
@@ -1286,6 +1286,41 @@ def _module_lines(
     return out
 
 
+def _firewall_titles(records: list[ProjectRecord], module_ref: str | None) -> list[str]:
+    """The titles of a firewall module's lines, the main product line first, then the lines joined to it in the order
+    the module lists them. Archived lines are left out."""
+    module: dict[str, Any] = {}
+    lines: dict[str, dict[str, Any]] = {}
+    for record in records:
+        if record.store == "lines":
+            lines[record.id] = record.data
+        elif record.store == "modules" and record.id == module_ref:
+            module = record.data
+    ids: list[Any] = [module.get("productLineId")]
+    for key in ("serviceLineIds", "pairedLineIds"):
+        joined = module.get(key)
+        ids.extend(joined if isinstance(joined, list) else [])
+    return [
+        str(lines[i].get("title") or "")
+        for i in ids
+        if isinstance(i, str) and i in lines and not lines[i].get("archived")
+    ]
+
+
+async def _sop_of_module(
+    session: AsyncSession, records: list[ProjectRecord], module_ref: str | None, module_type: str | None, work_type: str
+) -> ResolvedSop | None:
+    """The published SOP for a module. A firewall gets the set of its brand (read from its main line first, then the
+    lines joined to it) and never the general set: a brand with no set, or one that cannot be told, gets None."""
+    if module_type != firewall_brand.FIREWALL:
+        return await resolve(session, module_type, work_type)
+    brand = firewall_brand.brand_of(_firewall_titles(records, module_ref)) if module_ref else None
+    set_type = firewall_brand.set_type(brand)
+    if set_type is None:
+        return None
+    return await resolve(session, set_type, work_type, general_fallback=False)
+
+
 def _source(match: draft_options.LineMatch | None) -> DraftOptionSourceOut | None:
     if match is None or match.line is None:
         return None
@@ -1312,7 +1347,14 @@ async def draft_choices(
     existing = work_types.existing_setup_matches(lines, module_type)
     suggested = work_types.EXISTING if existing else work_types.NEW
     work_type = chosen_work_type or suggested
-    sop = await resolve(session, module_type, work_type)
+    sop = await _sop_of_module(session, records, module_ref or None, module_type, work_type)
+    unavailable = (
+        "reconfiguration"
+        if work_type == work_types.EXISTING and sop is None
+        else "brand"
+        if module_type == firewall_brand.FIREWALL and sop is None
+        else None
+    )
     keys = {draft_options.option_of(step.params) for step in sop.steps} if sop else set()
     out: list[DraftOptionOut] = []
     for option in draft_options.OPTIONS:
@@ -1333,7 +1375,8 @@ async def draft_choices(
     return DraftOptionsOut(
         work_type=work_type,
         # no general fallback crosses work types, so an existing setup never gets the new installation steps
-        available=work_type != work_types.EXISTING or sop is not None,
+        available=unavailable is None,
+        unavailable=unavailable,
         suggestion=WorkTypeSuggestionOut(
             work_type=suggested,
             source=_source(existing[0] if existing else None),
@@ -1410,10 +1453,15 @@ async def generate_checklist(
             status=409,
             reason="A module has one checklist. Discard its draft to start again.",
         )
-    sop = await resolve(session, module_type, work_type)
+    records = (await _order_records(session, project.id)).get(project.id, [])
+    sop = await _sop_of_module(session, records, module_ref or None, module_type, work_type)
     if sop is None and work_type == work_types.EXISTING:
         raise AppError(
             "reconfiguration_not_available", "Reconfiguration steps for this module are not available yet", status=404
+        )
+    if sop is None and module_type == firewall_brand.FIREWALL:
+        raise AppError(
+            "checklist_brand_not_available", "Checklist steps for this brand are not available yet", status=404
         )
     if sop is None or not sop.steps:
         raise AppError("sop_not_found", "No published SOP matches this module and work type.", status=404)

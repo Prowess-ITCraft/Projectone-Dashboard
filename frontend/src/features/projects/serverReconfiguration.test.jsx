@@ -147,11 +147,14 @@ describe('Generate checklist (Admin)', () => {
   const says = { source: { line: 5, word: 'Re-configuration', snippet: 'Server AD Re-configuration: Windows...' }, more: 0 };
   const NOT_AVAILABLE = 'Reconfiguration steps for this module are not available yet';
 
-  async function open({ suggestions = { server: says }, entryPath } = {}) {
+  const NOT_AVAILABLE_BRAND = 'Checklist steps for this brand are not available yet';
+
+  async function open({ suggestions = { server: says }, entryPath, noBrand = [] } = {}) {
     const api = makeApi({
       sops: { new: [{ title: 'Rack it' }], existing: [{ title: 'Check it' }] },
       existingFor: ['server'],
       suggestions,
+      noBrand,
     });
     const project = await api.createProject({ customer: { name: 'Site Co' }, entryPath, actor: ADMIN });
     renderApp(<AdminChecklists snapshot={{ project, modules, lines: [] }} />, { api });
@@ -211,6 +214,29 @@ describe('Generate checklist (Admin)', () => {
     fireEvent.change(await box('Firewall'), { target: { value: 'new' } });
     await waitFor(() => expect(button('Firewall')).toBeEnabled());
     expect(within(region('Firewall')).queryByText(NOT_AVAILABLE)).not.toBeInTheDocument();
+  });
+
+  it('generates nothing for a firewall whose brand has no checklist, and says why', async () => {
+    const { api } = await open({ suggestions: {}, noBrand: ['m-fw'] });
+    await starts('Firewall', 'new');
+    expect(await within(region('Firewall')).findByText(NOT_AVAILABLE_BRAND)).toBeInTheDocument();
+    expect(button('Firewall')).toBeDisabled();
+    fireEvent.click(button('Firewall'));
+    expect(called(api, 'generateChecklist')).toEqual([]);
+    expect(within(region('Firewall')).queryByText(NOT_AVAILABLE)).not.toBeInTheDocument();
+    // the other modules are not affected
+    await waitFor(() => expect(button('Server')).toBeEnabled());
+    expect(button('NAS')).toBeEnabled();
+    expect(within(region('NAS')).queryByText(NOT_AVAILABLE_BRAND)).not.toBeInTheDocument();
+    expect(await generate(api, 'NAS')).toEqual(['m-nas', 'new']);
+  });
+
+  it('still says reconfiguration is not available for a firewall of a known brand set to Existing setup', async () => {
+    await open({ suggestions: {}, noBrand: [] });
+    await starts('Firewall', 'new');
+    fireEvent.change(await box('Firewall'), { target: { value: 'existing' } });
+    expect(await within(region('Firewall')).findByText(NOT_AVAILABLE)).toBeInTheDocument();
+    expect(within(region('Firewall')).queryByText(NOT_AVAILABLE_BRAND)).not.toBeInTheDocument();
   });
 
   it('says so straight away when the suggestion itself has no steps', async () => {

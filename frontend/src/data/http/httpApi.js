@@ -221,7 +221,13 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
       if (workType) query.set('work_type', workType);
       const r = await client.get(`${checklistsPath(projectId)}/draft-options?${query}`);
       const { work_type: suggested, source, more } = r.suggestion;
-      return { workType: r.work_type, available: r.available, suggestion: { workType: suggested, source, more }, options: r.options };
+      return {
+        workType: r.work_type,
+        available: r.available,
+        unavailable: r.unavailable ?? null,
+        suggestion: { workType: suggested, source, more },
+        options: r.options,
+      };
     },
     /* One work type per project: { projectId: 'new' | 'existing' | 'mixed' | null }. Admin only. */
     listWorkTypes: async () => Object.fromEntries((await client.get('/work-types')).map((r) => [r.project_id, r.work_type])),

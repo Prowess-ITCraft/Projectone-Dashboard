@@ -74,6 +74,7 @@ async def seed_sets(office: Office) -> None:
     await seed(office.database, seed_module().resolve_definition(reconfiguration_file()))
     general = seed_module()
     await seed(office.database, general.load_definition(general.DEFINITIONS / "sop_general_installation.json"))
+    await seed(office.database, general.load_definition(general.DEFINITIONS / "sop_firewall_sophos_new.json"))
 
 
 async def ask(office: Office, module_type: str, module: str, work: str | None = None) -> dict[str, Any]:

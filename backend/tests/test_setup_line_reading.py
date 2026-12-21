@@ -77,7 +77,7 @@ async def test_a_line_with_server_migration_still_suggests_existing_for_a_server
 
 async def test_a_hardware_only_firewall_order_detects_no_options(office: Office) -> None:
     await seed(office.database, fixture_set("firewall", OPTION_KEYS["firewall"]))
-    module = await add_module(office, "firewall", [("XXXXXX FW-100 appliance", SPEC), SUPPORT])
+    module = await add_module(office, "firewall", [("XXXXXX Sophos FW-100 appliance", SPEC), SUPPORT])
     options = await ask(office, "firewall", module)
     assert options and not [o["key"] for o in options if o["suggested"]]
 
@@ -85,6 +85,6 @@ async def test_a_hardware_only_firewall_order_detects_no_options(office: Office)
 async def test_options_come_from_the_setup_line_only(office: Office) -> None:
     await seed(office.database, fixture_set("firewall", OPTION_KEYS["firewall"]))
     setup = (SETUP[0], ["Network Firewall Configuration", "Internet Bandwidth allocation"])
-    module = await add_module(office, "firewall", [("XXXXXX FW-100 appliance", SPEC), setup, SUPPORT])
+    module = await add_module(office, "firewall", [("XXXXXX Sophos FW-100 appliance", SPEC), setup, SUPPORT])
     options = await ask(office, "firewall", module)
     assert [o["key"] for o in options if o["suggested"]] == ["bandwidth"]

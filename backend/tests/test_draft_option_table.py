@@ -25,7 +25,9 @@ def fixture_set(module_type: str, keys: list[str]) -> dict[str, Any]:
     for key in keys:
         step = {"phase": "configuration", "title": f"Step for {key}", "evidence_required": False}
         steps.append(step | {"params": {"when": {"option": key}}})
-    return {"key": f"test-{module_type}", "name": f"Test {module_type}", "module_type": module_type} | {
+    # a firewall's set is named after its brand: the modules of these tests are Sophos
+    set_type = "firewall-sophos" if module_type == "firewall" else module_type
+    return {"key": f"test-{set_type}", "name": f"Test {set_type}", "module_type": set_type} | {
         "work_type": "new",
         "version": 1,
         "steps": steps,

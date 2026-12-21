@@ -27,6 +27,7 @@ function whySuggested({ matched, source, more }) {
 const questionOf = (option) => option.label ?? 'Hyper-V needed?';
 
 export const NOT_AVAILABLE = 'Reconfiguration steps for this module are not available yet';
+export const NOT_AVAILABLE_BRAND = 'Checklist steps for this brand are not available yet';
 
 /* Why Existing setup is pre-selected: the first of this module's PI lines that says so */
 function whyExisting({ source, more }) {
@@ -116,7 +117,7 @@ function Generate({ projectId, name, module, why, write, state }) {
         </button>
       </div>
       {!why && suggestion?.workType === WORK_TYPE_EXISTING && <p className="note">{whyExisting(suggestion)}</p>}
-      {!why && unavailable && <Notice tone="warning">{NOT_AVAILABLE}</Notice>}
+      {!why && unavailable && <Notice tone="warning">{asked.unavailable === 'brand' ? NOT_AVAILABLE_BRAND : NOT_AVAILABLE}</Notice>}
       {!why &&
         options.map((option) => (
           <p className="note" key={option.key}>

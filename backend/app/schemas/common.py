@@ -351,10 +351,12 @@ class WorkTypeSuggestionOut(BaseModel):
 
 class DraftOptionsOut(BaseModel):
     """`work_type` is the one `available` and `options` are for: the one asked about, else the suggested one.
-    `available` is false when an existing setup has no SOP set, so nothing can be generated."""
+    `available` is false when nothing can be generated, and `unavailable` says why: "reconfiguration" (an existing
+    setup has no SOP set) or "brand" (a firewall whose brand has no checklist, or cannot be told)."""
 
     work_type: str
     available: bool
+    unavailable: str | None = None
     suggestion: WorkTypeSuggestionOut
     options: list[DraftOptionOut]
 

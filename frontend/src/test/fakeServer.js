@@ -19,6 +19,7 @@ export function withServer(
     draftOptions = {},
     suggestions = {}, // moduleType -> { source, more }: its PI lines suggest an existing setup
     existingFor = null, // module types with existing setup steps; null means all of them when sops.existing is given
+    noBrand = [], // module ids (firewalls) whose brand has no checklist: a new installation has nothing to generate
     workTypes = {}, // projectId -> the work type the server reports
     paths = {},
   } = {},
@@ -428,13 +429,16 @@ export function withServer(
       (state.checklists[projectId] ??= []).push(made);
       return made;
     },
-    getDraftOptions: async (projectId, { moduleType, workType }) => {
+    getDraftOptions: async (projectId, { moduleRef, moduleType, workType }) => {
       const suggested = suggestions[moduleType];
       const used = workType ?? (suggested ? 'existing' : 'new');
-      const available = used !== 'existing' || (Boolean(state.sops.existing) && (existingFor?.includes(moduleType) ?? true));
+      const existingOk = used !== 'existing' || (Boolean(state.sops.existing) && (existingFor?.includes(moduleType) ?? true));
+      const brandless = used === 'new' && noBrand.includes(moduleRef);
+      const available = existingOk && !brandless;
       return {
         workType: used,
         available,
+        unavailable: available ? null : brandless ? 'brand' : 'reconfiguration',
         suggestion: { workType: suggested ? 'existing' : 'new', source: suggested?.source ?? null, more: suggested?.more ?? 0 },
         options: (used === 'new' && draftOptions[moduleType]) || [],
       };

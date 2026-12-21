@@ -44,10 +44,16 @@ class Desk:
         return f"/projects/{self.project}/checklists{tail}"
 
     async def module(self, module_type: str = "server") -> str:
-        """A module record, written where the frontend's data layer writes it (the record store)."""
+        """A module record, written where the frontend's data layer writes it (the record store). A firewall also
+        gets its product line, which names the brand its checklist is chosen by."""
         ref = str(uuid.uuid4())
         async with self.database.sessions() as session, session.begin():
-            data = {"id": ref, "projectId": self.project, "moduleType": module_type}
+            data: dict[str, Any] = {"id": ref, "projectId": self.project, "moduleType": module_type}
+            if module_type == "firewall":
+                line = str(uuid.uuid4())
+                line_data = {"id": line, "title": "FortiGate FG-TEST appliance", "moduleType": module_type}
+                session.add(ProjectRecord(store="lines", id=line, project_id=uuid.UUID(self.project), data=line_data))
+                data["productLineId"] = line
             session.add(ProjectRecord(store="modules", id=ref, project_id=uuid.UUID(self.project), data=data))
         return ref
 
@@ -92,7 +98,9 @@ async def desk(make_client: Clients, database: Database) -> Desk:
     users = (await admin.get("/users")).json()
     d.eng_id = next(u["id"] for u in users if u["email"] == "eng@test.com")
     assert (await admin.put(f"/projects/{d.project}/assignments", json={"engineer_ids": [d.eng_id]})).status_code == 200
-    await published_set(database, await user_of(database, "admin@test.com"), "general")
+    admin_user = await user_of(database, "admin@test.com")
+    await published_set(database, admin_user, "general")
+    await published_set(database, admin_user, "fortigate", module_type="firewall-fortigate")
     return d
 
 
