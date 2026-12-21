@@ -1,0 +1,109 @@
+{
+  "key": "nas-installation-new",
+  "name": "QNAP NAS setup and configuration",
+  "module_type": "nas",
+  "work_type": "new",
+  "version": 1,
+  "steps": [
+    {
+      "phase": "installation",
+      "title": "Unbox the NAS and drives",
+      "evidence_required": true,
+      "evidence_hint": "Photo of the unboxed NAS and drives"
+    },
+    {
+      "phase": "installation",
+      "title": "Install drives: mount your 3.5-inch HDDs, 2.5-inch SSDs, or M.2 SSDs into the NAS bays",
+      "evidence_required": true,
+      "evidence_hint": "Photo of the drives installed in the bays"
+    },
+    {
+      "phase": "installation",
+      "title": "Connect cables: plug in the power cord and connect an Ethernet cable",
+      "evidence_required": true,
+      "evidence_hint": "Photo of the cables connected"
+    },
+    {
+      "phase": "installation",
+      "title": "Power on: turn on the NAS and wait for the status and network LEDs to settle",
+      "evidence_required": true,
+      "evidence_hint": "Photo of the NAS with the LEDs settled"
+    },
+    {
+      "phase": "configuration",
+      "title": "Find the NAS: install and open Qfinder Pro on a computer connected to the same network",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the NAS in Qfinder Pro"
+    },
+    {
+      "phase": "configuration",
+      "title": "Launch the setup wizard: select your NAS from the list, double-click it to open your browser, and start the installation guide",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the installation guide started"
+    },
+    {
+      "phase": "configuration",
+      "title": "Set name and password: give your NAS a recognizable name and create a strong admin password",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the NAS name. Never show a password or the label with the default login",
+      "params": {
+        "sub_points": [
+          "QNAP units don't use a universal default password: check the label on the device for its unique default credentials if prompted"
+        ]
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Set time and network: choose your time zone (syncing via an NTP server is easiest) and pick automatic IP (DHCP) or a static IP",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the time and network settings"
+    },
+    {
+      "phase": "configuration",
+      "title": "Select client OS and apply: pick the operating systems you use (Windows, Mac, Linux) so file sharing protocols like SMB or AFP are ready, then confirm to install the OS",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the OS installed",
+      "params": {
+        "sub_points": [
+          "Keep the unit powered on until it finishes"
+        ]
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Log in to the desktop: open the NAS web interface and sign in with your new credentials",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the NAS desktop after login. Do not show a password"
+    },
+    {
+      "phase": "configuration",
+      "title": "Set up storage: open Storage & Snapshots to create a storage pool or volume and choose RAID 5",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the storage pool or volume with RAID 5"
+    },
+    {
+      "phase": "configuration",
+      "title": "Create shared folders: go to Privilege > Shared Folders (or the shared folder section in Storage & Snapshots) and create folders for your files, backups, or media",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the shared folders"
+    },
+    {
+      "phase": "configuration",
+      "title": "Add users and permissions: create user accounts under Users and assign folder read/write permissions so devices on your network can connect safely",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the users and folder permissions. Do not show a password"
+    },
+    {
+      "phase": "configuration",
+      "title": "Install and enable antivirus and set the scanning",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the antivirus enabled with the scanning set"
+    },
+    {
+      "phase": "configuration",
+      "title": "Update the firmware",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the firmware version"
+    }
+  ]
+}
