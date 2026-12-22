@@ -130,6 +130,10 @@
       "params": {
         "when": {
           "option": "vpn"
+        },
+        "lookup": {
+          "table": "firewall_policy",
+          "view": "vpn"
         }
       }
     },

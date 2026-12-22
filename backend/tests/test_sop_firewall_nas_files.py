@@ -132,6 +132,19 @@ def test_the_vpn_steps_are_copied_only_when_the_vpn_answer_is_yes(name: str, sta
     assert len(steps) - len(asking) == {"sop_firewall_fortigate_new.json": 20, "sop_firewall_sophos_new.json": 19}[name]
 
 
+@pytest.mark.parametrize(
+    ("name", "start"),
+    [
+        ("sop_firewall_fortigate_new.json", "SSL VPN or IPsec remote access: create a user"),
+        ("sop_firewall_sophos_new.json", "VPN: for SSL VPN remote access, create users"),
+    ],
+)
+def test_the_vpn_user_step_shows_the_vpn_users_list_of_the_customers_sheet(name: str, start: str) -> None:
+    (step,) = [s for s in definition(name)["steps"] if s["title"].startswith(start)]
+    assert step["params"]["lookup"] == {"table": "firewall_policy", "view": "vpn"}
+    assert step["params"]["when"] == {"option": "vpn"}
+
+
 def test_only_the_sophos_site_to_site_step_can_be_skipped_and_it_still_asks_the_vpn_question() -> None:
     for name in FILES:
         for step in definition(name)["steps"]:
