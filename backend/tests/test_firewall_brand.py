@@ -37,8 +37,8 @@ NAS_LINES = [
     ("QNAP One Time Setup Installation Configuration Charges:", ["Files and folders migration"]),
 ]
 FILES = {
-    "firewall-fortigate": ("sop_firewall_fortigate_new.json", 21),
-    "firewall-sophos": ("sop_firewall_sophos_new.json", 22),
+    "firewall-fortigate": ("sop_firewall_fortigate_new.json", 23),
+    "firewall-sophos": ("sop_firewall_sophos_new.json", 24),
     "nas": ("sop_nas_new.json", 15),
 }
 
@@ -142,18 +142,18 @@ async def test_a_hardware_only_firewall_order_still_gets_a_list_and_is_asked_abo
     module = await add_module(office, "firewall", [FORTIGATE])
     (vpn,) = (await options_of(office, "firewall", module))["options"]
     assert (vpn["key"], vpn["suggested"]) == ("vpn", False)  # nothing in a hardware line says VPN was ordered
-    assert (await generate(office, "firewall", module, vpn=False)).json()["steps"] == 18
+    assert (await generate(office, "firewall", module, vpn=False)).json()["steps"] == 20
     other = await add_module(office, "firewall", [FORTIGATE])
-    assert (await generate(office, "firewall", other, vpn=True)).json()["steps"] == 21  # the Admin can still say Yes
+    assert (await generate(office, "firewall", other, vpn=True)).json()["steps"] == 23  # the Admin can still say Yes
     steps = (await office.admin.get(f"/projects/{office.project}/checklist")).json()["steps"]
-    assert len(steps) == 39 and {s["state"] for s in steps} == {"pending"}
+    assert len(steps) == 43 and {s["state"] for s in steps} == {"pending"}
 
 
 @pytest.mark.parametrize(
     ("lines", "set_type", "with_vpn", "without_vpn"),
     [
-        ([FORTIGATE, FORTIGATE_SETUP, FORTIGATE_SUPPORT], "firewall-fortigate", 21, 18),
-        ([SOPHOS, SOPHOS_SETUP, SOPHOS_SUPPORT], "firewall-sophos", 22, 17),
+        ([FORTIGATE, FORTIGATE_SETUP, FORTIGATE_SUPPORT], "firewall-fortigate", 23, 20),
+        ([SOPHOS, SOPHOS_SETUP, SOPHOS_SUPPORT], "firewall-sophos", 24, 19),
     ],
 )
 async def test_the_vpn_answer_adds_or_leaves_out_the_vpn_steps(
@@ -185,9 +185,9 @@ async def test_a_nas_gets_its_own_list(office: Office) -> None:
 async def test_the_brand_is_read_from_the_main_line_first_and_then_the_paired_lines(office: Office) -> None:
     await seed_all(office)
     main_first = await add_module(office, "firewall", [SOPHOS, FORTIGATE_SETUP])
-    assert (await generate(office, "firewall", main_first, vpn=True)).json()["steps"] == 22
+    assert (await generate(office, "firewall", main_first, vpn=True)).json()["steps"] == 24
     paired = await add_module(office, "firewall", [("Firewall 8 port 1U appliance", []), FORTIGATE_SETUP])
-    assert (await generate(office, "firewall", paired, vpn=True)).json()["steps"] == 21
+    assert (await generate(office, "firewall", paired, vpn=True)).json()["steps"] == 23
 
 
 async def test_a_brand_that_is_not_known_gets_no_checklist_and_no_general_one(office: Office) -> None:
@@ -220,8 +220,8 @@ async def test_two_firewalls_of_different_brands_each_get_their_own_list(office:
     await seed_all(office)
     sophos = await add_module(office, "firewall", [SOPHOS, SOPHOS_SETUP])
     forti = await add_module(office, "firewall", [FORTIGATE, FORTIGATE_SETUP, FORTIGATE_SUPPORT])
-    assert (await generate(office, "firewall", sophos, vpn=True)).json()["steps"] == 22
-    assert (await generate(office, "firewall", forti, vpn=True)).json()["steps"] == 21
+    assert (await generate(office, "firewall", sophos, vpn=True)).json()["steps"] == 24
+    assert (await generate(office, "firewall", forti, vpn=True)).json()["steps"] == 23
     assert sorted(await titles_of(office, sophos)) == sorted(file_titles("firewall-sophos"))
     assert sorted(await titles_of(office, forti)) == sorted(file_titles("firewall-fortigate"))
     async with office.database.sessions() as session:

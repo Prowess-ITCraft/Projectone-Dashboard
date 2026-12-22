@@ -169,6 +169,42 @@
       "phase": "configuration",
       "title": "Put specific policies above general ones, and keep the implicit deny at the bottom",
       "evidence_required": false
+    },
+    {
+      "phase": "configuration",
+      "title": "Review the customer's policy sheet",
+      "evidence_required": false,
+      "params": {
+        "lookup": {
+          "table": "firewall_policy",
+          "view": "summary"
+        }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Set the internet policy for each group as per the customer's sheet",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the policies created for each group.",
+      "params": {
+        "sub_points": [
+          "Allow Internet",
+          "Bandwidth (High / Medium / Low)",
+          "Official emails",
+          "Personal emails",
+          "Skype",
+          "YouTube",
+          "Social sites",
+          "Finance and bank sites",
+          "Government sites",
+          "Sports",
+          "Software downloads"
+        ],
+        "lookup": {
+          "table": "firewall_policy",
+          "view": "policy_groups"
+        }
+      }
     }
   ]
 }

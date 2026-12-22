@@ -17,8 +17,8 @@ from tests.conftest import BACKEND
 
 DATA = Path(BACKEND) / "scripts" / "data"
 FILES = {
-    "sop_firewall_fortigate_new.json": ("firewall-fortigate-installation-new", "firewall-fortigate", 21),
-    "sop_firewall_sophos_new.json": ("firewall-sophos-installation-new", "firewall-sophos", 22),
+    "sop_firewall_fortigate_new.json": ("firewall-fortigate-installation-new", "firewall-fortigate", 23),
+    "sop_firewall_sophos_new.json": ("firewall-sophos-installation-new", "firewall-sophos", 24),
     "sop_nas_new.json": ("nas-installation-new", "nas", 15),
 }
 PHASES = {"installation", "configuration"}
@@ -129,7 +129,7 @@ def test_the_vpn_steps_are_copied_only_when_the_vpn_answer_is_yes(name: str, sta
     assert [s["title"] for s in steps if s["title"].startswith(tuple(starts))] == [s["title"] for s in asking]
     # nothing else depends on an answer, so the count with No is the whole list less these
     assert [s for s in steps if "when" in s.get("params", {}) and s not in asking] == []
-    assert len(steps) - len(asking) == {"sop_firewall_fortigate_new.json": 18, "sop_firewall_sophos_new.json": 17}[name]
+    assert len(steps) - len(asking) == {"sop_firewall_fortigate_new.json": 20, "sop_firewall_sophos_new.json": 19}[name]
 
 
 def test_only_the_sophos_site_to_site_step_can_be_skipped_and_it_still_asks_the_vpn_question() -> None:

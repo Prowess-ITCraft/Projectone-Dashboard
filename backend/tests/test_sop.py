@@ -487,8 +487,8 @@ async def test_seeding_twice_changes_nothing(database: Database) -> None:
     assert await _seed_all(database) == [False] * 6
     async with database.sessions() as session:
         assert (
-            (await session.execute(select(func.count()).select_from(SopStep))).scalar_one() == before == 155
-        )  # 12 general, 41 server, 44 reconfiguration, 21 FortiGate, 22 Sophos, 15 NAS
+            (await session.execute(select(func.count()).select_from(SopStep))).scalar_one() == before == 159
+        )  # 12 general, 41 server, 44 reconfiguration, 23 FortiGate, 24 Sophos, 15 NAS
         assert (await session.execute(select(func.count()).select_from(SopSet))).scalar_one() == 6
         assert (await session.execute(select(func.count()).select_from(SopVersion))).scalar_one() == 6
 
