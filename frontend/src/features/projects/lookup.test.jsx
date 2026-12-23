@@ -99,7 +99,7 @@ async function engineerChecklist({ handedOver = false } = {}) {
   add('Create departments and users', 'users');
   add('User mapping', 'rights');
   const open = async () => {
-    renderApp(<App />, { path: `/projects/${project.id}/checklist`, api, actor: ENGINEER, session: SESSION });
+    renderApp(<App />, { path: `/projects/${project.id}/checklist/${live.id}`, api, actor: ENGINEER, session: SESSION });
     // the first page of a test file can take more than the default second to appear
     await screen.findByRole('button', { name: /lookup sheet: User mapping/ });
   };

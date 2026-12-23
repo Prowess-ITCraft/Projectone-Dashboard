@@ -19,7 +19,7 @@ describe('the firewall policy beside the checklist steps', () => {
     const add = (title, lookup) => api.addStep(project.id, { checklistId: live.id, title, lookup });
     add('Create user groups', { table: 'firewall_policy', view: 'policy_groups' });
     add('Allow remote users', { table: 'firewall_policy', view: 'vpn' });
-    renderApp(<App />, { path: `/projects/${project.id}/checklist`, api, actor: ENGINEER, session: SESSION });
+    renderApp(<App />, { path: `/projects/${project.id}/checklist/${live.id}`, api, actor: ENGINEER, session: SESSION });
     await screen.findByRole('button', { name: /customer's sheet: Create user groups/ });
     return { api, project };
   }

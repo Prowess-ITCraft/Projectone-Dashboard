@@ -38,12 +38,12 @@ async function setup(steps, { handedOver = false } = {}) {
   else api.assign(project.id, ENGINEER.id);
   const live = api.addChecklist(project.id, { status: 'published', moduleType: 'server' });
   steps.forEach((s) => api.addStep(project.id, { checklistId: live.id, ...s }));
-  return { api, project };
+  return { api, project, live };
 }
 
 async function open(steps, options) {
   const ctx = await setup(steps, options);
-  renderApp(<App />, { path: `/projects/${ctx.project.id}/checklist`, api: ctx.api, actor: ENGINEER, session: SESSION });
+  renderApp(<App />, { path: `/projects/${ctx.project.id}/checklist/${ctx.live.id}`, api: ctx.api, actor: ENGINEER, session: SESSION });
   // the first page of a test file can take more than the default second to appear
   await screen.findByRole('region', { name: 'Server' });
   return ctx;

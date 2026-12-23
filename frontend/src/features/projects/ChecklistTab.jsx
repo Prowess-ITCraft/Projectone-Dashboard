@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { EmptyState, ErrorState, LoadingState, Notice } from '@/components';
+import { Link, Navigate, useParams } from 'react-router-dom';
+import { EmptyState, ErrorState, Icon, LoadingState, Notice } from '@/components';
 import { useActor } from '@/app/actor';
 import { useApi, useApiQuery } from '@/data/api';
 import { moduleLabel } from '@/domain/modules';
 import { can } from '@/domain/permissions';
 import { AddStepDialog } from './checklist/AddStepDialog';
+import { ChecklistCards } from './checklist/ChecklistCards';
 import { EngineerBlock } from './checklist/EngineerBlock';
 import { useAutoRefresh } from './checklist/useAutoRefresh';
 import { useWrite } from './checklist/useWrite';
@@ -31,14 +33,31 @@ function blocksOf(checklists, steps, paths = []) {
 }
 
 /*
-  The engineer's checklists: published ones only, one block per component. The server decides what is allowed; the
+  Where a module comes in the Admin's order. Modules are made from the order lines, one for each product or
+  subscription that is not paired to another line, so the first such line of a type places it. A module made only from
+  service lines comes after those, then one that is no longer in the order, then a whole-project checklist.
+*/
+function rankOf(type, lines) {
+  if (!type) return lines.length + 2;
+  const own = lines.findIndex((l) => l.module === type && l.kind !== 'service' && !l.pairing);
+  if (own >= 0) return own;
+  return lines.some((l) => l.module === type) ? lines.length : lines.length + 1;
+}
+
+/* In the address in place of a checklist id: the checklist that holds the next step to do (the Continue button) */
+export const NEXT = 'next';
+
+/*
+  The engineer's checklists: published ones only, a card for each, and one of them open at a time at its own address
+  (`checklist/:checklistId`). The server decides what is allowed; the
   screen only leaves out what cannot work, including every write control on a handed-over (view only) project.
 */
-export default function ChecklistTab({ projectId, viewOnly = false }) {
+export default function ChecklistTab({ projectId, lines = [], viewOnly = false }) {
+  const { checklistId } = useParams();
   const { actor } = useActor();
   const api = useApi();
   const [write, state] = useWrite();
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(null); // the checklist a step is being added to
   const { data, error, loading, reload } = useApiQuery(
     async (api) => {
       const [checklists, checklist] = await Promise.all([api.listChecklists(projectId), api.getChecklist(projectId)]);
@@ -47,7 +66,11 @@ export default function ChecklistTab({ projectId, viewOnly = false }) {
     [projectId],
   );
   useAutoRefresh(reload);
-  const lookup = useStepLookup(projectId, data?.steps);
+  // the policy sheets are read only for the checklist that is open
+  const lookup = useStepLookup(
+    projectId,
+    data?.steps.filter((s) => s.checklistId === checklistId),
+  );
 
   if (loading) return <LoadingState label="Loading the checklist" />;
   if (!data) return <ErrorState title="The checklist could not be loaded" message={error?.message} onRetry={reload} />;
@@ -58,24 +81,53 @@ export default function ChecklistTab({ projectId, viewOnly = false }) {
     comment: can(actor, 'comment_step'),
     add: can(actor, 'add_step'),
   };
-  const blocks = blocksOf(data.checklists, data.steps, data.paths);
+  // named in the order they were made, so "Server 1" stays Server 1, then put in the Admin's order
+  const made = blocksOf(data.checklists, data.steps, data.paths);
+  const blocks = [...made].sort((a, b) => rankOf(a.checklist.moduleType, lines) - rankOf(b.checklist.moduleType, lines));
+  const list = `/projects/${projectId}/checklist`;
+
+  if (checklistId === NEXT) {
+    // the same checklist the server takes the next step from: the oldest one that is not finished
+    const next = made.find((b) => b.steps.some((s) => s.state !== 'complete'));
+    return <Navigate to={next ? `${list}/${next.checklist.id}` : list} replace />;
+  }
+
+  const block = blocks.find((b) => b.checklist.id === checklistId);
   const mayAdd = allowed.add && !viewOnly;
-  const dialogOpen = adding && mayAdd && blocks.length > 0;
+  const dialogOpen = Boolean(block) && adding === block.checklist.id && mayAdd;
 
   const openDialog = (open) => {
     state.clear();
-    setAdding(open);
+    setAdding(open ? block.checklist.id : null);
   };
-  const save = async (checklistId, step) => {
-    if ((await write(() => api.addOwnStep(projectId, checklistId, step))) === 'ok') setAdding(false);
+  const save = async (id, step) => {
+    if ((await write(() => api.addOwnStep(projectId, id, step))) === 'ok') setAdding(null);
   };
+
+  const back = (
+    <Link to={list} className="back ck-back">
+      <Icon name="ArrowLeft" size={14} />
+      All checklists
+    </Link>
+  );
+
+  // a draft is not in the data at all, so it looks the same as a checklist that does not exist
+  if (checklistId && !block) {
+    return (
+      <div className="stack">
+        {back}
+        <ErrorState title="This checklist could not be opened" message="It was not found." onRetry={reload} />
+      </div>
+    );
+  }
 
   return (
     <div className="stack">
+      {block && back}
       {error && <Notice tone="warning">The latest changes could not be loaded. {error.message}</Notice>}
       {/* shown here when the dialog is not: a refusal can take the dialog away, as after a handover */}
       {state.error && !dialogOpen && <Notice tone="error">{state.error}</Notice>}
-      {blocks.length ? (
+      {block ? (
         <>
           <div className="ck-top">
             <p className="note">Steps are done in order. A step opens once the one before it is complete.</p>
@@ -85,28 +137,26 @@ export default function ChecklistTab({ projectId, viewOnly = false }) {
               </button>
             )}
           </div>
-          {blocks.map(({ checklist, name, steps, path, hidden }) => (
-            <EngineerBlock
-              key={checklist.id}
-              projectId={projectId}
-              name={name}
-              steps={steps}
-              path={path}
-              hidden={hidden}
-              limits={data.limits}
-              actorId={actor?.id}
-              allowed={allowed}
-              viewOnly={viewOnly}
-              lookup={lookup}
-            />
-          ))}
+          <EngineerBlock
+            key={block.checklist.id}
+            projectId={projectId}
+            name={block.name}
+            steps={block.steps}
+            path={block.path}
+            hidden={block.hidden}
+            limits={data.limits}
+            actorId={actor?.id}
+            allowed={allowed}
+            viewOnly={viewOnly}
+            lookup={lookup}
+          />
         </>
+      ) : blocks.length ? (
+        <ChecklistCards blocks={blocks} base={list} />
       ) : (
         <EmptyState>{NO_STEPS}</EmptyState>
       )}
-      {dialogOpen && (
-        <AddStepDialog blocks={blocks} busy={state.busy} error={state.error} onSave={save} onClose={() => openDialog(false)} />
-      )}
+      {dialogOpen && <AddStepDialog block={block} busy={state.busy} error={state.error} onSave={save} onClose={() => openDialog(false)} />}
     </div>
   );
 }

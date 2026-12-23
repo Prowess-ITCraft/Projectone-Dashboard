@@ -80,7 +80,7 @@ describe('My work: the start page', () => {
     expect(within(card).getByRole('progressbar', { name: `Progress of ${alpha.number}` })).toHaveAttribute('aria-valuenow', '33');
     expect(card).toHaveTextContent('2 · Cable the server');
     expect(card).toHaveTextContent('Evidence: photo of the cabling');
-    expect(within(card).getByRole('link', { name: /Continue/ })).toHaveAttribute('href', `/projects/${alpha.id}`);
+    expect(within(card).getByRole('link', { name: /Continue/ })).toHaveAttribute('href', `/projects/${alpha.id}/checklist/next`);
   });
 
   it('falls back to the most recently assigned project when none has been worked on', async () => {
@@ -94,7 +94,7 @@ describe('My work: the start page', () => {
     const card = await screen.findByRole('region', { name: 'Continue where you left off' });
     expect(card).toHaveTextContent(beta.number);
     expect(card).toHaveTextContent('1 · First of Beta');
-    expect(within(card).getByRole('link', { name: /Continue/ })).toHaveAttribute('href', `/projects/${beta.id}`);
+    expect(within(card).getByRole('link', { name: /Continue/ })).toHaveAttribute('href', `/projects/${beta.id}/checklist/next`);
   });
 
   it('lists the active projects as whole-row links under it', async () => {

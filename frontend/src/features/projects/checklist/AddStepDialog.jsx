@@ -11,11 +11,9 @@ function placesIn(steps) {
   return lastDone < 0 ? [{ value: START, label: 'At the very start' }, ...after] : after;
 }
 
-/* An engineer's extra step: the component (asked only when there are several), a title, instructions, why it is needed
-   and where it goes. Mounted only while open. */
-export function AddStepDialog({ blocks, busy, error, onSave, onClose }) {
-  const [checklistId, setChecklistId] = useState(blocks[0].checklist.id);
-  const block = blocks.find((b) => b.checklist.id === checklistId) ?? blocks[0];
+/* An engineer's extra step on the open checklist: a title, instructions, why it is needed and where it goes. Mounted
+   only while open. */
+export function AddStepDialog({ block, busy, error, onSave, onClose }) {
   const places = placesIn(block.steps);
   const [title, setTitle] = useState('');
   const [instructions, setInstructions] = useState('');
@@ -55,27 +53,6 @@ export function AddStepDialog({ blocks, busy, error, onSave, onClose }) {
       }
     >
       <form id="add-step-form" onSubmit={submit} className="stack">
-        {blocks.length > 1 && (
-          <FormField label="Component">
-            {(f) => (
-              <select
-                {...f.control}
-                className="input"
-                value={block.checklist.id}
-                onChange={(e) => {
-                  setChecklistId(e.target.value);
-                  setPicked(null);
-                }}
-              >
-                {blocks.map((b) => (
-                  <option key={b.checklist.id} value={b.checklist.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </FormField>
-        )}
         <FormField label="Title" error={tried && !title.trim() ? 'A title is required.' : undefined}>
           {(f) => (
             <input

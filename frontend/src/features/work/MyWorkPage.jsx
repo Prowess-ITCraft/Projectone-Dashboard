@@ -62,7 +62,7 @@ function Continue({ project }) {
           </h3>
         )}
         <p className="mw-sub">{nextStepText(project)}</p>
-        <Link to={`/projects/${project.id}`} className="btn">
+        <Link to={project.nextStep ? `/projects/${project.id}/checklist/next` : `/projects/${project.id}`} className="btn">
           {project.nextStep ? 'Continue' : 'Open project'}
           <ArrowRightIcon size={16} weight="bold" aria-hidden="true" />
         </Link>
