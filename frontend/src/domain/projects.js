@@ -4,12 +4,6 @@
 */
 export const ENTRY_PATHS = { post_audit: 'Post-audit', new_infra: 'New infrastructure', restructuring: 'Restructuring' };
 
-/* A project's work type, as the server works it out from its modules */
-export const WORK_TYPE_LABELS = { new: 'New installation', existing: 'Reconfiguration', mixed: 'Mixed' };
-export const NOT_DECIDED = '-';
-
-export const workTypeLabel = (type) => WORK_TYPE_LABELS[type] ?? NOT_DECIDED;
-
 /*
   Whether work on a project is moving. It is separate from the stage, which is always worked out from what people
   recorded. Only "in progress" lets work be recorded; the others keep what was done and lock everything else.

@@ -19,6 +19,7 @@ export function withServer(
     draftOptions = {},
     suggestions = {}, // moduleType -> { source, more }: its PI lines suggest an existing setup
     existingFor = null, // module types with existing setup steps; null means all of them when sops.existing is given
+    noBrand = [], // module ids (firewalls) whose brand has no checklist: a new installation has nothing to generate
     workTypes = {}, // projectId -> the work type the server reports
     paths = {},
   } = {},
@@ -39,6 +40,7 @@ export function withServer(
     removed: new Set(), // projects this engineer was taken off without a handover: view only, like a handover
     statuses: {}, // projectId -> a status the server reports, to stand in for a project closed or cancelled
     lookups: {}, // projectId -> the saved versions, oldest first
+    firewallPolicies: {}, // the same for the firewall policy sheet
     lookupWarnings: [{ code: 'error_value', message: 'Designation shows an Excel error such as #N/A on row 24.' }],
     calls: [],
   };
@@ -51,6 +53,17 @@ export function withServer(
       counts: { users: 2, departments: 1, locations: 1 },
       warnings: state.lookupWarnings,
       views: Object.fromEntries(['departments', 'users', 'groups', 'folders', 'rights', 'policies', 'full'].map((v) => [v, view(v)])),
+    };
+  };
+  const policyTable = () => {
+    const view = (name) => ({ columns: [`${name} column`, 'Users'], rows: [[`${name} row`, '3']], empty: null });
+    return {
+      customerName: 'XXXXXX',
+      location: 'Vashi',
+      counts: { users: 3, departments: 2, locations: 1 },
+      warnings: [{ code: 'to_be_confirmed', message: '2 cells hold something other than Yes or No, so they are left to be confirmed.' }],
+      views: Object.fromEntries(['summary', 'policy_groups', 'vpn', 'full'].map((v) => [v, view(v)])),
+      details: {},
     };
   };
   const changed = (value) => {
@@ -384,6 +397,21 @@ export function withServer(
       });
       return changed(versions.at(-1));
     },
+    /* The firewall policy sheet. The fake "reads" every file as the same small table. */
+    async getFirewallPolicy(projectId) {
+      state.calls.push(['getFirewallPolicy', projectId]);
+      return state.firewallPolicies[projectId]?.at(-1) ?? null;
+    },
+    async previewFirewallPolicy(projectId, file) {
+      record('previewFirewallPolicy', projectId, file.name);
+      return policyTable();
+    },
+    async saveFirewallPolicy(projectId, file) {
+      record('saveFirewallPolicy', projectId, file.name);
+      const versions = (state.firewallPolicies[projectId] ??= []);
+      versions.push({ ...policyTable(), version: versions.length + 1, fileName: file.name, uploadedByName: 'Asha', uploadedAt: 0 });
+      return changed(versions.at(-1));
+    },
     getEvidenceBlob: async () => new Blob(['x'], { type: 'image/png' }),
     getEvidenceViewBlob: async (projectId, evidenceId) => {
       state.calls.push(['getEvidenceViewBlob', projectId, evidenceId]);
@@ -401,13 +429,16 @@ export function withServer(
       (state.checklists[projectId] ??= []).push(made);
       return made;
     },
-    getDraftOptions: async (projectId, { moduleType, workType }) => {
+    getDraftOptions: async (projectId, { moduleRef, moduleType, workType }) => {
       const suggested = suggestions[moduleType];
       const used = workType ?? (suggested ? 'existing' : 'new');
-      const available = used !== 'existing' || (Boolean(state.sops.existing) && (existingFor?.includes(moduleType) ?? true));
+      const existingOk = used !== 'existing' || (Boolean(state.sops.existing) && (existingFor?.includes(moduleType) ?? true));
+      const brandless = used === 'new' && noBrand.includes(moduleRef);
+      const available = existingOk && !brandless;
       return {
         workType: used,
         available,
+        unavailable: available ? null : brandless ? 'brand' : 'reconfiguration',
         suggestion: { workType: suggested ? 'existing' : 'new', source: suggested?.source ?? null, more: suggested?.more ?? 0 },
         options: (used === 'new' && draftOptions[moduleType]) || [],
       };
@@ -416,7 +447,9 @@ export function withServer(
     async generateChecklist(projectId, { moduleRef, moduleType, workType, options }) {
       record('generateChecklist', projectId, moduleRef, workType, ...(options ? [options] : []));
       if (!state.sops[workType]) fail('No published SOP matches this module and work type.', 'sop_not_found', 404);
-      const made = api.addChecklist(projectId, { moduleRef, moduleType, workType, options: options ?? {} });
+      // the server sends the question of each option that has one, for the draft to show what was chosen
+      const optionLabels = Object.fromEntries((draftOptions[moduleType] ?? []).filter((o) => o.label).map((o) => [o.key, o.label]));
+      const made = api.addChecklist(projectId, { moduleRef, moduleType, workType, options: options ?? {}, optionLabels });
       state.sops[workType].forEach((s) => api.addStep(projectId, { checklistId: made.id, ...s }));
       return changed(null);
     },

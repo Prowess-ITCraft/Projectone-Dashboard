@@ -83,6 +83,11 @@ export function DraftChecklist({ projectId, name, checklist, steps, why, write, 
           {checklist.options.hyper_v ? 'Hyper-V: included' : 'Hyper-V: not included (chosen by Admin when generated)'}
         </p>
       )}
+      {Object.entries(checklist.optionLabels ?? {}).map(([key, label]) => (
+        <p className="ck-choice" key={key}>
+          {`${label.replace(/ needed\?$/, '')}: ${checklist.options[key] ? 'included' : 'not included (chosen by Admin when generated)'}`}
+        </p>
+      ))}
       {CHECKLIST_PHASES.map(([phase, label]) => {
         const rows = steps.filter((s) => s.phase === phase);
         return (

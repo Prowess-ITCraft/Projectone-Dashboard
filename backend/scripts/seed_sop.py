@@ -2,6 +2,8 @@
 lists live in scripts/data, not in application code: sop_general_installation.json (the general fallback, plain titles,
 one phase for the whole set) and sop_server_new.json (the server module, each step an object with its own phase,
 evidence hint and params), and sop_server_reconfiguration.json (the server module for an existing server).
+sop_firewall_fortigate_new.json, sop_firewall_sophos_new.json and sop_nas_new.json are the firewall (one set for
+each brand) and the NAS module.
 
 A step of the reconfiguration file can say {"ref": "<title>", "params": {...}} instead of repeating a step of
 sop_server_new.json: the title, phase, evidence hint and params are then read from that file when the set is
@@ -42,7 +44,14 @@ from app.models import SopSet, SopStep, SopVersion  # noqa: E402
 from app.services import audit  # noqa: E402
 
 DEFINITIONS = BACKEND / "scripts" / "data"
-DEFAULT_FILES = ("sop_general_installation.json", "sop_server_new.json", "sop_server_reconfiguration.json")
+DEFAULT_FILES = (
+    "sop_general_installation.json",
+    "sop_server_new.json",
+    "sop_server_reconfiguration.json",
+    "sop_firewall_fortigate_new.json",
+    "sop_firewall_sophos_new.json",
+    "sop_nas_new.json",
+)
 
 
 def load_definition(path: Path) -> dict[str, Any]:

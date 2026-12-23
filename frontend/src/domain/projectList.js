@@ -1,4 +1,4 @@
-import { NOT_DECIDED, statusOf } from './projects';
+import { statusOf } from './projects';
 import { currentStage } from './stages';
 
 export const ALL = 'all';
@@ -10,12 +10,11 @@ export const SORTS = {
 
 /*
   Which projects the list shows. Search matches the project number, the customer name and site names; the other
-  filters match exactly. `snapshots` are the project snapshots from the data layer, each with its `workType` when known.
+  filters match exactly. `snapshots` are the project snapshots from the data layer,
 */
-export function filterProjects(snapshots, { query = '', workType = ALL, stage = ALL, status = ALL, customerId = ALL } = {}) {
+export function filterProjects(snapshots, { query = '', stage = ALL, status = ALL, customerId = ALL } = {}) {
   const q = query.trim().toLowerCase();
   return snapshots.filter((s) => {
-    if (workType !== ALL && (s.workType ?? NOT_DECIDED) !== workType) return false;
     if (status !== ALL && statusOf(s.project) !== status) return false;
     if (customerId !== ALL && s.project.customerId !== customerId) return false;
     if (stage !== ALL && currentStage(s.tracker).id !== stage) return false;

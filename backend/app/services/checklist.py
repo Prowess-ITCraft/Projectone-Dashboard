@@ -34,6 +34,7 @@ import hashlib
 import io
 import re
 import uuid
+from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
 
@@ -42,7 +43,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
 from app.config import Settings
-from app.domain import draft_options, reconfiguration, step_fields, step_settings
+from app.domain import draft_options, firewall_brand, reconfiguration, step_fields, step_settings
 from app.domain import evidence as kinds
 from app.domain import work_type as work_types
 from app.errors import AppError, forbidden, not_found
@@ -80,7 +81,7 @@ from app.services import audit
 from app.services.access import assigned_project_ids, sees_all_projects
 from app.services.notifications import notify
 from app.services.permissions import can, require
-from app.services.sop import live_params, params_of, resolve
+from app.services.sop import ResolvedSop, live_params, params_of, resolve
 
 PHASES = ("installation", "configuration")
 PHASE_LABELS = {"installation": "Installation", "configuration": "Configuration"}
@@ -229,14 +230,44 @@ async def _visible(
     return [(o, sorted((r for r in rows if r.checklist_id == o.id), key=_order)) for o in owners]
 
 
+async def _module_places(session: AsyncSession, project_id: uuid.UUID) -> dict[str, tuple[int, str | None]]:
+    """Each module of the project: its place on the Admin's page and, when another module has the same type, the title
+    of its order line, which is how that page tells the two apart. It follows what the Admin's screen does with the
+    same records: modules by `createdAt`, ties in the order they were saved."""
+    query = (
+        select(ProjectRecord)
+        .where(ProjectRecord.project_id == project_id, ProjectRecord.store.in_(("documents", "lines", "modules")))
+        .order_by(ProjectRecord.seq)
+    )
+    records = list((await session.execute(query)).scalars())
+    active = {r.id for r in records if r.store == "documents" and r.data.get("active")}
+    active -= {r.id for r in records if r.store == "documents" and r.data.get("pendingDuplicate")}
+    titles = {
+        r.id: str(r.data.get("title") or "")
+        for r in records
+        if r.store == "lines" and not r.data.get("archived") and r.data.get("documentId") in active
+    }
+    modules = sorted((r for r in records if r.store == "modules"), key=lambda r: r.data.get("createdAt") or 0)
+    of_type = Counter(r.data.get("moduleType") for r in modules)
+    return {
+        r.id: (
+            place,
+            (titles.get(str(r.data.get("productLineId"))) or None) if of_type[r.data.get("moduleType")] > 1 else None,
+        )
+        for place, r in enumerate(modules)
+    }
+
+
 async def list_checklists(session: AsyncSession, user: User, project: Project) -> list[ChecklistSummaryOut]:
     out: list[ChecklistSummaryOut] = []
     groups = await _visible(session, user, project)
     live = await live_params(
         session, {s.sop_version_id for _, g in groups for s in g if s.sop_version_id and not s.added_by}
     )
+    places = await _module_places(session, project.id)
     for owner, steps in groups:
         shown = [st for st in steps if st.applies]  # a step hidden on this path is not counted
+        place, line_title = places.get(owner.module_ref or "", (None, None))
         out.append(
             ChecklistSummaryOut(
                 id=owner.id,
@@ -246,11 +277,14 @@ async def list_checklists(session: AsyncSession, user: User, project: Project) -
                 status=owner.status,
                 sop_version_id=owner.sop_version_id,
                 options=owner.options,
+                option_labels={k: draft_options.LABELS[k] for k in owner.options if k in draft_options.LABELS},
                 created_at=owner.created_at,
                 published_at=owner.published_at,
                 step_count=len(shown),
                 steps_done=sum(1 for st in shown if st.state == COMPLETE),
                 path=_path_out(owner.id, reconfiguration.evaluate(_path_steps(steps, live))),
+                module_position=place,
+                line_title=line_title,
             )
         )
     return out
@@ -1230,11 +1264,27 @@ async def _order_records(
     return out
 
 
-def _module_lines(records: list[ProjectRecord], module_ref: str | None, module_type: str | None) -> list[Line]:
+_SETUP_TITLE = re.compile(r"setup|installation|configuration|implementation", re.IGNORECASE)
+
+
+def _support_only(line: dict[str, Any]) -> bool:
+    """A line that only carries support (it becomes an entitlement), the same rule as isSupportOnly in the frontend."""
+    title = str(line.get("title") or "")
+    if not re.search("support", title, re.IGNORECASE):
+        return False
+    return line.get("supportScope") is True or (
+        bool(re.search("support charges", title, re.IGNORECASE)) and not _SETUP_TITLE.search(title)
+    )
+
+
+def _module_lines(
+    records: list[ProjectRecord], module_ref: str | None, module_type: str | None, *, setup_only: bool = False
+) -> list[Line]:
     """The number and text (description and scope bullets) of the proforma invoice lines that belong to one module, in
     order: its own line and the lines joined to it. Without a `module_ref` they are the lines of that module type.
     Lines of other modules, lines that need no checklist, archived lines, purchase orders and replaced or waiting
-    documents are left out."""
+    documents are left out, and so are support-only lines (their bullets stay support scope). With `setup_only` the
+    product line is left out too, so only the setup and service lines are read."""
     documents: set[str] = set()
     lines: list[tuple[str, dict[str, Any]]] = []
     module: dict[str, Any] = {}
@@ -1256,6 +1306,10 @@ def _module_lines(records: list[ProjectRecord], module_ref: str | None, module_t
     for line_id, line in lines:
         if line.get("archived") or str(line.get("documentId")) not in documents or line.get("moduleType") == "none":
             continue
+        if _support_only(line):
+            continue
+        if setup_only and (line_id == module.get("productLineId") if module_ref else line.get("kind") == "product"):
+            continue
         if not (line_id in joined if module_ref else module_type and line.get("moduleType") == module_type):
             continue
         scope = line.get("scopeItems")
@@ -1263,6 +1317,41 @@ def _module_lines(records: list[ProjectRecord], module_ref: str | None, module_t
         number = line.get("no")
         out.append((number if isinstance(number, int) else None, [p for p in parts if isinstance(p, str)]))
     return out
+
+
+def _firewall_titles(records: list[ProjectRecord], module_ref: str | None) -> list[str]:
+    """The titles of a firewall module's lines, the main product line first, then the lines joined to it in the order
+    the module lists them. Archived lines are left out."""
+    module: dict[str, Any] = {}
+    lines: dict[str, dict[str, Any]] = {}
+    for record in records:
+        if record.store == "lines":
+            lines[record.id] = record.data
+        elif record.store == "modules" and record.id == module_ref:
+            module = record.data
+    ids: list[Any] = [module.get("productLineId")]
+    for key in ("serviceLineIds", "pairedLineIds"):
+        joined = module.get(key)
+        ids.extend(joined if isinstance(joined, list) else [])
+    return [
+        str(lines[i].get("title") or "")
+        for i in ids
+        if isinstance(i, str) and i in lines and not lines[i].get("archived")
+    ]
+
+
+async def _sop_of_module(
+    session: AsyncSession, records: list[ProjectRecord], module_ref: str | None, module_type: str | None, work_type: str
+) -> ResolvedSop | None:
+    """The published SOP for a module. A firewall gets the set of its brand (read from its main line first, then the
+    lines joined to it) and never the general set: a brand with no set, or one that cannot be told, gets None."""
+    if module_type != firewall_brand.FIREWALL:
+        return await resolve(session, module_type, work_type)
+    brand = firewall_brand.brand_of(_firewall_titles(records, module_ref)) if module_ref else None
+    set_type = firewall_brand.set_type(brand)
+    if set_type is None:
+        return None
+    return await resolve(session, set_type, work_type, general_fallback=False)
 
 
 def _source(match: draft_options.LineMatch | None) -> DraftOptionSourceOut | None:
@@ -1287,28 +1376,40 @@ async def draft_choices(
     module_type = await _module_of(session, project, module_ref or None, module_type)
     records = (await _order_records(session, project.id)).get(project.id, [])
     lines = _module_lines(records, module_ref or None, module_type)
-    existing = work_types.existing_setup_matches(lines)
+    setup_lines = _module_lines(records, module_ref or None, module_type, setup_only=True)
+    existing = work_types.existing_setup_matches(lines, module_type)
     suggested = work_types.EXISTING if existing else work_types.NEW
     work_type = chosen_work_type or suggested
-    sop = await resolve(session, module_type, work_type)
+    sop = await _sop_of_module(session, records, module_ref or None, module_type, work_type)
+    unavailable = (
+        "reconfiguration"
+        if work_type == work_types.EXISTING and sop is None
+        else "brand"
+        if module_type == firewall_brand.FIREWALL and sop is None
+        else None
+    )
     keys = {draft_options.option_of(step.params) for step in sop.steps} if sop else set()
     out: list[DraftOptionOut] = []
-    if draft_options.HYPER_V in keys:
-        matches = draft_options.hyper_v_matches(lines)
+    for option in draft_options.OPTIONS:
+        if option.key not in keys or not option.applies_to(module_type):
+            continue
+        matches = option.matches(setup_lines if option.setup_only else lines)
         first = matches[0] if matches else None
         out.append(
             DraftOptionOut(
-                key=draft_options.HYPER_V,
+                key=option.key,
                 suggested=first is not None,
                 matched=first.word if first else None,
                 source=_source(first),
                 more=max(len(matches) - 1, 0),
+                label=option.label,
             )
         )
     return DraftOptionsOut(
         work_type=work_type,
         # no general fallback crosses work types, so an existing setup never gets the new installation steps
-        available=work_type != work_types.EXISTING or sop is not None,
+        available=unavailable is None,
+        unavailable=unavailable,
         suggestion=WorkTypeSuggestionOut(
             work_type=suggested,
             source=_source(existing[0] if existing else None),
@@ -1339,7 +1440,9 @@ async def project_work_types(session: AsyncSession) -> dict[uuid.UUID, str | Non
             kind = chosen.get(module.id)
             if kind is None:
                 lines = _module_lines(own, module.id, None)
-                kind = work_types.EXISTING if work_types.existing_setup_matches(lines) else work_types.NEW
+                found_type = module.data.get("moduleType")
+                matches = work_types.existing_setup_matches(lines, found_type if isinstance(found_type, str) else None)
+                kind = work_types.EXISTING if matches else work_types.NEW
             found.append(kind)
         out[project_id] = work_types.overall(found if modules else chosen.values())
     return out
@@ -1383,10 +1486,15 @@ async def generate_checklist(
             status=409,
             reason="A module has one checklist. Discard its draft to start again.",
         )
-    sop = await resolve(session, module_type, work_type)
+    records = (await _order_records(session, project.id)).get(project.id, [])
+    sop = await _sop_of_module(session, records, module_ref or None, module_type, work_type)
     if sop is None and work_type == work_types.EXISTING:
         raise AppError(
             "reconfiguration_not_available", "Reconfiguration steps for this module are not available yet", status=404
+        )
+    if sop is None and module_type == firewall_brand.FIREWALL:
+        raise AppError(
+            "checklist_brand_not_available", "Checklist steps for this brand are not available yet", status=404
         )
     if sop is None or not sop.steps:
         raise AppError("sop_not_found", "No published SOP matches this module and work type.", status=404)

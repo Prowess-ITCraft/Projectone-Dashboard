@@ -2,17 +2,47 @@ import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { Card, DataTable, Dialog, DialogBoundary, Notice, StatusBadge } from '@/components';
 import { useActor } from '@/app/actor';
-import { useApi } from '@/data/api';
+import { useApi, useApiQuery } from '@/data/api';
 import { DOCUMENT_TYPES, PI_LOCKED } from '@/domain/documents';
 import { ORDER_DOCUMENT_TYPES } from '@/domain/stages';
 import { can } from '@/domain/permissions';
 import { useAction } from '@/lib/useAction';
 import { DocumentViewer } from './DocumentViewer';
 import { DuplicateDialog } from './DuplicateDialog';
+import { FirewallPolicyCard } from './FirewallPolicyCard';
 import { LookupTableCard } from './LookupTableCard';
 import { ManualEntryDialog } from './ManualEntryDialog';
 import { ReadNotice } from './ReadNotice';
 import { DOCUMENT_STATUS, formatDate } from './labels';
+
+/*
+  The lookup tables of a project, each only when it is needed: the server table for a project with a server module, the
+  firewall table for one with a firewall module. A table that was already uploaded keeps its card even when its module
+  is gone, so nothing uploaded disappears. With neither, the section is not drawn at all. Only a module that is missing
+  is checked for an upload; if that check fails the card is shown, and says what went wrong itself.
+*/
+function LookupCards({ project, modules }) {
+  const types = new Set((modules ?? []).map((m) => m.moduleType));
+  const server = types.has('server');
+  const firewall = types.has('firewall');
+  const { data } = useApiQuery(
+    async (a) => {
+      const exists = (read) => read().then(Boolean, () => true);
+      const [uploadedServer, uploadedFirewall] = await Promise.all([
+        server ? true : exists(() => a.getLookup(project.id)),
+        firewall ? true : exists(() => a.getFirewallPolicy(project.id)),
+      ]);
+      return { server: uploadedServer, firewall: uploadedFirewall };
+    },
+    [project.id, server, firewall],
+  );
+  return (
+    <>
+      {data?.server && <LookupTableCard project={project} />}
+      {data?.firewall && <FirewallPolicyCard project={project} />}
+    </>
+  );
+}
 
 const COLUMNS = ['Type', 'Number', 'Date', 'File', 'Status', 'Lines', ''];
 export default function DocumentsTab({ snapshot }) {
@@ -25,7 +55,7 @@ export default function DocumentsTab({ snapshot }) {
   const [editing, setEditing] = useState(null);
   const [comparing, setComparing] = useState(null);
   const [removing, setRemoving] = useState(null);
-  const { project, customer, documents, lines } = snapshot;
+  const { project, customer, documents, lines, modules } = snapshot;
   const locked = Boolean(project.intake);
   const allowed = can(actor, 'upload');
 
@@ -168,7 +198,7 @@ export default function DocumentsTab({ snapshot }) {
         </DataTable>
       </Card>
 
-      <LookupTableCard project={project} />
+      <LookupCards project={project} modules={modules} />
 
       <Dialog open={Boolean(viewing)} wide onClose={() => setViewing(null)} title={viewing?.fileName ?? ''}>
         {viewing && <DocumentViewer fileId={viewing.fileId} title={viewing.fileName} className="viewer-tall" />}

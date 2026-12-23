@@ -44,10 +44,16 @@ class Desk:
         return f"/projects/{self.project}/checklists{tail}"
 
     async def module(self, module_type: str = "server") -> str:
-        """A module record, written where the frontend's data layer writes it (the record store)."""
+        """A module record, written where the frontend's data layer writes it (the record store). A firewall also
+        gets its product line, which names the brand its checklist is chosen by."""
         ref = str(uuid.uuid4())
         async with self.database.sessions() as session, session.begin():
-            data = {"id": ref, "projectId": self.project, "moduleType": module_type}
+            data: dict[str, Any] = {"id": ref, "projectId": self.project, "moduleType": module_type}
+            if module_type == "firewall":
+                line = str(uuid.uuid4())
+                line_data = {"id": line, "title": "FortiGate FG-TEST appliance", "moduleType": module_type}
+                session.add(ProjectRecord(store="lines", id=line, project_id=uuid.UUID(self.project), data=line_data))
+                data["productLineId"] = line
             session.add(ProjectRecord(store="modules", id=ref, project_id=uuid.UUID(self.project), data=data))
         return ref
 
@@ -92,7 +98,9 @@ async def desk(make_client: Clients, database: Database) -> Desk:
     users = (await admin.get("/users")).json()
     d.eng_id = next(u["id"] for u in users if u["email"] == "eng@test.com")
     assert (await admin.put(f"/projects/{d.project}/assignments", json={"engineer_ids": [d.eng_id]})).status_code == 200
-    await published_set(database, await user_of(database, "admin@test.com"), "general")
+    admin_user = await user_of(database, "admin@test.com")
+    await published_set(database, admin_user, "general")
+    await published_set(database, admin_user, "fortigate", module_type="firewall-fortigate")
     return d
 
 
@@ -593,3 +601,113 @@ async def test_an_engineer_can_open_evidence_of_a_published_checklist_only(desk:
     for tail, status in (("content", 403), ("view", 200)):
         url = f"/projects/{desk.project}/checklist/evidence/{evidence_id}/{tail}"
         assert (await desk.eng.get(url)).status_code == status
+
+
+# the order and the names the engineer's cards share with the Admin's page
+
+
+async def saved_modules(desk: Desk, modules: list[tuple[str, str, int]]) -> list[str]:
+    """Saves an active PI, then one product line and module per (type, title, line number) through the record store, as
+    the frontend does, all modules with one `createdAt`. Returns the module ids in the order they were saved."""
+    document = str(uuid.uuid4())
+    ops: list[dict[str, Any]] = [
+        {"op": "put", "store": "documents", "id": document, "data": {"projectId": desk.project, "active": True}}
+    ]
+    refs = []
+    for module_type, title, number in modules:
+        line, ref = str(uuid.uuid4()), str(uuid.uuid4())
+        line_data = {"projectId": desk.project, "documentId": document, "title": title, "no": number}
+        module = {"projectId": desk.project, "moduleType": module_type, "productLineId": line, "createdAt": 1000}
+        ops.append({"op": "put", "store": "lines", "id": line, "data": line_data})
+        ops.append({"op": "put", "store": "modules", "id": ref, "data": module})
+        refs.append(ref)
+    saved = await desk.admin.post("/store/batch", json={"ops": ops})
+    assert saved.status_code == 204, saved.text
+    return refs
+
+
+async def admin_order(desk: Desk) -> list[str]:
+    """The module ids as the Admin's page gets them."""
+    return [m["id"] for m in (await desk.admin.get("/store/modules")).json()]
+
+
+async def cards_of(desk: Desk, client: httpx.AsyncClient) -> list[tuple[str, int, str | None]]:
+    found = (await client.get(desk.cl())).json()
+    return [(c["module_ref"], c["module_position"], c["line_title"]) for c in sorted(found, key=_position)]
+
+
+def _position(summary: dict[str, Any]) -> int:
+    return int(summary["module_position"])
+
+
+async def test_engineers_get_the_admin_module_order_not_the_order_line_order(desk: Desk) -> None:
+    # the NAS is order line 1, but the firewall was saved first, so the Admin's page shows the firewall first
+    firewall, nas = await saved_modules(desk, [("firewall", "FortiGate FG-TEST", 2), ("nas", "Test NAS", 1)])
+    await desk.published(nas)
+    await desk.published(firewall)
+    assert await admin_order(desk) == [firewall, nas]
+    assert await cards_of(desk, desk.eng) == [(firewall, 0, None), (nas, 1, None)]
+
+    # an update does not move a module
+    module = (await desk.admin.get(f"/store/modules/{firewall}")).json()
+    op = {"op": "put", "store": "modules", "id": firewall, "data": {**module, "status": "delivered"}}
+    assert (await desk.admin.post("/store/batch", json={"ops": [op]})).status_code == 204
+    assert await admin_order(desk) == [firewall, nas]
+    assert await cards_of(desk, desk.eng) == [(firewall, 0, None), (nas, 1, None)]
+
+
+async def test_two_modules_of_one_type_keep_the_admin_order_and_line_titles(desk: Desk) -> None:
+    first, second = await saved_modules(desk, [("server", "File server", 1), ("server", "Backup server", 2)])
+    await desk.published(second)  # generated in the opposite order
+    await desk.published(first)
+    expected = [(first, 0, "File server"), (second, 1, "Backup server")]
+    assert await cards_of(desk, desk.eng) == expected
+    assert await cards_of(desk, desk.admin) == expected
+
+
+async def test_a_draft_twin_still_names_the_published_one_and_is_not_sent(desk: Desk) -> None:
+    first, second = await saved_modules(desk, [("server", "File server", 1), ("server", "Backup server", 2)])
+    await desk.draft(first)
+    await desk.published(second)
+    assert await cards_of(desk, desk.eng) == [(second, 1, "Backup server")]
+    assert "File server" not in (await desk.eng.get(desk.cl())).text
+    assert (await desk.other.get(desk.cl())).status_code == 404
+
+
+async def test_migration_0014_numbers_existing_records_as_they_are_held(admin_url: str) -> None:
+    async with scratch_database(admin_url, None) as url:
+        await migrate(url, "0013")
+        engine = create_async_engine(url)
+        try:
+            project, customer = uuid.uuid4(), uuid.uuid4()
+            async with engine.begin() as conn:
+                await conn.execute(
+                    text(
+                        "INSERT INTO customers (id, number, name, data, created_at) "
+                        "VALUES (:id, 'C-1', 'Acme', '{}', now())"
+                    ),
+                    {"id": customer},
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO projects (id, number, customer_id, status, data, created_at) "
+                        "VALUES (:id, 'PRJ-2026-0001', :customer, 'in_progress', '{}', now())"
+                    ),
+                    {"id": project, "customer": customer},
+                )
+                for key in ("z-firewall", "a-nas"):
+                    await conn.execute(
+                        text(
+                            "INSERT INTO project_records (store, id, project_id, data) "
+                            "VALUES ('modules', :id, :project, '{}')"
+                        ),
+                        {"id": key, "project": project},
+                    )
+            await migrate(url, "0014")
+            async with engine.connect() as conn:
+                found = await conn.execute(text("SELECT id FROM project_records ORDER BY seq"))
+                assert list(found.scalars()) == ["z-firewall", "a-nas"]
+        finally:
+            await engine.dispose()
+        await migrate(url, "0013", down=True)
+        await migrate(url, "head")

@@ -31,14 +31,14 @@ const moduleOf = (modules, type) => modules.filter((m) => m.moduleType === type)
 describe('a mixed proforma invoice', () => {
   it('reads each line into its module', async () => {
     const { lines } = await classified();
-    // line 6: the reader ends its name before the word "Firewall", so today it needs no checklist
+    // line 6: the reader ends its name before the word "Firewall"; the bullets say it, so it is a firewall line
     expect(lines.map((l) => [l.no, l.kind, l.moduleType])).toEqual([
       [1, 'service', 'eps'],
       [2, 'subscription', 'eps'],
       [3, 'service', 'eps'],
       [4, 'subscription', 'hosted_dr'],
       [5, 'service', 'server'],
-      [6, 'service', 'none'],
+      [6, 'service', 'firewall'],
     ]);
   });
 

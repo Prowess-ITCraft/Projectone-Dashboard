@@ -463,7 +463,7 @@ async def _seed_all(database: Database) -> Any:
 
 
 async def test_the_seed_loads_the_server_set_with_its_phases_and_params(database: Database) -> None:
-    assert await _seed_all(database) == [True, True, True]
+    assert await _seed_all(database) == [True] * 6
     async with database.sessions() as session:
         server = (await session.execute(select(SopSet).where(SopSet.key == "server-installation-new"))).scalar_one()
         assert (server.key, server.work_type) == ("server-installation-new", "new")
@@ -481,16 +481,16 @@ async def test_the_seed_loads_the_server_set_with_its_phases_and_params(database
 
 
 async def test_seeding_twice_changes_nothing(database: Database) -> None:
-    assert await _seed_all(database) == [True, True, True]
+    assert await _seed_all(database) == [True] * 6
     async with database.sessions() as session:
         before = (await session.execute(select(func.count()).select_from(SopStep))).scalar_one()
-    assert await _seed_all(database) == [False, False, False]
+    assert await _seed_all(database) == [False] * 6
     async with database.sessions() as session:
         assert (
-            (await session.execute(select(func.count()).select_from(SopStep))).scalar_one() == before == 97
-        )  # 12 general, 41 server, 44 reconfiguration
-        assert (await session.execute(select(func.count()).select_from(SopSet))).scalar_one() == 3
-        assert (await session.execute(select(func.count()).select_from(SopVersion))).scalar_one() == 3
+            (await session.execute(select(func.count()).select_from(SopStep))).scalar_one() == before == 159
+        )  # 12 general, 41 server, 44 reconfiguration, 23 FortiGate, 24 Sophos, 15 NAS
+        assert (await session.execute(select(func.count()).select_from(SopSet))).scalar_one() == 6
+        assert (await session.execute(select(func.count()).select_from(SopVersion))).scalar_one() == 6
 
 
 async def test_the_sop_api_returns_the_params_and_a_server_checklist_copies_every_unconditional_step(

@@ -6,7 +6,6 @@ import { Card, EmptyState, ErrorState, LoadingState, PageHead, StatusBadge } fro
 import { useApi, useApiQuery } from '@/data/api';
 import { greetingFor } from '@/domain/dashboard';
 import { moduleLabel } from '@/domain/modules';
-import { workTypeLabel } from '@/domain/projects';
 import { formatTimestamp, pastChip } from '@/features/projects/labels';
 import { ago } from '@/lib/time';
 
@@ -31,9 +30,8 @@ function Bar({ project, label }) {
 export const projectToContinue = (active) =>
   [...active].sort((a, b) => (b.lastWorkedAt ?? 0) - (a.lastWorkedAt ?? 0) || b.assignedAt - a.assignedAt)[0];
 
-/* "Server, Reconfiguration": the modules of the project's checklists and the work type, when they are known */
-const workLabel = (p) =>
-  [p.moduleTypes.map(moduleLabel).join(' + '), p.workType ? workTypeLabel(p.workType) : ''].filter(Boolean).join(', ');
+/* "Server + NAS": the modules of the project's checklists, when they are known */
+const workLabel = (p) => p.moduleTypes.map(moduleLabel).join(' + ');
 
 function nextStepText(p) {
   const step = p.nextStep;
@@ -64,7 +62,7 @@ function Continue({ project }) {
           </h3>
         )}
         <p className="mw-sub">{nextStepText(project)}</p>
-        <Link to={`/projects/${project.id}`} className="btn">
+        <Link to={project.nextStep ? `/projects/${project.id}/checklist/next` : `/projects/${project.id}`} className="btn">
           {project.nextStep ? 'Continue' : 'Open project'}
           <ArrowRightIcon size={16} weight="bold" aria-hidden="true" />
         </Link>

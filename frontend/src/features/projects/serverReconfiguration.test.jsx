@@ -42,7 +42,7 @@ async function open({ steps, paths = [], handedOver = false }) {
   live.id = 'cl-1';
   steps.forEach((s) => api.addStep(project.id, { checklistId: 'cl-1', ...s }));
   api.server.paths[project.id] = paths;
-  renderApp(<App />, { path: `/projects/${project.id}/checklist`, api, actor: ENGINEER, session: SESSION });
+  renderApp(<App />, { path: `/projects/${project.id}/checklist/${live.id}`, api, actor: ENGINEER, session: SESSION });
   await screen.findByRole('region', { name: 'Server' });
   return { api, project };
 }
@@ -147,11 +147,15 @@ describe('Generate checklist (Admin)', () => {
   const says = { source: { line: 5, word: 'Re-configuration', snippet: 'Server AD Re-configuration: Windows...' }, more: 0 };
   const NOT_AVAILABLE = 'Reconfiguration steps for this module are not available yet';
 
-  async function open({ suggestions = { server: says }, entryPath } = {}) {
+  const NOT_AVAILABLE_BRAND = 'Checklist steps for this brand are not available yet';
+
+  async function open({ suggestions = { server: says }, entryPath, noBrand = [], draftOptions } = {}) {
     const api = makeApi({
       sops: { new: [{ title: 'Rack it' }], existing: [{ title: 'Check it' }] },
       existingFor: ['server'],
       suggestions,
+      noBrand,
+      draftOptions,
     });
     const project = await api.createProject({ customer: { name: 'Site Co' }, entryPath, actor: ADMIN });
     renderApp(<AdminChecklists snapshot={{ project, modules, lines: [] }} />, { api });
@@ -211,6 +215,53 @@ describe('Generate checklist (Admin)', () => {
     fireEvent.change(await box('Firewall'), { target: { value: 'new' } });
     await waitFor(() => expect(button('Firewall')).toBeEnabled());
     expect(within(region('Firewall')).queryByText(NOT_AVAILABLE)).not.toBeInTheDocument();
+  });
+
+  it('generates nothing for a firewall whose brand has no checklist, and says why', async () => {
+    const { api } = await open({ suggestions: {}, noBrand: ['m-fw'] });
+    await starts('Firewall', 'new');
+    expect(await within(region('Firewall')).findByText(NOT_AVAILABLE_BRAND)).toBeInTheDocument();
+    expect(button('Firewall')).toBeDisabled();
+    fireEvent.click(button('Firewall'));
+    expect(called(api, 'generateChecklist')).toEqual([]);
+    expect(within(region('Firewall')).queryByText(NOT_AVAILABLE)).not.toBeInTheDocument();
+    // the other modules are not affected
+    await waitFor(() => expect(button('Server')).toBeEnabled());
+    expect(button('NAS')).toBeEnabled();
+    expect(within(region('NAS')).queryByText(NOT_AVAILABLE_BRAND)).not.toBeInTheDocument();
+    expect(await generate(api, 'NAS')).toEqual(['m-nas', 'new']);
+  });
+
+  it('asks a firewall module "VPN needed?", pre-selected from its setup line, and sends the answer', async () => {
+    const vpn = {
+      key: 'vpn',
+      label: 'VPN needed?',
+      suggested: true,
+      matched: 'SSL VPN',
+      source: { line: 2, word: 'SSL VPN', snippet: 'SSL VPN Configuration for remote users' },
+      more: 0,
+    };
+    const { api } = await open({ suggestions: {}, draftOptions: { firewall: [vpn] } });
+    await starts('Firewall', 'new');
+    const group = await within(region('Firewall')).findByRole('group', { name: 'VPN needed? (Firewall)' });
+    expect(within(group).getByRole('button', { name: 'Yes' })).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      within(region('Firewall')).getByText(
+        "Yes adds the steps for: VPN. Suggested because line 2 says 'SSL VPN Configuration for remote users'.",
+      ),
+    ).toBeInTheDocument();
+    expect(within(region('Server')).queryByRole('group', { name: /VPN needed/ })).not.toBeInTheDocument();
+    fireEvent.click(button('Firewall'));
+    await waitFor(() => expect(called(api, 'generateChecklist')).toHaveLength(1));
+    expect(called(api, 'generateChecklist')[0].at(-1)).toEqual({ vpn: true });
+  });
+
+  it('still says reconfiguration is not available for a firewall of a known brand set to Existing setup', async () => {
+    await open({ suggestions: {}, noBrand: [] });
+    await starts('Firewall', 'new');
+    fireEvent.change(await box('Firewall'), { target: { value: 'existing' } });
+    expect(await within(region('Firewall')).findByText(NOT_AVAILABLE)).toBeInTheDocument();
+    expect(within(region('Firewall')).queryByText(NOT_AVAILABLE_BRAND)).not.toBeInTheDocument();
   });
 
   it('says so straight away when the suggestion itself has no steps', async () => {

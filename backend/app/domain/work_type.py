@@ -22,12 +22,33 @@ EXISTING_SETUP_WORDS = (
     "existing",
 )
 
-_EXISTING = re.compile(rf"\b({'|'.join(map(re.escape, EXISTING_SETUP_WORDS))})\b", re.IGNORECASE)
+# Words that do not say an existing setup for one module type. A NAS order sells "one time data migration" and "files
+# and folders migration" as part of setting up the new NAS, so "migration" means new work there.
+NEW_WORK_WORDS = {"nas": ("migration",)}
 
 
-def existing_setup_matches(lines: Iterable[tuple[int | None, list[str]]]) -> list[LineMatch]:
-    """The lines, each given as (number, texts), that suggest an existing setup. None means a new installation."""
-    return line_matches(_EXISTING, lines)
+# Ordinary wording of almost every setup line, so it says nothing about an existing setup, whatever the module type.
+_STANDARD_WORDING = re.compile(r"\bone[\s-]*time\s+data\s+migration(?:\s*,?\s*porting)?", re.IGNORECASE)
+
+
+def _words_pattern(words: Iterable[str]) -> re.Pattern[str]:
+    return re.compile(rf"\b({'|'.join(map(re.escape, words))})\b", re.IGNORECASE)
+
+
+_EXISTING = _words_pattern(EXISTING_SETUP_WORDS)
+_EXISTING_BY_MODULE = {
+    module_type: _words_pattern(w for w in EXISTING_SETUP_WORDS if w not in left_out)
+    for module_type, left_out in NEW_WORK_WORDS.items()
+}
+
+
+def existing_setup_matches(
+    lines: Iterable[tuple[int | None, list[str]]], module_type: str | None = None
+) -> list[LineMatch]:
+    """The lines, each given as (number, texts), that suggest an existing setup. None means a new installation. The
+    module type, when known, leaves out the words that mean new work for that type."""
+    plain = [(number, [_STANDARD_WORDING.sub(" ", t) for t in texts]) for number, texts in lines]
+    return line_matches(_EXISTING_BY_MODULE.get(module_type or "", _EXISTING), plain)
 
 
 def overall(work_types: Iterable[str]) -> str | None:

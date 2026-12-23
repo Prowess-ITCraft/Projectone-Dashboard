@@ -1,4 +1,4 @@
-"""Creating the first accounts: one Admin and ten engineers. Used by scripts/seed_accounts.py.
+"""Creating the first accounts: one Admin and ten engineers, or two in development. Used by scripts/seed_accounts.py.
 
 Engineers are created with the shared default password (DEFAULT_ENGINEER_PASSWORD); the Admin with the password given.
 Running it again creates nothing that already exists and never changes an existing account's password. Every account
@@ -17,6 +17,7 @@ from app.services import audit
 from app.services.auth import hash_password, is_valid_email, normalise_email, password_problem
 
 ENGINEER_COUNT = 10
+DEV_ENGINEER_COUNT = 2  # a development database needs only Engineer 01 and 02
 
 
 @dataclass
@@ -61,6 +62,7 @@ async def seed_accounts(
     admin_name: str = "Admin",
     engineer_domain: str | None = None,
     default_password: str = "",
+    engineer_count: int = ENGINEER_COUNT,
 ) -> list[Seeded]:
     email = normalise_email(admin_email)
     if not is_valid_email(email):
@@ -85,7 +87,7 @@ async def seed_accounts(
             is_default=False,
         )
     ]
-    for n in range(1, ENGINEER_COUNT + 1):
+    for n in range(1, engineer_count + 1):
         results.append(
             await _ensure(
                 session,

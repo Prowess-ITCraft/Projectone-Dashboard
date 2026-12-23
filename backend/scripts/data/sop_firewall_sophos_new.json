@@ -1,0 +1,217 @@
+{
+  "key": "firewall-sophos-installation-new",
+  "name": "Sophos XG/XGS firewall setup",
+  "module_type": "firewall-sophos",
+  "work_type": "new",
+  "version": 1,
+  "steps": [
+    {
+      "phase": "installation",
+      "title": "Plug your PC into Port1 (LAN) and the ISP into Port2 (WAN)",
+      "evidence_required": true,
+      "evidence_hint": "Photo of the cables connected"
+    },
+    {
+      "phase": "configuration",
+      "title": "Set your PC to a static IP in the same range as the firewall",
+      "evidence_required": false,
+      "params": {
+        "sub_points": [
+          "Default firewall IP is 172.16.16.16, e.g. use 172.16.16.10"
+        ]
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Open https://172.16.16.16:4444 and accept the certificate warning",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the firewall login page"
+    },
+    {
+      "phase": "configuration",
+      "title": "Start the setup wizard and set the admin password, hostname, time zone and country",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the wizard summary. Do not show any password."
+    },
+    {
+      "phase": "configuration",
+      "title": "Register or activate the license (Sophos Central or a serial number)",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the activated license. Do not show the serial number"
+    },
+    {
+      "phase": "configuration",
+      "title": "Configure the WAN as DHCP, static or PPPoE, then set the LAN IP and DHCP server",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the interfaces"
+    },
+    {
+      "phase": "configuration",
+      "title": "Set DNS servers and the default gateway if WAN isn't DHCP",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the DNS and gateway"
+    },
+    {
+      "phase": "configuration",
+      "title": "Administration > Firmware: check the firmware and update it",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the firmware version"
+    },
+    {
+      "phase": "configuration",
+      "title": "Rules and policies > Firewall rules: create LAN → WAN, allow, with Masquerade (NAT) and web filtering, IPS and app control enabled",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the firewall rule"
+    },
+    {
+      "phase": "configuration",
+      "title": "Take a backup under Backup & firmware",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot that the backup was saved. Do not upload the backup file"
+    },
+    {
+      "phase": "configuration",
+      "title": "Quick test: plug a PC into the LAN, get an IP, then ping 8.8.8.8 and browse a site",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the ping and of a site open",
+      "params": {
+        "sub_points": [
+          "If ping works but names don't resolve, it's a DNS problem"
+        ]
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Security services, Protect > Web: create or edit a web policy and block categories (Adult, Malware, Anonymizers)",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the web policy"
+    },
+    {
+      "phase": "configuration",
+      "title": "Security services, Protect > Intrusion prevention: use a policy such as lan to wan general",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the IPS policy"
+    },
+    {
+      "phase": "configuration",
+      "title": "Security services, Protect > Applications: create an app control policy and block P2P and proxy",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the app control policy"
+    },
+    {
+      "phase": "configuration",
+      "title": "Security services, Protect > Web > General settings: enable malware scanning, and add SSL/TLS inspection rules if needed",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the general settings"
+    },
+    {
+      "phase": "configuration",
+      "title": "VPN: for SSL VPN remote access, create users and a group under Authentication",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the user group. Do not show any password.",
+      "params": {
+        "when": {
+          "option": "vpn"
+        },
+        "lookup": {
+          "table": "firewall_policy",
+          "view": "vpn"
+        }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Configure > Remote access VPN > SSL VPN > Add: pick the policy, user group and permitted network resources",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the SSL VPN entry",
+      "params": {
+        "when": {
+          "option": "vpn"
+        }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Users download the client from the User Portal (https://<WAN-IP>) or from Sophos Connect",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the client connected",
+      "params": {
+        "when": {
+          "option": "vpn"
+        }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "For site-to-site, use Site-to-site VPN > IPsec and match the settings on both ends",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the IPsec connection",
+      "params": {
+        "when": {
+          "option": "vpn"
+        },
+        "optional": true,
+        "skip_with_reason": true
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Apply policy: under Rules and policies > Firewall rules, edit LAN → WAN and assign the web policy, IPS and app control",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the rule with the policies"
+    },
+    {
+      "phase": "configuration",
+      "title": "Enable Scan HTTP and decrypted HTTPS and Log firewall traffic",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the rule settings"
+    },
+    {
+      "phase": "configuration",
+      "title": "Add a rule for VPN → LAN so remote users can reach internal resources",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the VPN to LAN rule",
+      "params": {
+        "when": {
+          "option": "vpn"
+        }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Review the customer's policy sheet",
+      "evidence_required": false,
+      "params": {
+        "lookup": {
+          "table": "firewall_policy",
+          "view": "summary"
+        }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Set the internet policy for each group as per the customer's sheet",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the policies created for each group.",
+      "params": {
+        "sub_points": [
+          "Allow Internet",
+          "Bandwidth (High / Medium / Low)",
+          "Official emails",
+          "Personal emails",
+          "Skype",
+          "YouTube",
+          "Social sites",
+          "Finance and bank sites",
+          "Government sites",
+          "Sports",
+          "Software downloads"
+        ],
+        "lookup": {
+          "table": "firewall_policy",
+          "view": "policy_groups"
+        }
+      }
+    }
+  ]
+}

@@ -36,7 +36,7 @@ async function setup(steps = STEPS, { handedOver = false, removed = false, statu
   return { api, project, live };
 }
 
-const open = async (ctx, path = `/projects/${ctx.project.id}/checklist`) => {
+const open = async (ctx, path = `/projects/${ctx.project.id}/checklist/${ctx.live.id}`) => {
   renderApp(<App />, { path, api: ctx.api, actor: ENGINEER, session: SESSION });
   await screen.findByRole('heading', { level: 1, name: 'Site Co' });
 };
@@ -55,14 +55,14 @@ describe('the engineer project page', () => {
     await open(ctx, `/projects/${ctx.project.id}/documents`);
     const tabs = within(screen.getByRole('navigation', { name: 'Project sections' })).getAllByRole('link');
     expect(tabs.map((t) => t.textContent.replace(/\d+$/, ''))).toEqual(['Order lines', 'Checklist']);
-    expect(await screen.findByRole('region', { name: 'Server' })).toBeInTheDocument();
+    expect(await screen.findByRole('list', { name: 'Checklists' })).toBeInTheDocument();
     expect(screen.queryByText(NOT_ASSIGNED)).not.toBeInTheDocument();
   });
 
   it.each(['coverage', 'modules'])('redirects the %s tab to the Checklist', async (tab) => {
     const ctx = await setup();
     await open(ctx, `/projects/${ctx.project.id}/${tab}`);
-    expect(await screen.findByRole('region', { name: 'Server' })).toBeInTheDocument();
+    expect(await screen.findByRole('list', { name: 'Checklists' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /^Checklist/ })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByRole('link', { name: /Coverage|Modules/ })).not.toBeInTheDocument();
   });
@@ -199,18 +199,16 @@ describe('the engineer checklist', () => {
     expect(screen.queryByRole('button', { name: /Download/ })).not.toBeInTheDocument();
   });
 
-  it('has one Add a step button, beside the sentence about the order, and asks for the component', async () => {
+  it('has one Add a step button, beside the sentence about the order, for the open checklist only', async () => {
     const ctx = await setup();
-    const other = ctx.api.addChecklist(ctx.project.id, { status: 'published', moduleType: 'storage' });
+    const other = ctx.api.addChecklist(ctx.project.id, { status: 'published', moduleType: 'nas' });
     ctx.api.addStep(ctx.project.id, { checklistId: other.id, title: 'Create volume' });
-    await open(ctx);
+    await open(ctx, `/projects/${ctx.project.id}/checklist/${other.id}`);
     const button = await screen.findByRole('button', { name: 'Add a step' });
     expect(button.parentElement).toHaveTextContent('Steps are done in order.');
     fireEvent.click(button);
     const dialog = screen.getByRole('dialog', { name: 'Add a step' });
-    const component = within(dialog).getByLabelText('Component');
-    expect(component.options).toHaveLength(2);
-    fireEvent.change(component, { target: { value: other.id } });
+    expect(within(dialog).queryByLabelText('Component')).not.toBeInTheDocument();
     expect(within(dialog).getByLabelText('Place it after')).toHaveTextContent('After step 1: Create volume');
     expect(within(dialog).getByLabelText('Place it after')).not.toHaveTextContent('Rack the server');
     fireEvent.change(within(dialog).getByLabelText('Title'), { target: { value: 'Label the disks' } });
@@ -244,7 +242,6 @@ describe('the engineer checklist', () => {
     await open(ctx);
     fireEvent.click(await screen.findByRole('button', { name: 'Add a step' }));
     const dialog = screen.getByRole('dialog', { name: 'Add a step' });
-    expect(within(dialog).queryByLabelText('Component')).not.toBeInTheDocument(); // one component: nothing to choose
     fireEvent.change(within(dialog).getByLabelText('Title'), { target: { value: 'Earth the rack' } });
     fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'short' } });
     expect(within(dialog).getByText('5 characters, at least 10 needed')).toBeInTheDocument();

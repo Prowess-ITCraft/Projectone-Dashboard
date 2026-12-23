@@ -182,8 +182,8 @@ async def test_discarding_and_generating_again_changes_the_choice(office: Office
 async def test_a_set_without_conditions_asks_nothing_and_stores_no_options(office: Office) -> None:
     definition = server_definition(3) | {"key": "general", "module_type": None}
     await seed(office.database, definition)
-    assert await choices(office, "firewall") == []
-    assert (await generate(office, {"hyper_v": True}, "firewall")).json()["steps"] == 33
+    assert await choices(office, "nas") == []
+    assert (await generate(office, {"hyper_v": True}, "nas")).json()["steps"] == 33
     assert (await office.admin.get(base(office))).json()[0]["options"] == {}
 
 

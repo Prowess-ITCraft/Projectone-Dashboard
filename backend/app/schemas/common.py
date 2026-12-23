@@ -2,7 +2,17 @@ import uuid
 from datetime import date, datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    SerializerFunctionWrapHandler,
+    StrictBool,
+    model_serializer,
+    model_validator,
+)
+
+from app.domain import draft_options
 
 
 class HealthOut(BaseModel):
@@ -239,11 +249,17 @@ class ChecklistSummaryOut(BaseModel):
     status: str
     sop_version_id: uuid.UUID | None
     options: dict[str, bool]
+    # the question of each option in `options` that has one (Hyper-V has none)
+    option_labels: dict[str, str] = Field(default_factory=dict)
     created_at: datetime
     published_at: datetime | None
     step_count: int
     steps_done: int
     path: PathOut | None = None
+    # where the module stands on the Admin's page; none for a checklist of no current module
+    module_position: int | None = None
+    # the module's order line, sent only when the project has another module of the same type
+    line_title: str | None = None
 
 
 class ChecklistOut(BaseModel):
@@ -283,11 +299,21 @@ class StepPatch(BaseModel):
 
 
 class DraftOptionsIn(BaseModel):
-    """The choices made when generating. A key that is not listed here is refused."""
+    """The choices made when generating, by option key (`draft_options.OPTIONS`) to Yes or No. A key that is not in
+    that table, or a value that is not true or false, is refused."""
 
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="allow")
 
     hyper_v: StrictBool = False
+
+    @model_validator(mode="after")
+    def _known_and_boolean(self) -> "DraftOptionsIn":
+        for key, value in (self.model_extra or {}).items():
+            if key not in draft_options.OPTION_KEYS:
+                raise ValueError(f"Unknown option: {key[:40]}")
+            if not isinstance(value, bool):
+                raise ValueError(f"The option {key} must be true or false.")
+        return self
 
 
 class DraftOptionSourceOut(BaseModel):
@@ -307,6 +333,15 @@ class DraftOptionOut(BaseModel):
     matched: str | None
     source: DraftOptionSourceOut | None = None
     more: int = 0
+    # the question shown; Hyper-V has none here, its question is the one the screen has always had
+    label: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _without_empty_label(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data: dict[str, Any] = handler(self)
+        if data.get("label") is None:
+            data.pop("label", None)
+        return data
 
 
 class WorkTypeSuggestionOut(BaseModel):
@@ -320,10 +355,12 @@ class WorkTypeSuggestionOut(BaseModel):
 
 class DraftOptionsOut(BaseModel):
     """`work_type` is the one `available` and `options` are for: the one asked about, else the suggested one.
-    `available` is false when an existing setup has no SOP set, so nothing can be generated."""
+    `available` is false when nothing can be generated, and `unavailable` says why: "reconfiguration" (an existing
+    setup has no SOP set) or "brand" (a firewall whose brand has no checklist, or cannot be told)."""
 
     work_type: str
     available: bool
+    unavailable: str | None = None
     suggestion: WorkTypeSuggestionOut
     options: list[DraftOptionOut]
 
@@ -415,6 +452,37 @@ class LookupOut(LookupTableOut):
 
 class CurrentLookupOut(BaseModel):
     lookup: LookupOut | None
+
+
+class FirewallPolicyViewOut(BaseModel):
+    """One view of the firewall policy sheet as a table; `empty` is what to say when it has no rows."""
+
+    columns: list[str]
+    rows: list[list[str]]
+    empty: str | None = None
+
+
+class FirewallPolicyTableOut(BaseModel):
+    """A parsed firewall policy sheet: the views as tables (what steps show) and the same facts kept apart in
+    `details` (summary, policy_groups, vpn). `warnings` is empty for anyone who cannot upload."""
+
+    customer_name: str
+    location: str
+    counts: LookupCountsOut
+    warnings: list[LookupWarningOut]
+    views: dict[str, FirewallPolicyViewOut]
+    details: dict[str, Any]
+
+
+class FirewallPolicyOut(FirewallPolicyTableOut):
+    version: int
+    file_name: str
+    uploaded_by_name: str
+    uploaded_at: datetime
+
+
+class CurrentFirewallPolicyOut(BaseModel):
+    lookup: FirewallPolicyOut | None
 
 
 class CommentIn(BaseModel):

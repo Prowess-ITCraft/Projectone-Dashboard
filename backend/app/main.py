@@ -12,7 +12,21 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.gzip import DEFAULT_EXCLUDED_CONTENT_TYPES
 
-from app.api import auth, checklist, dev, health, identity, lookups, notifications, projects, sop, store, users, work
+from app.api import (
+    auth,
+    checklist,
+    dev,
+    firewall_policy,
+    health,
+    identity,
+    lookups,
+    notifications,
+    projects,
+    sop,
+    store,
+    users,
+    work,
+)
 from app.config import Settings, get_settings
 from app.db import Database, create_database
 from app.errors import AppError, error_response
@@ -140,6 +154,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     app.include_router(checklist.work_types)
     app.include_router(sop.router)
     app.include_router(lookups.router)
+    app.include_router(firewall_policy.router)
     app.include_router(work.router)
     app.include_router(notifications.router)
     app.include_router(store.router)

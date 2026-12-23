@@ -126,9 +126,12 @@ const toSummary = (c) => ({
   workType: c.work_type,
   status: c.status,
   options: c.options ?? {},
+  optionLabels: c.option_labels ?? {},
   stepCount: c.step_count,
   stepsDone: c.steps_done,
   path: toPath(c.path ?? null),
+  modulePosition: c.module_position,
+  lineTitle: c.line_title ?? null,
   publishedAt: c.published_at ? Date.parse(c.published_at) : null,
 });
 
@@ -147,6 +150,10 @@ const toLookup = (l) =>
     uploadedByName: l.uploaded_by_name,
     uploadedAt: Date.parse(l.uploaded_at),
   };
+
+/* The firewall policy sheet: the same shape, with the facts kept apart in `details` and a plain `empty` text per view */
+const toFirewallPolicyTable = (t) => ({ ...toLookupTable(t), details: t.details });
+const toFirewallPolicy = (l) => l && { ...toLookup(l), details: l.details };
 
 async function fileToBase64(file) {
   const bytes = new Uint8Array(await file.arrayBuffer());
@@ -194,6 +201,7 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
   };
   const stepPath = (projectId, stepId) => `/projects/${projectId}/checklist/steps/${stepId}`;
   const lookupPath = (projectId) => `/projects/${projectId}/lookups/domain`;
+  const firewallPolicyPath = (projectId) => `/projects/${projectId}/lookups/firewall_policy`;
   const lookupBody = async (file) => ({ name: file.name, content: await fileToBase64(file) });
 
   return Object.assign(api, {
@@ -215,7 +223,13 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
       if (workType) query.set('work_type', workType);
       const r = await client.get(`${checklistsPath(projectId)}/draft-options?${query}`);
       const { work_type: suggested, source, more } = r.suggestion;
-      return { workType: r.work_type, available: r.available, suggestion: { workType: suggested, source, more }, options: r.options };
+      return {
+        workType: r.work_type,
+        available: r.available,
+        unavailable: r.unavailable ?? null,
+        suggestion: { workType: suggested, source, more },
+        options: r.options,
+      };
     },
     /* One work type per project: { projectId: 'new' | 'existing' | 'mixed' | null }. Admin only. */
     listWorkTypes: async () => Object.fromEntries((await client.get('/work-types')).map((r) => [r.project_id, r.work_type])),
@@ -250,6 +264,11 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
     getLookup: async (projectId) => toLookup((await client.get(lookupPath(projectId))).lookup),
     previewLookup: async (projectId, file) => toLookupTable(await client.post(`${lookupPath(projectId)}/preview`, await lookupBody(file))),
     saveLookup: async (projectId, file) => changed(client.post(lookupPath(projectId), await lookupBody(file))),
+    /* The customer's firewall policy sheet, beside the lookup sheet and with the same rules. */
+    getFirewallPolicy: async (projectId) => toFirewallPolicy((await client.get(firewallPolicyPath(projectId))).lookup),
+    previewFirewallPolicy: async (projectId, file) =>
+      toFirewallPolicyTable(await client.post(`${firewallPolicyPath(projectId)}/preview`, await lookupBody(file))),
+    saveFirewallPolicy: async (projectId, file) => changed(client.post(firewallPolicyPath(projectId), await lookupBody(file))),
 
     /* An engineer's own extra steps; deleting one uses deleteStep above */
     addOwnStep: (projectId, checklistId, { title, instructions, reason, afterStepId }) =>

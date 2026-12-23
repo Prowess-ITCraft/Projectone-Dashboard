@@ -728,6 +728,53 @@
       align-items: flex-start;
     }
   }
+  /* the engineer's list of checklists: one card each, side by side where there is room, stacked on a phone */
+  .ck-cards {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr));
+    gap: var(--space-14);
+  }
+  .ck-card {
+    display: flex;
+    align-items: center;
+    gap: var(--space-12);
+    height: 100%;
+    padding: var(--space-14) var(--space-16);
+    background: var(--card);
+    border: 1px solid var(--glass-bd);
+    border-radius: var(--rad-card);
+    box-shadow: var(--rim), var(--shadow);
+    color: var(--ink);
+    text-decoration: none;
+    transition: background-color 120ms ease;
+  }
+  .ck-card:hover,
+  .ck-card:focus-visible {
+    background: var(--hover);
+  }
+  .ck-card:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  .ck-card-main {
+    flex: 1;
+    display: grid;
+    gap: var(--space-4);
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .ck-card-main .num {
+    color: var(--mut);
+    font-size: var(--fs-label);
+  }
+  .ck-back {
+    align-self: flex-start;
+    justify-self: start;
+    margin-bottom: 0;
+  }
   .ck-bar {
     width: 100%;
     height: 6px;

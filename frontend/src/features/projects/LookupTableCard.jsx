@@ -29,7 +29,7 @@ function Warnings({ warnings }) {
 /* What saving would give, before anything is stored */
 function Preview({ file, table, busy, onSave, onCancel }) {
   return (
-    <section className="stack" aria-label="Preview of the lookup table">
+    <section className="stack" aria-label="Preview of the server lookup table">
       <p>
         <b>{file.name}</b>: {count(table.counts.users, 'user')}, {count(table.counts.departments, 'department')},{' '}
         {count(table.counts.locations, 'location section')}.
@@ -63,7 +63,7 @@ function Saved({ lookup }) {
         </p>
       </div>
       {lookup.warnings.length > 0 && <Warnings warnings={lookup.warnings} />}
-      <div className="lk-tabs" role="tablist" aria-label="Views of the lookup table">
+      <div className="lk-tabs" role="tablist" aria-label="Views of the server lookup table">
         {LOOKUP_VIEWS.map(([key, label]) => (
           <button
             key={key}
@@ -83,7 +83,7 @@ function Saved({ lookup }) {
 }
 
 /*
-  The Admin's lookup table of a project: the filled Excel sheet, uploaded as it is, at any time while the project is in
+  The Admin's server lookup table of a project: the filled Excel sheet, uploaded as it is, at any time while the project is in
   progress. It is previewed first; saving makes a new version. It never touches a checklist.
 */
 export function LookupTableCard({ project }) {
@@ -113,11 +113,11 @@ export function LookupTableCard({ project }) {
   };
 
   return (
-    <section aria-label="Lookup table">
-      <Card title="Lookup table" hint={lookup ? undefined : 'Customer details for the checklist steps'}>
+    <section aria-label="Server lookup table">
+      <Card title="Server lookup table" hint={lookup ? undefined : 'Customer details for the checklist steps'}>
         <div className="stack">
           {(problem || state.error) && <Notice tone="error">{problem || state.error}</Notice>}
-          {loading && <LoadingState label="Loading the lookup table" />}
+          {loading && <LoadingState label="Loading the server lookup table" />}
           {!loading && error && (
             <Notice
               tone="error"
@@ -127,11 +127,11 @@ export function LookupTableCard({ project }) {
                 </button>
               }
             >
-              The lookup table could not be loaded. {error.message}
+              The server lookup table could not be loaded. {error.message}
             </Notice>
           )}
           {data && !lookup && !pending && (
-            <p className="note">No lookup table yet. Upload the filled sheet as it is: Excel (.xlsx) or CSV (.csv), up to 5 MB.</p>
+            <p className="note">No server lookup table yet. Upload the filled sheet as it is: Excel (.xlsx) or CSV (.csv), up to 5 MB.</p>
           )}
           {data && mayUpload && !pending && (
             <div className="action-row">

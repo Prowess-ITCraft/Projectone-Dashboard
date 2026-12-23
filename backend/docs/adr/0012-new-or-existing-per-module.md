@@ -34,6 +34,12 @@ and confirmed by the Admin.
 ## Consequences
 
 - A firewall or NAS that is being reconfigured gets no checklist until such a SOP set is written.
+- A new firewall gets the set of its brand, `firewall-fortigate` or `firewall-sophos`, read from the words of its main
+  product line first and then the lines paired to it (`domain/firewall_brand.py`, the brand words of the pairing in the
+  frontend). A firewall whose brand is not one of these, or cannot be told, gets no checklist and never the general
+  set: the screen says "Checklist steps for this brand are not available yet" and the server answers 404
+  `checklist_brand_not_available`. A NAS uses the set of module type `nas`. Two firewalls in one PI are two modules,
+  each with its own set.
 - The words are a plain match: "integration with the existing network" also suggests an existing setup. The Admin decides.
 - Any server service line without a server product now makes a Server module, not only a reconfiguration one.
 - Purchase orders are not read for the suggestion, as for the Hyper-V one (ADR 0009).

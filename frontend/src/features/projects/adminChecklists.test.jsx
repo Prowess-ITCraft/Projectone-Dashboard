@@ -153,6 +153,50 @@ describe("the Admin's checklists", () => {
     });
   });
 
+  describe('the options of a firewall or NAS checklist', () => {
+    const VPN = {
+      key: 'vpn',
+      label: 'VPN needed?',
+      suggested: true,
+      matched: 'SSL VPN',
+      source: { line: 2, word: 'SSL VPN', snippet: '...SSL VPN...' },
+      more: 0,
+    };
+    const BANDWIDTH = { key: 'bandwidth', label: 'Bandwidth allocation needed?', suggested: false, matched: null, source: null, more: 0 };
+    const group = (scope, name) => within(scope).findByRole('group', { name: `${name} (Server)` });
+    const pressed = (g, name) => within(g).getByRole('button', { name }).getAttribute('aria-pressed');
+
+    it('asks each option with its own question, pre-selected from the PI with the reason, and sends every answer', async () => {
+      const ctx = await setup({ draftOptions: { server: [VPN, BANDWIDTH] } });
+      show(ctx);
+      const server = await block('Server');
+      expect(pressed(await group(server, 'VPN needed?'), 'Yes')).toBe('true');
+      expect(pressed(await group(server, 'Bandwidth allocation needed?'), 'No')).toBe('true');
+      expect(within(server).getByText(/Suggested because line 2 says '...SSL VPN...'/)).toBeInTheDocument();
+      expect(within(server).queryByRole('group', { name: /Hyper-V needed/ })).not.toBeInTheDocument();
+      click(await group(server, 'Bandwidth allocation needed?'), 'Yes');
+      click(await group(server, 'VPN needed?'), 'No');
+      click(server, 'Generate checklist');
+      await waitFor(() => expect(called(ctx, 'generateChecklist')).toHaveLength(1));
+      expect(called(ctx, 'generateChecklist')[0].at(-1)).toEqual({ vpn: false, bandwidth: true });
+      const shown = await block('Server');
+      expect(await within(shown).findByText('VPN: not included (chosen by Admin when generated)')).toBeInTheDocument();
+      expect(within(shown).getByText('Bandwidth allocation: included')).toBeInTheDocument();
+    });
+
+    it('keeps Hyper-V and the other options apart', async () => {
+      const hyperV = { key: 'hyper_v', suggested: true, matched: 'VM' };
+      const ctx = await setup({ draftOptions: { server: [hyperV, VPN] } });
+      show(ctx);
+      const server = await block('Server');
+      await within(server).findByRole('group', { name: 'Hyper-V needed for Server?' });
+      expect(await group(server, 'VPN needed?')).toBeInTheDocument();
+      click(server, 'Generate checklist');
+      await waitFor(() => expect(called(ctx, 'generateChecklist')).toHaveLength(1));
+      expect(called(ctx, 'generateChecklist')[0].at(-1)).toEqual({ hyper_v: true, vpn: true });
+    });
+  });
+
   it('says clearly when no SOP matches', async () => {
     const ctx = await setup();
     delete ctx.api.server.sops.new;

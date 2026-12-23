@@ -59,6 +59,8 @@ describe('customer page', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Alpha Industries' })).toBeInTheDocument();
     expect(screen.getByText('Mumbai office')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'PRJ-2627-0001' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Stage' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Work type' })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     fireEvent.change(screen.getByLabelText('GSTIN'), { target: { value: '123' } });

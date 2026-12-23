@@ -10,6 +10,7 @@ import base64
 import binascii
 import hashlib
 import uuid
+from collections.abc import Callable
 from typing import Any
 
 from sqlalchemy import select
@@ -33,14 +34,16 @@ MEDIA_TYPES = {
 
 
 async def _need_admin(session: AsyncSession, user: User) -> None:
-    await require(session, user, "manage_lookup", "Only an Admin can upload the lookup table.")
+    await require(session, user, "manage_lookup", "Only an Admin can upload the server lookup table.")
 
 
 def _clean_name(name: str) -> str:
     return "".join(c for c in name if c.isprintable() and c not in "/\\").strip()[:200] or "lookup"
 
 
-async def _read(name: str, content_b64: str) -> tuple[bytes, str, dict[str, Any]]:
+async def _read(
+    name: str, content_b64: str, parse: Callable[[str, bytes], tuple[str, dict[str, Any]]] = sheets.parse
+) -> tuple[bytes, str, dict[str, Any]]:
     # the encoded text is about a third larger than the file; refuse an oversized one before decoding it
     if len(content_b64) > sheets.MAX_BYTES * 4 // 3 + 8:
         raise AppError("file_too_large", "This file is larger than 5 MB.", status=413)
@@ -50,7 +53,7 @@ async def _read(name: str, content_b64: str) -> tuple[bytes, str, dict[str, Any]
         raise AppError("invalid_file", "The file could not be read.", status=400) from exc
     try:
         # reading a large sheet takes a while, so not on the event loop
-        kind, table = await asyncio.to_thread(sheets.parse, name, content)
+        kind, table = await asyncio.to_thread(parse, name, content)
         return content, kind, table
     except sheets.LookupFileError as exc:
         raise AppError(exc.code, exc.message, status=exc.status) from None
@@ -73,11 +76,11 @@ async def preview(session: AsyncSession, user: User, name: str, content_b64: str
     return LookupTableOut.model_validate(_table_out(table, sheets.warnings(table)))
 
 
-async def _latest(session: AsyncSession, project_id: uuid.UUID) -> ProjectLookup | None:
+async def _latest(session: AsyncSession, project_id: uuid.UUID, kind: str = DOMAIN) -> ProjectLookup | None:
     return (
         await session.execute(
             select(ProjectLookup)
-            .where(ProjectLookup.project_id == project_id, ProjectLookup.kind == DOMAIN)
+            .where(ProjectLookup.project_id == project_id, ProjectLookup.kind == kind)
             .order_by(ProjectLookup.version.desc())
             .limit(1)
         )
@@ -157,7 +160,7 @@ async def save(session: AsyncSession, user: User, project: Project, name: str, c
     await _alert(session, project, version)
     saved = await current(session, user, project)
     if saved is None:  # not reachable: the row was just written
-        raise AppError("not_saved", "The lookup table could not be saved.", status=500)
+        raise AppError("not_saved", "The server lookup table could not be saved.", status=500)
     return saved
 
 

@@ -1,0 +1,214 @@
+{
+  "key": "firewall-fortigate-installation-new",
+  "name": "FortiGate firewall setup",
+  "module_type": "firewall-fortigate",
+  "work_type": "new",
+  "version": 1,
+  "steps": [
+    {
+      "phase": "installation",
+      "title": "Plug the ISP into the WAN port and your PC into a LAN/mgmt port (or port1 on small models)",
+      "evidence_required": true,
+      "evidence_hint": "Photo of the ISP and PC cables connected"
+    },
+    {
+      "phase": "configuration",
+      "title": "Set your PC to a static IP in the same range as the firewall",
+      "evidence_required": false,
+      "params": {
+        "sub_points": [
+          "Default is 192.168.1.99, so use 192.168.1.10"
+        ]
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Open https://192.168.1.99, log in as admin with a blank password, and set a new password when prompted",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the firewall dashboard after login. Do not show any password."
+    },
+    {
+      "phase": "configuration",
+      "title": "System > Firmware: upgrade to the recommended version",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the firmware version"
+    },
+    {
+      "phase": "configuration",
+      "title": "System > Settings: set the hostname, time zone and NTP",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the settings"
+    },
+    {
+      "phase": "configuration",
+      "title": "Network > Interfaces: set WAN to DHCP, static or PPPoE. Set the LAN IP and enable the DHCP server",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the interfaces"
+    },
+    {
+      "phase": "configuration",
+      "title": "Network > DNS: set DNS servers (e.g. 8.8.8.8)",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the DNS settings"
+    },
+    {
+      "phase": "configuration",
+      "title": "Network > Static Routes: add 0.0.0.0/0 via the WAN gateway (skip if DHCP provides it)",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the static route, or of the DHCP gateway if skipped"
+    },
+    {
+      "phase": "configuration",
+      "title": "Policy & Objects > Firewall Policy: create LAN → WAN",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the policy",
+      "params": {
+        "sub_points": [
+          "Source all, destination all, service ALL, NAT enabled",
+          "Add security profiles (AV, Web Filter, IPS)"
+        ]
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Register the license on FortiCare, then take a config backup (admin menu > Configuration > Backup)",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the FortiCare registration and of the backup saved. Do not upload the backup file or show the licence key",
+      "params": {
+        "sub_points": [
+          "Register the license on FortiCare",
+          "Take a config backup: admin menu > Configuration > Backup"
+        ]
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Quick test: plug a PC into the LAN, get an IP, then ping 8.8.8.8 and browse a site",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the ping and of a site open",
+      "params": {
+        "sub_points": [
+          "If ping works but names don't resolve, it's a DNS problem"
+        ]
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Security profiles, Antivirus: edit the default profile, set it to block, and enable the inspection mode you want (flow-based is faster)",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the antivirus profile"
+    },
+    {
+      "phase": "configuration",
+      "title": "Security profiles, Web Filter: create a profile, block categories (Adult, Malware, Proxy Avoidance, Gambling), and enable Safe Search",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the web filter profile"
+    },
+    {
+      "phase": "configuration",
+      "title": "Security profiles, Application Control: block P2P, proxy and other risky categories",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the application control profile"
+    },
+    {
+      "phase": "configuration",
+      "title": "Security profiles, IPS: use the default sensor, or add filters for critical and high severity",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the IPS sensor"
+    },
+    {
+      "phase": "configuration",
+      "title": "Security profiles, SSL Inspection: use certificate-inspection to start. Use deep-inspection only after installing the FortiGate CA on client PCs",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the SSL inspection profile"
+    },
+    {
+      "phase": "configuration",
+      "title": "SSL VPN or IPsec remote access: create a user under User & Authentication > User Definition, then add them to a group",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the user group. Do not show any password.",
+      "params": {
+        "when": {
+          "option": "vpn"
+        },
+        "lookup": {
+          "table": "firewall_policy",
+          "view": "vpn"
+        }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Remote access VPN: for SSL VPN or for IPsec",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the VPN settings that were used",
+      "params": {
+        "sub_points": [
+          "For SSL VPN, go to VPN > SSL-VPN Settings, pick the WAN interface, port (e.g. 10443) and the user group",
+          "For IPsec, use VPN > IPsec Wizard > Remote Access (FortiClient)"
+        ],
+        "when": {
+          "option": "vpn"
+        }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Create a policy from the VPN interface to LAN with the VPN group as source",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the VPN to LAN policy",
+      "params": {
+        "when": {
+          "option": "vpn"
+        }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Apply policy: in Firewall Policy, edit LAN → WAN, enable the profiles above, and set logging to All Sessions",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the policy with the profiles and logging"
+    },
+    {
+      "phase": "configuration",
+      "title": "Put specific policies above general ones, and keep the implicit deny at the bottom",
+      "evidence_required": false
+    },
+    {
+      "phase": "configuration",
+      "title": "Review the customer's policy sheet",
+      "evidence_required": false,
+      "params": {
+        "lookup": {
+          "table": "firewall_policy",
+          "view": "summary"
+        }
+      }
+    },
+    {
+      "phase": "configuration",
+      "title": "Set the internet policy for each group as per the customer's sheet",
+      "evidence_required": true,
+      "evidence_hint": "Screenshot of the policies created for each group.",
+      "params": {
+        "sub_points": [
+          "Allow Internet",
+          "Bandwidth (High / Medium / Low)",
+          "Official emails",
+          "Personal emails",
+          "Skype",
+          "YouTube",
+          "Social sites",
+          "Finance and bank sites",
+          "Government sites",
+          "Sports",
+          "Software downloads"
+        ],
+        "lookup": {
+          "table": "firewall_policy",
+          "view": "policy_groups"
+        }
+      }
+    }
+  ]
+}
