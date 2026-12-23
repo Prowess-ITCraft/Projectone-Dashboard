@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowRightIcon, MoonIcon, SunIcon } from '@phosphor-icons/react';
-import { FormField, Notice } from '@/components';
+import { Copyright, FormField, Notice } from '@/components';
 import { demoAccount, useSession } from '@/app/session';
 import { homeFor } from '@/app/navigation';
 import { LOGO } from '@/lib/logo';
@@ -117,6 +117,7 @@ export default function LoginPage() {
             </div>
           )}
           <p className="login-foot">No account? Ask your Admin.</p>
+          <Copyright className="login-copyright" />
         </div>
       </main>
       <aside className="login-aside">

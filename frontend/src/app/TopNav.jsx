@@ -98,7 +98,7 @@ export function TopNav({ groups, activeId, home, dark, onToggleTheme, onSearch, 
           {dark ? <SunIcon size={18} aria-hidden="true" /> : <MoonIcon size={18} aria-hidden="true" />}
         </button>
         <NotificationBell />
-        <ProfileMenu onReset={onReset} />
+        <ProfileMenu onReset={onReset} showCopyright />
       </div>
     </header>
   );

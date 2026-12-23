@@ -47,6 +47,21 @@
     border-radius: var(--rad-full);
     padding: 0 var(--space-8);
   }
+  /* the copyright line: small, muted and in the flow, so it never covers anything */
+  .copyright {
+    margin: 0;
+    color: var(--mut);
+    font-size: var(--fs-small);
+    line-height: 1.4;
+  }
+  .login-copyright {
+    margin-top: var(--space-22);
+  }
+  .profile-copyright {
+    margin-top: var(--space-4);
+    padding: var(--space-8) var(--space-10) var(--space-4);
+    border-top: 1px solid var(--line);
+  }
   .back {
     display: inline-flex;
     align-items: center;
