@@ -59,7 +59,7 @@ export default function EngineerProjectPage() {
       <TabNav items={tabs} label="Project sections" />
       <Routes>
         <Route path="lines" element={<WorkLinesTab lines={lines} />} />
-        <Route path="checklist/:checklistId?" element={<ChecklistTab projectId={project.id} lines={lines} viewOnly={viewOnly} />} />
+        <Route path="checklist/:checklistId?" element={<ChecklistTab projectId={project.id} viewOnly={viewOnly} />} />
         <Route path="*" element={<Navigate to={`${base}/checklist`} replace />} />
       </Routes>
     </>

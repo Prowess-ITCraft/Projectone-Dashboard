@@ -8,23 +8,26 @@ const SESSION = { id: ENGINEER.id, email: 'eng@test.com', name: ENGINEER.name, r
 const ACCOUNT = { id: ENGINEER.id, name: ENGINEER.name, email: 'eng@test.com', role: 'engineer' };
 const done = { state: 'complete', completedByName: 'Ravi', completedAt: 0 };
 
-/* Made in the opposite order to the order lines, so the cards have to be put in the Admin's order */
+/*
+  Made in another order than the Admin's page shows the modules, so the cards have to follow the positions the server
+  sends. The order lines are in a third order, which must make no difference.
+*/
 async function setup({ assigned = true } = {}) {
   const api = makeApi({ users: [ACCOUNT] });
   api.server.me = ACCOUNT;
   const project = await api.createProject({ customer: { name: 'Lantern Works' }, entryPath: 'new_infra', actor: ADMIN });
   if (assigned) api.assign(project.id, ENGINEER.id);
-  const add = (moduleType, status, steps) => {
-    const made = api.addChecklist(project.id, { status, moduleType });
+  const add = (moduleType, status, steps, modulePosition) => {
+    const made = api.addChecklist(project.id, { status, moduleType, moduleRef: `m-${moduleType}`, modulePosition });
     steps.forEach(([title, more]) => api.addStep(project.id, { checklistId: made.id, title, ...more }));
     return made;
   };
-  const nas = add('nas', 'published', [['Fit the drives'], ['Create the share']]);
-  const firewall = add('firewall', 'published', [['Power on the firewall', done], ['Set the rules']]);
-  const server = add('server', 'published', [['Rack the server', done]]);
-  const draft = add('domain_controller', 'draft', [['Secret draft step']]);
+  const nas = add('nas', 'published', [['Fit the drives'], ['Create the share']], 1);
+  const firewall = add('firewall', 'published', [['Power on the firewall', done], ['Set the rules']], 0);
+  const server = add('server', 'published', [['Rack the server', done]], 2);
+  const draft = add('domain_controller', 'draft', [['Secret draft step']], 3);
   const line = (number, module) => ({ id: `l${number}`, number, description: `Item ${number}`, module, kind: 'product', pairing: null });
-  api.server.lines[project.id] = [line(1, 'firewall'), line(2, 'nas'), line(3, 'server'), line(4, 'domain_controller')];
+  api.server.lines[project.id] = [line(1, 'nas'), line(2, 'server'), line(3, 'firewall'), line(4, 'domain_controller')];
   return { api, project, nas, firewall, server, draft, base: `/projects/${project.id}/checklist` };
 }
 
@@ -61,6 +64,36 @@ describe('the engineer checklist cards', () => {
     expect(links[0]).toHaveAttribute('href', `${ctx.base}/${ctx.firewall.id}`);
     expect(screen.queryByText(/Domain controller|Secret draft step|Set the rules/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add a step' })).not.toBeInTheDocument();
+  });
+
+  it('names two modules of one type by their order lines, in the order of the Admin page', async () => {
+    const ctx = await setup();
+    // generated in the opposite order to the one the Admin's page shows them in
+    for (const [title, modulePosition] of [
+      ['Backup server', 5],
+      ['File server', 4],
+    ]) {
+      const made = ctx.api.addChecklist(ctx.project.id, {
+        status: 'published',
+        moduleType: 'server',
+        moduleRef: `m-${modulePosition}`,
+        modulePosition,
+        lineTitle: title,
+      });
+      ctx.api.addStep(ctx.project.id, { checklistId: made.id, title: `Rack the ${title}` });
+    }
+    open(ctx);
+    const names = (await cards()).map((l) => l.querySelector('b').textContent);
+    expect(names).toEqual(['Firewall', 'NAS', 'Server', 'Server: File server', 'Server: Backup server']);
+  });
+
+  it('puts a checklist of no current module last, named as on the Admin page', async () => {
+    const ctx = await setup();
+    const gone = ctx.api.server.checklists[ctx.project.id].find((c) => c.id === ctx.nas.id);
+    gone.modulePosition = null;
+    open(ctx);
+    const names = (await cards()).map((l) => l.querySelector('b').textContent);
+    expect(names).toEqual(['Firewall', 'Server', 'NAS (no longer in the order)']);
   });
 
   it('counts a step awaiting evidence as started', async () => {

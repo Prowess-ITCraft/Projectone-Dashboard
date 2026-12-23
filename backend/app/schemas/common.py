@@ -256,6 +256,10 @@ class ChecklistSummaryOut(BaseModel):
     step_count: int
     steps_done: int
     path: PathOut | None = None
+    # where the module stands on the Admin's page; none for a checklist of no current module
+    module_position: int | None = None
+    # the module's order line, sent only when the project has another module of the same type
+    line_title: str | None = None
 
 
 class ChecklistOut(BaseModel):

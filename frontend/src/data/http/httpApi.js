@@ -130,6 +130,8 @@ const toSummary = (c) => ({
   stepCount: c.step_count,
   stepsDone: c.steps_done,
   path: toPath(c.path ?? null),
+  modulePosition: c.module_position,
+  lineTitle: c.line_title ?? null,
   publishedAt: c.published_at ? Date.parse(c.published_at) : null,
 });
 

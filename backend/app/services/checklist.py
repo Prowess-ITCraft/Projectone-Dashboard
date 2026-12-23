@@ -34,6 +34,7 @@ import hashlib
 import io
 import re
 import uuid
+from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
 
@@ -229,14 +230,44 @@ async def _visible(
     return [(o, sorted((r for r in rows if r.checklist_id == o.id), key=_order)) for o in owners]
 
 
+async def _module_places(session: AsyncSession, project_id: uuid.UUID) -> dict[str, tuple[int, str | None]]:
+    """Each module of the project: its place on the Admin's page and, when another module has the same type, the title
+    of its order line, which is how that page tells the two apart. It follows what the Admin's screen does with the
+    same records: modules by `createdAt`, ties in the order they were saved."""
+    query = (
+        select(ProjectRecord)
+        .where(ProjectRecord.project_id == project_id, ProjectRecord.store.in_(("documents", "lines", "modules")))
+        .order_by(ProjectRecord.seq)
+    )
+    records = list((await session.execute(query)).scalars())
+    active = {r.id for r in records if r.store == "documents" and r.data.get("active")}
+    active -= {r.id for r in records if r.store == "documents" and r.data.get("pendingDuplicate")}
+    titles = {
+        r.id: str(r.data.get("title") or "")
+        for r in records
+        if r.store == "lines" and not r.data.get("archived") and r.data.get("documentId") in active
+    }
+    modules = sorted((r for r in records if r.store == "modules"), key=lambda r: r.data.get("createdAt") or 0)
+    of_type = Counter(r.data.get("moduleType") for r in modules)
+    return {
+        r.id: (
+            place,
+            (titles.get(str(r.data.get("productLineId"))) or None) if of_type[r.data.get("moduleType")] > 1 else None,
+        )
+        for place, r in enumerate(modules)
+    }
+
+
 async def list_checklists(session: AsyncSession, user: User, project: Project) -> list[ChecklistSummaryOut]:
     out: list[ChecklistSummaryOut] = []
     groups = await _visible(session, user, project)
     live = await live_params(
         session, {s.sop_version_id for _, g in groups for s in g if s.sop_version_id and not s.added_by}
     )
+    places = await _module_places(session, project.id)
     for owner, steps in groups:
         shown = [st for st in steps if st.applies]  # a step hidden on this path is not counted
+        place, line_title = places.get(owner.module_ref or "", (None, None))
         out.append(
             ChecklistSummaryOut(
                 id=owner.id,
@@ -252,6 +283,8 @@ async def list_checklists(session: AsyncSession, user: User, project: Project) -
                 step_count=len(shown),
                 steps_done=sum(1 for st in shown if st.state == COMPLETE),
                 path=_path_out(owner.id, reconfiguration.evaluate(_path_steps(steps, live))),
+                module_position=place,
+                line_title=line_title,
             )
         )
     return out

@@ -14,17 +14,26 @@ import { useStepLookup } from './lookup/useStepLookup';
 
 export const NO_STEPS = 'No checklist yet. It appears here once your Admin publishes it.';
 
-/* One block per published checklist, named after its module; two of one module type are numbered */
+/*
+  What a checklist is called, the same words as on the Admin's page: the module's type, with the order line when the
+  project has two of that type. The server says where the module stands: `modulePosition` is null for a checklist of
+  no current module.
+*/
+function nameOf({ moduleType, moduleRef, modulePosition, lineTitle }) {
+  if (!moduleType || (modulePosition === null && !moduleRef)) return 'Whole project';
+  if (modulePosition === null) return `${moduleLabel(moduleType)} (no longer in the order)`;
+  return lineTitle ? `${moduleLabel(moduleType)}: ${lineTitle}` : moduleLabel(moduleType);
+}
+
+/* One block per published checklist, in the order they were made */
 function blocksOf(checklists, steps, paths = []) {
-  const names = checklists.map((c) => (c.moduleType ? moduleLabel(c.moduleType) : 'Whole project'));
-  return checklists.map((checklist, i) => {
-    const twins = names.filter((n) => n === names[i]).length > 1;
+  return checklists.map((checklist) => {
     // a step that does not apply on this path is not shown and not counted
     const own = steps.filter((s) => s.checklistId === checklist.id);
     const shown = own.filter((s) => s.applies !== false);
     return {
       checklist,
-      name: twins ? `${names[i]} ${names.slice(0, i + 1).filter((n) => n === names[i]).length}` : names[i],
+      name: nameOf(checklist),
       steps: shown,
       hidden: own.length - shown.length,
       path: paths.find((p) => p.checklistId === checklist.id) ?? null,
@@ -32,17 +41,8 @@ function blocksOf(checklists, steps, paths = []) {
   });
 }
 
-/*
-  Where a module comes in the Admin's order. Modules are made from the order lines, one for each product or
-  subscription that is not paired to another line, so the first such line of a type places it. A module made only from
-  service lines comes after those, then one that is no longer in the order, then a whole-project checklist.
-*/
-function rankOf(type, lines) {
-  if (!type) return lines.length + 2;
-  const own = lines.findIndex((l) => l.module === type && l.kind !== 'service' && !l.pairing);
-  if (own >= 0) return own;
-  return lines.some((l) => l.module === type) ? lines.length : lines.length + 1;
-}
+/* The Admin's order of modules, then the checklists of no current module, oldest first */
+const placeOf = ({ checklist }) => checklist.modulePosition ?? Number.MAX_SAFE_INTEGER;
 
 /* In the address in place of a checklist id: the checklist that holds the next step to do (the Continue button) */
 export const NEXT = 'next';
@@ -52,7 +52,7 @@ export const NEXT = 'next';
   (`checklist/:checklistId`). The server decides what is allowed; the
   screen only leaves out what cannot work, including every write control on a handed-over (view only) project.
 */
-export default function ChecklistTab({ projectId, lines = [], viewOnly = false }) {
+export default function ChecklistTab({ projectId, viewOnly = false }) {
   const { checklistId } = useParams();
   const { actor } = useActor();
   const api = useApi();
@@ -81,9 +81,8 @@ export default function ChecklistTab({ projectId, lines = [], viewOnly = false }
     comment: can(actor, 'comment_step'),
     add: can(actor, 'add_step'),
   };
-  // named in the order they were made, so "Server 1" stays Server 1, then put in the Admin's order
   const made = blocksOf(data.checklists, data.steps, data.paths);
-  const blocks = [...made].sort((a, b) => rankOf(a.checklist.moduleType, lines) - rankOf(b.checklist.moduleType, lines));
+  const blocks = [...made].sort((a, b) => placeOf(a) - placeOf(b));
   const list = `/projects/${projectId}/checklist`;
 
   if (checklistId === NEXT) {

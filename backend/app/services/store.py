@@ -151,7 +151,7 @@ class Store:
                 sites = sites.where(Site.id.in_({i for i in found if i is not None}))
             return [s.data for s in (await self.session.execute(sites)).scalars()]
         if store in PROJECT_RECORD_STORES:
-            records = select(ProjectRecord).where(ProjectRecord.store == store)
+            records = select(ProjectRecord).where(ProjectRecord.store == store).order_by(ProjectRecord.seq)
             if visible is not None:
                 records = records.where(ProjectRecord.project_id.in_(visible))
             return [r.data for r in (await self.session.execute(records)).scalars()]
