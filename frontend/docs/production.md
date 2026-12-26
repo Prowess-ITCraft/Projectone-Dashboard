@@ -4,12 +4,16 @@
 database. Its project name is `projectone-prod`, so it shares no container or volume with the development setup.
 Development does not change: `docker compose up` still starts the dev server.
 
-|               | Development             | This setup                        |
-| ------------- | ----------------------- | --------------------------------- |
-| Address       | `http://localhost:9555` | `https://<address>:9443`          |
-| API port      | 9666                    | none, only through the web server |
-| Database port | 9667                    | none                              |
-| Settings      | in `docker-compose.yml` | `.env.prod`                       |
+|               | Development                                 | This setup                        |
+| ------------- | ------------------------------------------- | --------------------------------- |
+| Address       | `http://localhost:9555`, this computer only | `https://<address>:9443`          |
+| API port      | 9666, this computer only                    | none, only through the web server |
+| Database port | 9667, this computer only                    | none                              |
+| API document  | `/docs` and `/openapi.json`                 | none                              |
+| Reset data    | an Admin, with the development tools        | nobody                            |
+| Settings      | in `docker-compose.yml`                     | `.env.prod`                       |
+
+Each container of this setup keeps at most 50 MB of logs (`prod logs`); the oldest are dropped.
 
 Commands below are for PowerShell, run in the repository folder. This shortens them; define it in each new window:
 
