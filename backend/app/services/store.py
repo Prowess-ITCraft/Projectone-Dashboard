@@ -28,6 +28,7 @@ from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
+from app.domain.encoding import encoded_length
 from app.errors import AppError, forbidden, not_found
 from app.models import (
     AppRecord,
@@ -476,8 +477,12 @@ class Store:
             raise AppError("conflict", "A stored file cannot be replaced.", status=409)
         data = op.data or {}
         project = await self._open_project(data.get("projectId"))
+        encoded = str(data.get("content") or "")
+        # refuse an oversized one before decoding it
+        if len(encoded) > encoded_length(MAX_FILE_BYTES):
+            raise AppError("file_too_large", "This file is larger than 25 MB.", status=413)
         try:
-            content = base64.b64decode(str(data.get("content") or ""), validate=True)
+            content = base64.b64decode(encoded, validate=True)
         except (binascii.Error, ValueError) as exc:
             raise AppError("invalid_record", "The file content could not be read.", status=400) from exc
         if not content:

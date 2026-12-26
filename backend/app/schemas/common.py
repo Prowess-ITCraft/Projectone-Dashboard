@@ -12,7 +12,9 @@ from pydantic import (
     model_validator,
 )
 
-from app.domain import draft_options
+from app.config import EVIDENCE_CEILING_MB
+from app.domain import draft_options, lookup
+from app.domain.encoding import MIB, encoded_length
 
 
 class HealthOut(BaseModel):
@@ -393,7 +395,7 @@ class StepOrderIn(BaseModel):
 
 class EvidenceIn(BaseModel):
     name: str = Field(min_length=1, max_length=300)
-    content: str = Field(min_length=1)
+    content: str = Field(min_length=1, max_length=encoded_length(EVIDENCE_CEILING_MB * MIB))
     slot: str | None = Field(default=None, max_length=40)
 
 
@@ -414,7 +416,7 @@ class SkipIn(BaseModel):
 
 class LookupIn(BaseModel):
     name: str = Field(min_length=1, max_length=300)
-    content: str = Field(min_length=1)
+    content: str = Field(min_length=1, max_length=encoded_length(lookup.MAX_BYTES))
 
 
 class LookupViewOut(BaseModel):

@@ -4,6 +4,10 @@ from typing import Annotated, Literal
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+# The largest evidence file any setting may allow. The request description (`EvidenceIn`) and the web server
+# (frontend/nginx/projectone.conf) are sized to it, so raise all three together.
+EVIDENCE_CEILING_MB = 10
+
 Environment = Literal["development", "staging", "production"]
 
 
@@ -29,7 +33,7 @@ class Settings(BaseSettings):
     # the database holds only its hash. Unset means engineer accounts cannot be created or reset.
     default_engineer_password: str | None = None
     # Checklist evidence limits: the one place to change them (the screens read them from the API)
-    evidence_max_mb: int = 10
+    evidence_max_mb: int = Field(default=EVIDENCE_CEILING_MB, ge=0, le=EVIDENCE_CEILING_MB)
     evidence_max_files: int = 5
     # HEIC photos are decoded to be turned into JPEG, so their size in pixels is limited too
     evidence_max_megapixels: int = 50
