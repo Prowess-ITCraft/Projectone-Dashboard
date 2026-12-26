@@ -1,20 +1,22 @@
 """Sign-in, sessions, accounts, assignments, notifications and who may see which project."""
 
 import asyncio
+import re
 import uuid
 from collections import Counter
 from datetime import timedelta
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy import func, select, update
 
 from app.db import Database
 from app.main import create_app
-from app.models import Notification, User, UserSession
+from app.models import LoginAttempt, Notification, User, UserSession
 from app.services.accounts import seed_accounts
 from app.services.auth import SESSION_COOKIE, hash_password, verify_password
-from tests.conftest import DEFAULT_PASSWORD, Clients, settings_for
+from tests.conftest import BACKEND, DEFAULT_PASSWORD, Clients, settings_for
 
 PASSWORD = "correct horse battery"
 
@@ -180,6 +182,40 @@ async def test_the_limit_of_an_address_holds_for_attempts_sent_together(
     client = make_client()
     answers = await asyncio.gather(*(login(client, f"nobody{n}@test.com", "wrong password") for n in range(40)))
     assert Counter(r.status_code for r in answers) == {401: 20, 429: 20}
+
+
+def production_address_limit() -> str:
+    """The default the production setup gives the API, read from the file that sets it."""
+    compose = (BACKEND.parent / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    found = re.search(r"LOGIN_MAX_FAILURES_PER_IP: \$\{LOGIN_MAX_FAILURES_PER_IP:-(\d+)\}", compose)
+    assert found
+    return found[1]
+
+
+async def test_failures_of_others_at_a_shared_address_do_not_block_a_correct_sign_in_in_production(
+    make_client: Clients, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert production_address_limit() == "200"
+    monkeypatch.setenv("LOGIN_MAX_FAILURES_PER_IP", production_address_limit())
+    await make_user(database, "eng@test.com")
+    await make_user(database, "other@test.com")
+    client = make_client("production")
+    for n in range(25):
+        assert (await login(client, f"nobody{n}@test.com", "wrong password")).status_code == 401
+    assert (await login(client, "eng@test.com", PASSWORD)).status_code == 200
+
+    # the limit for each email is still five
+    for _ in range(5):
+        assert (await login(client, "other@test.com", "wrong password")).status_code == 401
+    assert (await login(client, "other@test.com", PASSWORD)).status_code == 429
+
+    # and the address is still limited: 30 failures so far, and 170 more reach 200
+    async with database.sessions() as session, session.begin():
+        ip = (await session.scalars(select(LoginAttempt.ip).limit(1))).one()
+        session.add_all(LoginAttempt(email=f"more{n}@test.com", ip=ip, succeeded=False) for n in range(169))
+    assert (await login(client, "eng@test.com", PASSWORD)).status_code == 200
+    assert (await login(client, "last@test.com", "wrong password")).status_code == 401
+    assert (await login(client, "eng@test.com", PASSWORD)).status_code == 429
 
 
 async def test_people_signing_in_together_all_get_in(make_client: Clients, database: Database) -> None:

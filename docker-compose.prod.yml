@@ -21,6 +21,9 @@ x-api: &api
     DATABASE_URL: postgresql+asyncpg://projectone:${DB_PASSWORD:?Set DB_PASSWORD in .env.prod}@postgres:5432/projectone
     CORS_ORIGINS: ${CORS_ORIGINS:?Set CORS_ORIGINS in .env.prod to the address people open}
     DEFAULT_ENGINEER_PASSWORD: ${DEFAULT_ENGINEER_PASSWORD:?Set DEFAULT_ENGINEER_PASSWORD in .env.prod}
+    # Failed sign-ins from one address in 15 minutes before it is refused. High, because everyone behind a VPN can
+    # share one address; the limit of 5 for each email does not change.
+    LOGIN_MAX_FAILURES_PER_IP: ${LOGIN_MAX_FAILURES_PER_IP:-200}
     # The API has no published port, so only the web server reaches it, and that sets X-Forwarded-For to the address
     # it saw itself. Trusting it gives the sign-in limit each person's address instead of the web server's.
     FORWARDED_ALLOW_IPS: '*'

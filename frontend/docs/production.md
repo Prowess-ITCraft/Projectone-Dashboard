@@ -112,10 +112,24 @@ The API brings an older backup up to the current database layout when it starts.
 
 Back up, get the new code, then `prod up -d --build`.
 
+## Sign-in limits
+
+Failed sign-ins are counted over the last 15 minutes. Once a limit is reached, further sign-ins are refused, the right
+password included, until enough of the failures are older than that.
+
+| Limit            | Here                                                 | Development |
+| ---------------- | ---------------------------------------------------- | ----------- |
+| For each email   | 5, always                                            | 5           |
+| For each address | 200, or `LOGIN_MAX_FAILURES_PER_IP` from `.env.prod` | 20          |
+
+The second one is high because the server can see everyone as one address (a VPN, or Docker Desktop on Windows): with a
+low limit, the mistakes of a few people would keep everyone out. Where the server sees each person's own address, as with
+Docker Engine on Linux and no VPN, 20 is enough. It must be 1 or more. After changing it, run `prod up -d`.
+
 ## Before using it on the office server
 
-- **A Linux server.** Docker Desktop (Windows or Mac) hides each browser's address from the containers, so the sign-in
-  limit (20 failures in 15 minutes per address) is shared by everyone. Docker Engine on Linux keeps the addresses.
+- **The sign-in limit for each address.** Behind a VPN, or with Docker Desktop (Windows or Mac), everyone can reach the app
+  from one address and share this limit. See "Sign-in limits" below.
 - **A certificate people's devices trust**, for the name they type: from the company's certificate authority or a public
   one. A self-made certificate means installing it on every PC and phone. Note when it expires; after replacing the
   files run `prod restart web`.
