@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 
 /*
   The colour theme. The person's own choice is kept under one key (the top bar's button and the sign-in page's button
-  both write it). Until they choose, the computer's setting decides; index.html applies the same rule before the page
-  paints, so there is no flash.
+  both write it). Until they choose, the computer's setting decides; public/theme.js applies the same rule before the
+  page paints, so there is no flash.
 */
 export const THEME_KEY = 'projectone.theme';
 
