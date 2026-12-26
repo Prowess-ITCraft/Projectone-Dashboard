@@ -1,5 +1,6 @@
 // Shared building blocks. Pages import from here rather than from individual files.
 export { Card } from './Card';
+export { Copyright } from './Copyright';
 export { CountUp } from './CountUp';
 export { DataTable } from './DataTable';
 export { Dialog } from './Dialog';

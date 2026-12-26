@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowCounterClockwiseIcon, CaretDownIcon, KeyIcon, SignOutIcon } from '@phosphor-icons/react';
-import { Dialog, FormField, Notice } from '@/components';
+import { Copyright, Dialog, FormField, Notice } from '@/components';
 import { useSession } from '@/app/session';
 import { PasswordInput } from '@/features/auth/PasswordInput';
 import { ROLES } from '@/domain/permissions';
@@ -14,7 +14,7 @@ const MIN_PASSWORD = 10;
   menu with their name, email and role (and, where the development tools are on, "Reset all data"), "Change password" and "Sign out". Escape and a click outside close it, and the
   arrow keys move between the two items.
 */
-export function ProfileMenu({ onReset }) {
+export function ProfileMenu({ onReset, showCopyright = false }) {
   const { session, signOut } = useSession();
   const nav = useNavigate();
   const id = useId();
@@ -110,6 +110,7 @@ export function ProfileMenu({ onReset }) {
             <SignOutIcon size={16} aria-hidden="true" />
             Sign out
           </button>
+          {showCopyright && <Copyright className="profile-copyright" />}
         </div>
       )}
       <Dialog open={changing} onClose={() => setChanging(false)} title="Change password">

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { CaretRightIcon } from '@phosphor-icons/react';
+import { Copyright } from '@/components';
 import { cn } from '@/lib/utils';
 
 /*
@@ -140,6 +141,7 @@ export function SidebarNav({ className = '', groups, bottomItems = [], activeId,
           ))}
         </div>
       )}
+      <Copyright className="shrink-0 px-2.5 pt-3" />
     </div>
   );
 }
