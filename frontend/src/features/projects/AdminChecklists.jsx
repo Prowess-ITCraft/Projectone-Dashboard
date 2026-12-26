@@ -48,8 +48,11 @@ function stepsOf(checklist, data) {
 export default function AdminChecklists({ snapshot }) {
   const { project, modules, lines } = snapshot;
   const { data, error, loading, reload } = useApiQuery(
-    async (api) => {
-      const [checklists, { steps, paths }] = await Promise.all([api.listChecklists(project.id), api.getChecklist(project.id)]);
+    async (api, options) => {
+      const [checklists, { steps, paths }] = await Promise.all([
+        api.listChecklists(project.id, options),
+        api.getChecklist(project.id, options),
+      ]);
       return { checklists, steps, paths };
     },
     [project.id],

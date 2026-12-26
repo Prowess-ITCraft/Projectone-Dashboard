@@ -59,8 +59,8 @@ export default function ChecklistTab({ projectId, viewOnly = false }) {
   const [write, state] = useWrite();
   const [adding, setAdding] = useState(null); // the checklist a step is being added to
   const { data, error, loading, reload } = useApiQuery(
-    async (api) => {
-      const [checklists, checklist] = await Promise.all([api.listChecklists(projectId), api.getChecklist(projectId)]);
+    async (api, options) => {
+      const [checklists, checklist] = await Promise.all([api.listChecklists(projectId, options), api.getChecklist(projectId, options)]);
       return { checklists: checklists.filter((c) => c.status === 'published'), ...checklist };
     },
     [projectId],

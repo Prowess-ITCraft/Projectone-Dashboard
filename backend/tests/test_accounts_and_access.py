@@ -217,6 +217,33 @@ async def test_a_session_ends_after_inactivity_and_polling_does_not_keep_it_aliv
     assert expired.json()["code"] == "session_expired"
 
 
+async def test_an_untouched_project_page_signs_out_and_a_used_one_stays(
+    make_client: Clients, database: Database
+) -> None:
+    await make_user(database, "admin@test.com", "admin")
+    admin = await signed_in(make_client, "admin@test.com")
+    project = await create_project(admin, "PRJ-2026-0042", "Acme Ltd")
+    reads = [
+        f"/projects/{project}/{p}" for p in ("checklists", "checklist", "lookups/domain", "lookups/firewall_policy")
+    ]
+
+    async def ten_minutes_pass() -> None:
+        async with database.sessions() as session, session.begin():
+            earlier = UserSession.last_seen_at - timedelta(minutes=10)
+            await session.execute(update(UserSession).values(last_seen_at=earlier))
+
+    for _ in range(4):  # 40 minutes with something done every ten
+        await ten_minutes_pass()
+        assert (await admin.get(reads[0])).status_code == 200
+    for _ in range(2):  # then only the page refreshing itself
+        await ten_minutes_pass()
+        for path in reads:
+            assert (await admin.get(path, headers={"X-Background": "1"})).status_code == 200
+    await ten_minutes_pass()
+    ended = await admin.get(reads[0], headers={"X-Background": "1"})
+    assert (ended.status_code, ended.json()["code"]) == (401, "session_expired")
+
+
 async def _last_seen(database: Database) -> Any:
     async with database.sessions() as session:
         return (await session.execute(select(UserSession.last_seen_at))).scalar_one()

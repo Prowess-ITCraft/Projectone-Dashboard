@@ -26,7 +26,10 @@ export default function ProjectPage() {
 
 /* Format required, Format recommended or Blocked, when a published checklist of the project says so */
 function PathStatus({ projectId }) {
-  const { data, reload } = useApiQuery(async (api) => (api.listChecklists ? api.listChecklists(projectId) : []), [projectId]);
+  const { data, reload } = useApiQuery(
+    async (api, options) => (api.listChecklists ? api.listChecklists(projectId, options) : []),
+    [projectId],
+  );
   useAutoRefresh(reload);
   return <PathBadges paths={(data ?? []).filter((c) => c.status === 'published').map((c) => c.path)} />;
 }

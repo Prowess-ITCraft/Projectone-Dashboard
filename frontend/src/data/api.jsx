@@ -17,7 +17,11 @@ export function useApi() {
   return api;
 }
 
-/* Runs load(api) on mount, when `deps` change and after any write. Returns { data, error, loading, reload }. */
+/*
+  Runs load(api, { background }) on mount, when `deps` change and after any write. Returns { data, error, loading, reload }.
+  `reload({ background: true })` is for a refresh nobody asked for: the loader passes it on to its reads, and they do not
+  keep an idle session alive.
+*/
 export function useApiQuery(load, deps = []) {
   const api = useApi();
   const loader = useRef(load);
@@ -27,13 +31,17 @@ export function useApiQuery(load, deps = []) {
   const [state, setState] = useState({ data: null, error: null, loading: true });
   const token = useRef(0);
 
-  const run = useCallback(() => {
-    const mine = ++token.current;
-    loader.current(api).then(
-      (data) => mine === token.current && setState({ data, error: null, loading: false }),
-      (error) => mine === token.current && setState((s) => ({ ...s, error, loading: false })),
-    );
-  }, [api]);
+  // also called with a click event (a Try again button), which is a person asking
+  const run = useCallback(
+    (options) => {
+      const mine = ++token.current;
+      loader.current(api, { background: options?.background === true }).then(
+        (data) => mine === token.current && setState({ data, error: null, loading: false }),
+        (error) => mine === token.current && setState((s) => ({ ...s, error, loading: false })),
+      );
+    },
+    [api],
+  );
 
   useEffect(() => {
     run();

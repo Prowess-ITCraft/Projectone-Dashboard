@@ -212,8 +212,11 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
     },
 
     /* The Admin's checklist controls (one checklist per module) */
-    listChecklists: (projectId) =>
-      shared.read(`checklists:${projectId}`, async () => (await client.get(checklistsPath(projectId))).map(toSummary)),
+    // a person's own read never joins a background one, which would not count as activity
+    listChecklists: (projectId, { background = false } = {}) =>
+      shared.read(`checklists:${projectId}:${background}`, async () =>
+        (await client.get(checklistsPath(projectId), { background })).map(toSummary),
+      ),
     /*
       What to ask before generating: the work type this module's PI lines suggest, whether there are steps for the chosen
       (else the suggested) work type, and the choices its SOP depends on. Leave `workType` out for the suggested one.
@@ -261,11 +264,12 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
       (await client.raw(`/projects/${projectId}/checklist/evidence/${evidenceId}/view`)).blob(),
 
     /* The customer lookup sheet of a project. A preview stores nothing. */
-    getLookup: async (projectId) => toLookup((await client.get(lookupPath(projectId))).lookup),
+    getLookup: async (projectId, { background = false } = {}) => toLookup((await client.get(lookupPath(projectId), { background })).lookup),
     previewLookup: async (projectId, file) => toLookupTable(await client.post(`${lookupPath(projectId)}/preview`, await lookupBody(file))),
     saveLookup: async (projectId, file) => changed(client.post(lookupPath(projectId), await lookupBody(file))),
     /* The customer's firewall policy sheet, beside the lookup sheet and with the same rules. */
-    getFirewallPolicy: async (projectId) => toFirewallPolicy((await client.get(firewallPolicyPath(projectId))).lookup),
+    getFirewallPolicy: async (projectId, { background = false } = {}) =>
+      toFirewallPolicy((await client.get(firewallPolicyPath(projectId), { background })).lookup),
     previewFirewallPolicy: async (projectId, file) =>
       toFirewallPolicyTable(await client.post(`${firewallPolicyPath(projectId)}/preview`, await lookupBody(file))),
     saveFirewallPolicy: async (projectId, file) => changed(client.post(firewallPolicyPath(projectId), await lookupBody(file))),
@@ -374,8 +378,8 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
       };
     },
 
-    getChecklist: async (projectId) =>
-      toChecklist(await (shared.take(`checklist:${projectId}`) ?? client.get(`/projects/${projectId}/checklist`))),
+    getChecklist: async (projectId, { background = false } = {}) =>
+      toChecklist(await (shared.take(`checklist:${projectId}`) ?? client.get(`/projects/${projectId}/checklist`, { background }))),
     completeStep: (projectId, stepId) => changed(client.post(`/projects/${projectId}/checklist/steps/${stepId}/complete`)),
     untickStep: (projectId, stepId) => changed(client.post(`/projects/${projectId}/checklist/steps/${stepId}/untick`)),
     addEvidence: async (projectId, stepId, file, slot) =>
