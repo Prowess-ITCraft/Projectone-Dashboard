@@ -1,16 +1,21 @@
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain.role_matrix import DEVELOPMENT_ACTIONS
 from app.errors import forbidden, not_signed_in
 from app.models import RoleAction, User
 
 # where in session.info the actions read for each role are kept
 KNOWN_ACTIONS = "role_actions"
+# set to True in session.info by the request when the environment is development; missing means it is not
+DEVELOPMENT = "development"
 
 
 async def actions_for(session: AsyncSession, role_key: str) -> list[str]:
+    """What a role may do here: its rows, without the development-only actions anywhere but in development."""
     rows = await session.execute(select(RoleAction.action).where(RoleAction.role_key == role_key))
-    return sorted(rows.scalars())
+    held = set(rows.scalars())
+    return sorted(held if session.info.get(DEVELOPMENT) is True else held - DEVELOPMENT_ACTIONS)
 
 
 async def can(session: AsyncSession, user: User | None, action: str) -> bool:

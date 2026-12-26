@@ -10,6 +10,7 @@ write each record:
 - writes: each store needs a permission (customers, sites and projects need `create_project`; documents and files
   `upload`; order lines `edit_lines` or `classify`; modules and entitlements `confirm_classification`; the shared
   records `view_all_projects`), plus a visible project that is in progress for anything stored per project.
+- deletes of a whole customer, site, project or shared record need `reset_data`, which nobody has outside development.
 - the activity log is append-only, and its actor is always the signed-in user, never what the browser sends.
 
 A batch of writes is applied in the request's single transaction, so it is saved completely or not at all.
@@ -63,6 +64,8 @@ WRITE_ACTIONS: dict[str, tuple[str, ...]] = {
     "rules": ("view_all_projects",),
     "checklist": ("view_all_projects",),
 }
+# The app never deletes a whole record of these: that is a reset, and needs the same permission
+KEPT_STORES = ("customers", "sites", "projects", *APP_STORES)
 CLASSIFICATION_FIELDS = ("kind", "moduleType", "pairedToLineId")
 AUDIT_FIELDS = ("id", "at", "actor", "action", "reason", "before", "after")
 
@@ -238,6 +241,10 @@ class Store:
                 return
         raise forbidden("Your role cannot make this change.")
 
+    async def _require_reset(self) -> None:
+        if not await can(self.session, self.user, "reset_data"):
+            raise forbidden("Only an Admin can reset the data.")
+
     async def _open_project(self, value: object) -> Project:
         """The project a per-project record belongs to: it must exist, be visible to the user and be in progress."""
         project_id = parse_uuid(value)
@@ -258,6 +265,8 @@ class Store:
                 await self._put_audit(op.id, op.data or {})
                 continue
             await self._require(op.store)
+            if op.op == "delete" and op.store in KEPT_STORES:
+                await self._require_reset()
             if op.op == "put" and not isinstance(op.data, dict):
                 raise AppError("invalid_record", "A put needs the record.", status=400)
             if op.store == "customers":
@@ -544,8 +553,7 @@ class Store:
     async def reset(self) -> None:
         """Deletes every customer, site, project and what belongs to them, and the shared records. Accounts and the
         audit log are kept; the reset is recorded in the log."""
-        if not await can(self.session, self.user, "reset_data"):
-            raise forbidden("Only an Admin can reset the data.")
+        await self._require_reset()
         await self.session.execute(delete(Project))
         await self.session.execute(delete(Customer))
         await self.session.execute(delete(AppRecord))

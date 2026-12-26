@@ -85,7 +85,8 @@ Tests need no Docker: without `TEST_DATABASE_URL` they start an embedded Postgre
 | `GET /roles`          | signed in              | Roles and their actions (permissions are data)                          |
 | `POST /dev/seed`      | development only       | Creates the Admin and Engineer development accounts                     |
 | `POST /dev/reset`     | development only, Admin | Clears counters, settings and users, reseeds; the audit log is kept    |
-| `GET /openapi.json`   | anyone                 | The contract                                                            |
+| `POST /store/reset`   | development only, Admin | Deletes every customer, project and shared record; accounts and the audit log are kept |
+| `GET /openapi.json`   | development only       | The contract                                                            |
 
 Errors always have the shape `{ code, message, reason?, request_id }`.
 

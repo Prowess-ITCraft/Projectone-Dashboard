@@ -3,9 +3,11 @@ import pytest
 from sqlalchemy import func, select
 
 from app.db import Database
+from app.main import create_app
 from app.models import AuditLog, Counter, User
 from app.services.counters import next_customer_number
-from tests.conftest import Clients, as_user
+from tests.conftest import Clients, as_user, settings_for
+from tests.test_accounts_and_access import PASSWORD, create_project, login, make_user, signed_in
 
 
 async def test_seed_creates_an_admin_and_an_engineer_and_can_run_twice(
@@ -43,12 +45,54 @@ async def test_reset_clears_counters_keeps_accounts_and_the_audit_log_with_its_o
 
 
 @pytest.mark.parametrize("environment", ["staging", "production"])
-async def test_the_development_tools_do_not_exist_outside_development(make_client: Clients, environment: str) -> None:
+async def test_the_development_tools_do_not_exist_outside_development(
+    make_client: Clients, database: Database, environment: str
+) -> None:
     client = make_client(environment)
     assert (await client.post("/dev/seed")).status_code == 404
     assert (await client.post("/dev/reset")).status_code == 404
-    paths = (await client.get("/openapi.json")).json()["paths"]
-    assert not [p for p in paths if p.startswith("/dev")]
+    paths = create_app(settings_for(environment), database).openapi()["paths"]
+    assert "/store/batch" in paths
+    assert not [p for p in paths if p.startswith("/dev") or p == "/store/reset"]
+
+
+async def _secure_admin(make_client: Clients, database: Database, environment: str) -> httpx.AsyncClient:
+    """An Admin signed in outside development, where the cookie is sent over HTTPS only."""
+    await make_user(database, "admin@test.com", "admin")
+    admin = make_client(environment)
+    admin.base_url = httpx.URL("https://test")
+    assert (await login(admin, "admin@test.com", PASSWORD)).status_code == 200
+    return admin
+
+
+@pytest.mark.parametrize("environment", ["staging", "production"])
+async def test_nobody_can_reset_the_data_outside_development(
+    make_client: Clients, database: Database, environment: str
+) -> None:
+    admin = await _secure_admin(make_client, database, environment)
+    project = await create_project(admin, "PRJ-2026-0042", "Acme Ltd")
+    customer = (await admin.get("/store/customers")).json()[0]["id"]
+
+    # answered like any name that is not a route: GET /store/{store} has the same shape, so "method not allowed"
+    reset, unknown = await admin.post("/store/reset"), await admin.post("/store/no-such-route")
+    assert reset.status_code == unknown.status_code == 405
+    for store, key in (("projects", project), ("customers", customer), ("sites", customer), ("rules", "current")):
+        refused = await admin.post("/store/batch", json={"ops": [{"op": "delete", "store": store, "id": key}]})
+        assert refused.status_code == 403, store
+    assert [p["id"] for p in (await admin.get("/store/projects")).json()] == [project]
+
+    # the permission is not held either, although the database has a row for it
+    assert "reset_data" not in (await admin.get("/me")).json()["actions"]
+    assert all("reset_data" not in r["actions"] for r in (await admin.get("/roles")).json())
+
+
+async def test_an_admin_can_reset_the_data_in_development(make_client: Clients, database: Database) -> None:
+    await make_user(database, "admin@test.com", "admin")
+    admin = await signed_in(make_client, "admin@test.com")
+    await create_project(admin, "PRJ-2026-0042", "Acme Ltd")
+    assert "reset_data" in (await admin.get("/me")).json()["actions"]
+    assert (await admin.post("/store/reset")).status_code == 204
+    assert (await admin.get("/store/projects")).json() == []
 
 
 @pytest.mark.parametrize("environment", ["staging", "production"])

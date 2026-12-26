@@ -27,6 +27,8 @@ from app.services import audit
 SESSION_COOKIE = "projectone_session"
 MIN_PASSWORD_LENGTH = 10
 MAX_PASSWORD_LENGTH = 200
+# the first number of the database locks sign-in takes; the second is made from the email or the address
+EMAIL_LOCK, ADDRESS_LOCK = 7101, 7102
 EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
 
 _hasher = PasswordHasher()
@@ -103,9 +105,18 @@ class SignIn:
 INVALID = AppError("invalid_credentials", "That email and password do not match.", status=401)
 
 
+async def _one_at_a_time(session: AsyncSession, email: str, ip: str) -> None:
+    """Makes sign-ins for the same email, and from the same address, wait for each other until the transaction ends.
+    The email always comes first, so two sign-ins can never wait for each other in a circle."""
+    for kind, value in ((EMAIL_LOCK, email), (ADDRESS_LOCK, ip)):
+        await session.execute(select(func.pg_advisory_xact_lock(kind, func.hashtext(value))))
+
+
 async def sign_in(session: AsyncSession, settings: Settings, email: str, password: str, ip: str) -> SignIn:
-    """Checks the limit, then the password. The attempt is recorded either way, so the caller must commit even when
-    this returns an error; that is why it returns the error instead of raising it."""
+    """Checks the limit, then the password, then the limit again while no other attempt for the same email or address
+    can be counted or recorded, so attempts sent together are limited like attempts sent one by one. A checked attempt
+    is recorded either way, so the caller must commit even when this returns an error; that is why it returns the error
+    instead of raising it."""
     now = utcnow()
     key = normalise_email(email)[:254]
     since = now - timedelta(minutes=settings.login_window_minutes)
@@ -115,22 +126,30 @@ async def sign_in(session: AsyncSession, settings: Settings, email: str, passwor
         query = select(func.count()).where(column == value, LoginAttempt.succeeded.is_(False), LoginAttempt.at >= since)
         return int((await session.execute(query)).scalar_one())
 
-    if (
-        await failures(LoginAttempt.email, key) >= settings.login_max_failures_per_email
-        or await failures(LoginAttempt.ip, ip) >= settings.login_max_failures_per_ip
-    ):
-        return SignIn(
-            None,
-            None,
-            AppError(
-                "too_many_attempts",
-                f"Too many sign-in attempts. Wait {settings.login_window_minutes} minutes and try again.",
-                status=429,
-            ),
+    async def limited() -> bool:
+        return (
+            await failures(LoginAttempt.email, key) >= settings.login_max_failures_per_email
+            or await failures(LoginAttempt.ip, ip) >= settings.login_max_failures_per_ip
         )
+
+    refused = SignIn(
+        None,
+        None,
+        AppError(
+            "too_many_attempts",
+            f"Too many sign-in attempts. Wait {settings.login_window_minutes} minutes and try again.",
+            status=429,
+        ),
+    )
+    if await limited():
+        return refused
 
     user = (await session.execute(select(User).where(User.email == key))).scalar_one_or_none()
     matches = await verify_password(user.password_hash if user else None, password)
+    # taken after the slow password check, so it is held only until this attempt is recorded and committed
+    await _one_at_a_time(session, key, ip)
+    if await limited():
+        return refused
     ok = user is not None and matches and user.is_active
     session.add(LoginAttempt(email=key, ip=ip[:64], succeeded=ok, at=now))
     if not ok or user is None:

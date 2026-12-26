@@ -1,18 +1,22 @@
 """Sign-in, sessions, accounts, assignments, notifications and who may see which project."""
 
+import asyncio
+import re
 import uuid
+from collections import Counter
 from datetime import timedelta
 from typing import Any
 
 import httpx
+import pytest
 from sqlalchemy import func, select, update
 
 from app.db import Database
 from app.main import create_app
-from app.models import Notification, User, UserSession
+from app.models import LoginAttempt, Notification, User, UserSession
 from app.services.accounts import seed_accounts
 from app.services.auth import SESSION_COOKIE, hash_password, verify_password
-from tests.conftest import DEFAULT_PASSWORD, Clients, settings_for
+from tests.conftest import BACKEND, DEFAULT_PASSWORD, Clients, settings_for
 
 PASSWORD = "correct horse battery"
 
@@ -161,6 +165,67 @@ async def test_repeated_failures_are_limited_even_with_the_right_password_after(
     assert blocked.json()["code"] == "too_many_attempts"
 
 
+async def test_wrong_passwords_sent_together_are_limited_like_ones_sent_in_turn(
+    make_client: Clients, database: Database
+) -> None:
+    await make_user(database, "eng@test.com")
+    client = make_client()
+    answers = await asyncio.gather(*(login(client, "eng@test.com", "wrong password") for _ in range(20)))
+    assert Counter(r.status_code for r in answers) == {401: 5, 429: 15}
+    assert {r.json()["code"] for r in answers if r.status_code == 429} == {"too_many_attempts"}
+    assert (await login(client, "eng@test.com", PASSWORD)).status_code == 429
+
+
+async def test_the_limit_of_an_address_holds_for_attempts_sent_together(
+    make_client: Clients, database: Database
+) -> None:
+    client = make_client()
+    answers = await asyncio.gather(*(login(client, f"nobody{n}@test.com", "wrong password") for n in range(40)))
+    assert Counter(r.status_code for r in answers) == {401: 20, 429: 20}
+
+
+def production_address_limit() -> str:
+    """The default the production setup gives the API, read from the file that sets it."""
+    compose = (BACKEND.parent / "docker-compose.prod.yml").read_text(encoding="utf-8")
+    found = re.search(r"LOGIN_MAX_FAILURES_PER_IP: \$\{LOGIN_MAX_FAILURES_PER_IP:-(\d+)\}", compose)
+    assert found
+    return found[1]
+
+
+async def test_failures_of_others_at_a_shared_address_do_not_block_a_correct_sign_in_in_production(
+    make_client: Clients, database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert production_address_limit() == "200"
+    monkeypatch.setenv("LOGIN_MAX_FAILURES_PER_IP", production_address_limit())
+    await make_user(database, "eng@test.com")
+    await make_user(database, "other@test.com")
+    client = make_client("production")
+    for n in range(25):
+        assert (await login(client, f"nobody{n}@test.com", "wrong password")).status_code == 401
+    assert (await login(client, "eng@test.com", PASSWORD)).status_code == 200
+
+    # the limit for each email is still five
+    for _ in range(5):
+        assert (await login(client, "other@test.com", "wrong password")).status_code == 401
+    assert (await login(client, "other@test.com", PASSWORD)).status_code == 429
+
+    # and the address is still limited: 30 failures so far, and 170 more reach 200
+    async with database.sessions() as session, session.begin():
+        ip = (await session.scalars(select(LoginAttempt.ip).limit(1))).one()
+        session.add_all(LoginAttempt(email=f"more{n}@test.com", ip=ip, succeeded=False) for n in range(169))
+    assert (await login(client, "eng@test.com", PASSWORD)).status_code == 200
+    assert (await login(client, "last@test.com", "wrong password")).status_code == 401
+    assert (await login(client, "eng@test.com", PASSWORD)).status_code == 429
+
+
+async def test_people_signing_in_together_all_get_in(make_client: Clients, database: Database) -> None:
+    emails = [f"eng{n}@test.com" for n in range(25)]
+    for email in emails:
+        await make_user(database, email)
+    answers = await asyncio.gather(*(login(make_client(), email, PASSWORD) for email in emails))
+    assert {r.status_code for r in answers} == {200}
+
+
 async def test_sign_out_ends_the_session(make_client: Clients, database: Database) -> None:
     await make_user(database, "eng@test.com")
     client = await signed_in(make_client, "eng@test.com")
@@ -186,6 +251,33 @@ async def test_a_session_ends_after_inactivity_and_polling_does_not_keep_it_aliv
     expired = await client.get("/me")
     assert expired.status_code == 401
     assert expired.json()["code"] == "session_expired"
+
+
+async def test_an_untouched_project_page_signs_out_and_a_used_one_stays(
+    make_client: Clients, database: Database
+) -> None:
+    await make_user(database, "admin@test.com", "admin")
+    admin = await signed_in(make_client, "admin@test.com")
+    project = await create_project(admin, "PRJ-2026-0042", "Acme Ltd")
+    reads = [
+        f"/projects/{project}/{p}" for p in ("checklists", "checklist", "lookups/domain", "lookups/firewall_policy")
+    ]
+
+    async def ten_minutes_pass() -> None:
+        async with database.sessions() as session, session.begin():
+            earlier = UserSession.last_seen_at - timedelta(minutes=10)
+            await session.execute(update(UserSession).values(last_seen_at=earlier))
+
+    for _ in range(4):  # 40 minutes with something done every ten
+        await ten_minutes_pass()
+        assert (await admin.get(reads[0])).status_code == 200
+    for _ in range(2):  # then only the page refreshing itself
+        await ten_minutes_pass()
+        for path in reads:
+            assert (await admin.get(path, headers={"X-Background": "1"})).status_code == 200
+    await ten_minutes_pass()
+    ended = await admin.get(reads[0], headers={"X-Background": "1"})
+    assert (ended.status_code, ended.json()["code"]) == (401, "session_expired")
 
 
 async def _last_seen(database: Database) -> Any:

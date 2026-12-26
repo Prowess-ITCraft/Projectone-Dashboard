@@ -6,7 +6,7 @@ import { CHECKLIST_REFRESH_MS } from './constants';
 const waiting = new Set();
 let timer = null;
 
-const again = () => document.visibilityState === 'visible' && waiting.forEach((reload) => reload());
+const again = () => document.visibilityState === 'visible' && waiting.forEach((reload) => reload({ background: true }));
 
 function start(reload) {
   waiting.add(reload);
@@ -23,7 +23,7 @@ function stop(reload) {
 }
 
 /* Other people work in their own sessions, so ask the server again every few seconds and when the tab comes back to
-   the front */
+   the front. These are background requests, like the bell's: a page nobody touches still signs out after the usual time */
 export function useAutoRefresh(reload) {
   useEffect(() => {
     start(reload);

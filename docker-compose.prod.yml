@@ -5,14 +5,25 @@
 #   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 name: projectone-prod
 
+# Docker keeps container logs for ever by default; this keeps at most 50 MB for each container
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '5'
+
 x-api: &api
   build: ./backend
   image: projectone-prod-api
+  logging: *logging
   environment: &api-environment
     ENVIRONMENT: production
     DATABASE_URL: postgresql+asyncpg://projectone:${DB_PASSWORD:?Set DB_PASSWORD in .env.prod}@postgres:5432/projectone
     CORS_ORIGINS: ${CORS_ORIGINS:?Set CORS_ORIGINS in .env.prod to the address people open}
     DEFAULT_ENGINEER_PASSWORD: ${DEFAULT_ENGINEER_PASSWORD:?Set DEFAULT_ENGINEER_PASSWORD in .env.prod}
+    # Failed sign-ins from one address in 15 minutes before it is refused. High, because everyone behind a VPN can
+    # share one address; the limit of 5 for each email does not change.
+    LOGIN_MAX_FAILURES_PER_IP: ${LOGIN_MAX_FAILURES_PER_IP:-200}
     # The API has no published port, so only the web server reaches it, and that sets X-Forwarded-For to the address
     # it saw itself. Trusting it gives the sign-in limit each person's address instead of the web server's.
     FORWARDED_ALLOW_IPS: '*'
@@ -26,6 +37,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile.prod
     image: projectone-prod-web
+    logging: *logging
     restart: unless-stopped
     ports:
       # HTTPS only. No plain HTTP port is published.
@@ -68,6 +80,7 @@ services:
 
   postgres:
     image: postgres:16-alpine
+    logging: *logging
     restart: unless-stopped
     environment:
       POSTGRES_USER: projectone

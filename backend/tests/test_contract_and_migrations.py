@@ -16,9 +16,11 @@ from alembic.migration import MigrationContext
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.db import Database
 from app.domain import role_matrix
+from app.main import create_app
 from app.models import Base
-from tests.conftest import BACKEND, Clients, migrate, scratch_database
+from tests.conftest import BACKEND, Clients, migrate, scratch_database, settings_for
 
 # Whole words, after splitting on underscores, hyphens and capital letters. Counts are named `count`, never `total`.
 DENY = {
@@ -103,11 +105,13 @@ def test_the_scanner_finds_names_in_a_document() -> None:
     assert financial_names(schema_names(document)) == ["order_total", "unitPrice"]
 
 
-async def test_the_api_document_has_no_financial_field(make_client: Clients) -> None:
+async def test_the_api_document_has_no_financial_field(make_client: Clients, database: Database) -> None:
     document = (await make_client().get("/openapi.json")).json()
     assert financial_names(schema_names(document)) == []
     for env in ("staging", "production"):
-        other = (await make_client(env).get("/openapi.json")).json()
+        # not served there, but the routes are the same code
+        other = create_app(settings_for(env), database).openapi()
+        assert other["paths"]
         assert financial_names(schema_names(other)) == []
 
 
@@ -118,10 +122,12 @@ def test_no_table_has_a_financial_column() -> None:
     assert financial_names([c.split(".")[1] for c in columns]) == []
 
 
-async def test_the_openapi_document_is_public_and_needs_no_user(make_client: Clients) -> None:
-    response: httpx.Response = await make_client("production").get("/openapi.json")
+async def test_the_openapi_document_is_served_in_development_only(make_client: Clients) -> None:
+    response: httpx.Response = await make_client().get("/openapi.json")
     assert response.status_code == 200
     assert response.json()["info"]["title"] == "Project One API"
+    for env in ("staging", "production"):
+        assert (await make_client(env).get("/openapi.json")).status_code == 404
 
 
 async def test_migrations_apply_undo_and_apply_again(admin_url: str) -> None:

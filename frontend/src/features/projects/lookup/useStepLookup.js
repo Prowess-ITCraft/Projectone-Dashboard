@@ -13,11 +13,11 @@ export function useStepLookup(projectId, steps) {
   const wantsFirewall = tables.has(FIREWALL_POLICY);
   const wantsDomain = [...tables].some((t) => t !== FIREWALL_POLICY);
   const { data, error, reload } = useApiQuery(
-    async (api) =>
+    async (api, options) =>
       needed
         ? {
-            ...(wantsDomain && { lookup: await api.getLookup(projectId) }),
-            ...(wantsFirewall && { firewall: await api.getFirewallPolicy(projectId) }),
+            ...(wantsDomain && { lookup: await api.getLookup(projectId, options) }),
+            ...(wantsFirewall && { firewall: await api.getFirewallPolicy(projectId, options) }),
           }
         : null,
     [projectId, wantsDomain, wantsFirewall],
