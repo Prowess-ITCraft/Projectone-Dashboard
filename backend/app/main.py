@@ -65,7 +65,8 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         title="Project One API",
         version=settings.version,
         lifespan=lifespan,
-        # No documentation pages outside development; the OpenAPI document is still published for the contract.
+        # No documentation pages and no OpenAPI document outside development.
+        openapi_url="/openapi.json" if settings.is_development else None,
         docs_url="/docs" if settings.is_development else None,
         redoc_url=None,
     )
