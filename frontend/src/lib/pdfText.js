@@ -18,7 +18,7 @@ async function loadPdfJs() {
 export async function extractPdfText(bytes) {
   const { getDocument } = await loadPdfJs();
   // pdf.js takes over the buffer it is given, so it gets a copy
-  const task = getDocument({ data: new Uint8Array(bytes.slice(0)), verbosity: 0, isEvalSupported: false, disableFontFace: true });
+  const task = getDocument({ data: new Uint8Array(bytes.slice(0)), verbosity: 0, disableFontFace: true });
   try {
     const doc = await task.promise;
     const pages = [];

@@ -29,6 +29,7 @@ from app.api import (
 )
 from app.config import Settings, get_settings
 from app.db import Database, create_database
+from app.domain.encoding import megabytes_of
 from app.errors import AppError, error_response
 from app.request_context import configure_logging, request_id_var
 from app.services.auth import SESSION_COOKIE
@@ -135,6 +136,11 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
 
     @app.exception_handler(RequestValidationError)
     async def invalid(_request: Request, exc: RequestValidationError) -> JSONResponse:
+        # a file longer than its field allows gets the same answer as one refused after it is decoded
+        for e in exc.errors():
+            if e["type"] == "string_too_long" and e["loc"] == ("body", "content"):
+                limit = megabytes_of(e["ctx"]["max_length"])
+                return _error(413, "file_too_large", f"This file is larger than {limit} MB.")
         # Field names only. The submitted values are never echoed back or logged.
         fields = sorted({".".join(str(p) for p in e["loc"][1:]) or str(e["loc"][0]) for e in exc.errors()})
         return _error(422, "invalid_request", f"Check these fields: {', '.join(fields)}.")
