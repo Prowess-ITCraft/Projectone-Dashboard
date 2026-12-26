@@ -44,5 +44,15 @@ desktop.ini
 /docs
 /samples
 
+# Database copies, certificates and keys (kept outside the repository; this is only a safety net)
+*.dump
+*.sql
+*.bak
+*.key
+*.pem
+*.crt
+*.pfx
+engineer-credentials*
+
 # Local notes that hold credentials or other secrets (the seed script no longer writes any such file); never committed
 *.local.txt
