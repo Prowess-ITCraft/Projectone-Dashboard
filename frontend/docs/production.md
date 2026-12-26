@@ -126,6 +126,27 @@ The second one is high because the server can see everyone as one address (a VPN
 low limit, the mistakes of a few people would keep everyone out. Where the server sees each person's own address, as with
 Docker Engine on Linux and no VPN, 20 is enough. It must be 1 or more. After changing it, run `prod up -d`.
 
+A flood of sign-ins is also slowed by the web server: 100 at once from one address, then 5 a second. An office signing in
+together does not reach that.
+
+## Size limits and page security
+
+The web server refuses large requests, and takes a large one only from someone who is signed in. The limits are in
+`frontend/nginx/projectone.conf`:
+
+| What                               | Largest file | Largest request |
+| ---------------------------------- | ------------ | --------------- |
+| Document (PDF, Word, lookup table) | 25 MB        | 36 MB           |
+| Checklist evidence                 | 10 MB        | 14 MB           |
+| Lookup or firewall policy sheet    | 5 MB         | 7 MB            |
+| Everything else                    | none         | 256 KB          |
+
+A request is larger than its file because files are sent as text. To change a file limit, change the API's limit and the
+web server's together; a backend test checks that they fit.
+
+The same file sets the Content-Security-Policy: scripts, styles and data only from this address, and no script written
+inside a page. Something added from another address (a font, a map, a script) does not load until it is allowed there.
+
 ## Before using it on the office server
 
 - **The sign-in limit for each address.** Behind a VPN, or with Docker Desktop (Windows or Mac), everyone can reach the app
