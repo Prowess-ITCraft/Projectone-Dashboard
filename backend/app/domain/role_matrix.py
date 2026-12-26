@@ -42,4 +42,8 @@ ADMIN_ACTIONS: tuple[str, ...] = (
     "view_all_projects",
 )
 
+# Held by a role only where the development tools are on. Anywhere else `actions_for` leaves them out, whatever the
+# role_actions rows say, so a database copied from development brings no such permission with it.
+DEVELOPMENT_ACTIONS: frozenset[str] = frozenset({"reset_data"})
+
 ROLE_ACTIONS: dict[str, tuple[str, ...]] = {"admin": ADMIN_ACTIONS, "engineer": ENGINEER_ACTIONS}

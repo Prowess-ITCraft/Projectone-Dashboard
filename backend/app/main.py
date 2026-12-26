@@ -160,6 +160,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     app.include_router(store.router)
     if settings.is_development:
         app.include_router(dev.router)
+        app.include_router(store.development)
     return app
 
 

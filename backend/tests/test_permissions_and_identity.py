@@ -4,7 +4,7 @@ from sqlalchemy import select, text
 from app.db import Database
 from app.domain.role_matrix import ADMIN_ACTIONS, ENGINEER_ACTIONS, ROLE_ACTIONS, ROLES
 from app.models import Role, RoleAction, User
-from app.services.permissions import can
+from app.services.permissions import DEVELOPMENT, can
 from tests.conftest import Clients, as_user
 
 
@@ -29,6 +29,7 @@ async def test_an_engineer_has_only_the_checklist_actions_and_admin_the_structur
 ) -> None:
     admin, engineer = await _user(database, "asha"), await _user(database, "ravi")
     async with database.sessions() as session:
+        session.info[DEVELOPMENT] = True
         assert set(ENGINEER_ACTIONS) == {"complete_step", "upload_evidence", "comment_step", "add_step"}
         for action in ENGINEER_ACTIONS:
             assert await can(session, engineer, action)
@@ -36,6 +37,15 @@ async def test_an_engineer_has_only_the_checklist_actions_and_admin_the_structur
             assert await can(session, admin, action)
             assert not await can(session, engineer, action)
         assert "manage_checklist" in ADMIN_ACTIONS
+
+
+async def test_a_development_action_is_refused_unless_the_request_says_development(
+    seeded: httpx.AsyncClient, database: Database
+) -> None:
+    admin = await _user(database, "asha")
+    async with database.sessions() as session:
+        assert not await can(session, admin, "reset_data")
+        assert await can(session, admin, "manage_users")
 
 
 async def test_only_an_admin_may_manage_users_and_decide_duplicates(

@@ -13,6 +13,8 @@ from app.schemas.common import CounterOut
 from app.services.store import Op, Store
 
 router = APIRouter(prefix="/store", tags=["store"])
+# added to the application only in development, like `api.dev`
+development = APIRouter(prefix="/store", tags=["development"])
 
 
 class BatchIn(BaseModel):
@@ -36,7 +38,7 @@ async def next_number(key: str, user: CurrentUser, session: SessionDep) -> Count
     return CounterOut(value=await Store(session, user).next_number(key))
 
 
-@router.post("/reset", status_code=204)
+@development.post("/reset", status_code=204)
 async def reset(user: CurrentUser, session: SessionDep) -> Response:
     await Store(session, user).reset()
     return Response(status_code=204)

@@ -10,6 +10,7 @@ from app.db import Database
 from app.errors import AppError, not_signed_in
 from app.models import User
 from app.services.auth import SESSION_COOKIE, session_user
+from app.services.permissions import DEVELOPMENT
 
 DEV_EMAIL_DOMAIN = "dev.local"
 
@@ -22,6 +23,7 @@ def get_settings_dep(request: Request) -> Settings:
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
     database: Database = request.app.state.database
     async for session in database.session():
+        session.info[DEVELOPMENT] = get_settings_dep(request).is_development
         yield session
 
 
