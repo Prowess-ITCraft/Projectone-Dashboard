@@ -1,3 +1,4 @@
+# Local development only. Every port is published on this computer (127.0.0.1) and never on the network.
 name: projectone
 
 services:
@@ -6,7 +7,7 @@ services:
     working_dir: /app
     command: sh -c "npm ci && npx vite --host 0.0.0.0"
     ports:
-      - '9555:9555'
+      - '127.0.0.1:9555:9555'
     environment:
       # bind mounts from Windows and macOS hosts do not deliver file events, so the watcher polls
       CHOKIDAR_USEPOLLING: 'true'
@@ -20,7 +21,7 @@ services:
   api:
     build: ./backend
     ports:
-      - '9666:9666'
+      - '127.0.0.1:9666:9666'
     environment:
       ENVIRONMENT: development
       DATABASE_URL: postgresql+asyncpg://projectone:projectone@postgres:5432/projectone
@@ -39,7 +40,7 @@ services:
       POSTGRES_DB: projectone
     ports:
       # published for local tools only; the api reaches it inside the compose network
-      - '9667:5432'
+      - '127.0.0.1:9667:5432'
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
