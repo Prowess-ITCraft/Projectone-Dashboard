@@ -1,6 +1,8 @@
 """Sign-in, sessions, accounts, assignments, notifications and who may see which project."""
 
+import asyncio
 import uuid
+from collections import Counter
 from datetime import timedelta
 from typing import Any
 
@@ -159,6 +161,33 @@ async def test_repeated_failures_are_limited_even_with_the_right_password_after(
     blocked = await login(client, "eng@test.com", PASSWORD)
     assert blocked.status_code == 429
     assert blocked.json()["code"] == "too_many_attempts"
+
+
+async def test_wrong_passwords_sent_together_are_limited_like_ones_sent_in_turn(
+    make_client: Clients, database: Database
+) -> None:
+    await make_user(database, "eng@test.com")
+    client = make_client()
+    answers = await asyncio.gather(*(login(client, "eng@test.com", "wrong password") for _ in range(20)))
+    assert Counter(r.status_code for r in answers) == {401: 5, 429: 15}
+    assert {r.json()["code"] for r in answers if r.status_code == 429} == {"too_many_attempts"}
+    assert (await login(client, "eng@test.com", PASSWORD)).status_code == 429
+
+
+async def test_the_limit_of_an_address_holds_for_attempts_sent_together(
+    make_client: Clients, database: Database
+) -> None:
+    client = make_client()
+    answers = await asyncio.gather(*(login(client, f"nobody{n}@test.com", "wrong password") for n in range(40)))
+    assert Counter(r.status_code for r in answers) == {401: 20, 429: 20}
+
+
+async def test_people_signing_in_together_all_get_in(make_client: Clients, database: Database) -> None:
+    emails = [f"eng{n}@test.com" for n in range(25)]
+    for email in emails:
+        await make_user(database, email)
+    answers = await asyncio.gather(*(login(make_client(), email, PASSWORD) for email in emails))
+    assert {r.status_code for r in answers} == {200}
 
 
 async def test_sign_out_ends_the_session(make_client: Clients, database: Database) -> None:
