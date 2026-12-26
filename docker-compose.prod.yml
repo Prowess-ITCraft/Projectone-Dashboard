@@ -5,9 +5,17 @@
 #   docker compose -f docker-compose.prod.yml --env-file .env.prod up -d --build
 name: projectone-prod
 
+# Docker keeps container logs for ever by default; this keeps at most 50 MB for each container
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: '5'
+
 x-api: &api
   build: ./backend
   image: projectone-prod-api
+  logging: *logging
   environment: &api-environment
     ENVIRONMENT: production
     DATABASE_URL: postgresql+asyncpg://projectone:${DB_PASSWORD:?Set DB_PASSWORD in .env.prod}@postgres:5432/projectone
@@ -26,6 +34,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile.prod
     image: projectone-prod-web
+    logging: *logging
     restart: unless-stopped
     ports:
       # HTTPS only. No plain HTTP port is published.
@@ -68,6 +77,7 @@ services:
 
   postgres:
     image: postgres:16-alpine
+    logging: *logging
     restart: unless-stopped
     environment:
       POSTGRES_USER: projectone
