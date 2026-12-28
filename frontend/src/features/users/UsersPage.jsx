@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Card, DataTable, Dialog, ErrorState, FormField, LoadingState, Notice, PageHead, StatusBadge } from '@/components';
 import { useActor } from '@/app/actor';
 import { useApi, useApiQuery } from '@/data/api';
-import { accountStatus } from '@/domain/accounts';
+import { accountStatus, usableAdmins } from '@/domain/accounts';
 import { ROLES, can } from '@/domain/permissions';
 import { formatTimestamp } from '@/features/projects/labels';
 import { useAction } from '@/lib/useAction';
@@ -30,7 +30,8 @@ const CONFIRM = {
 /*
   Accounts, for the Admin only: add an engineer, reset a password, deactivate or reactivate an account. A new or reset
   account gets a random temporary password, which is on screen once, until Done, and works for 48 hours. Nobody can see
-  it again, or a password a person chose: a lost one is replaced with another reset.
+  it again, or a password a person chose: a lost one is replaced with another reset. An Admin account is created and
+  reset only with a command on the server, so its row has no reset button.
 */
 export default function UsersPage() {
   const api = useApi();
@@ -90,15 +91,17 @@ export default function UsersPage() {
   const rowActions = (u) =>
     u.id !== actor.id && (
       <div className="action-row user-actions">
-        <button
-          type="button"
-          className="btn ghost sm"
-          disabled={action.busy}
-          aria-label={`Reset the password of ${u.name}`}
-          onClick={() => ask('reset', u)}
-        >
-          Reset password
-        </button>
+        {u.role !== 'admin' && (
+          <button
+            type="button"
+            className="btn ghost sm"
+            disabled={action.busy}
+            aria-label={`Reset the password of ${u.name}`}
+            onClick={() => ask('reset', u)}
+          >
+            Reset password
+          </button>
+        )}
         {u.active ? (
           <button type="button" className="btn ghost sm" aria-label={`Deactivate ${u.name}`} onClick={() => ask('deactivate', u)}>
             Deactivate
@@ -119,9 +122,18 @@ export default function UsersPage() {
 
   return (
     <>
-      <PageHead title="Users" sub="Everyone who can sign in. Engineers see only the projects assigned to them." />
+      <PageHead
+        title="Users"
+        sub="Everyone who can sign in. Engineers see only the projects assigned to them. Admin accounts are created and reset on the server."
+      />
       <div className="stack">
         {issued && <IssuedPassword key={issued.password} issued={issued} onDone={() => setIssued(null)} />}
+        {usableAdmins(data).length === 1 && (
+          <Notice tone="warning" title="Only one Admin can sign in">
+            If that person is away or loses their password, nobody can manage users and projects. A second Admin is created with a command
+            on the server.
+          </Notice>
+        )}
         {action.error && !asking && <Notice tone="error">{action.error}</Notice>}
 
         <Card title="Add an engineer">

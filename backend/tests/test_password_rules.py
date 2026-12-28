@@ -101,5 +101,5 @@ async def test_the_seed_refuses_an_admin_password_that_breaks_the_rules(database
     async with database.sessions() as session:
         with pytest.raises(Exception, match="ADMIN_PASSWORD: Leave your name"):
             await seed_accounts(
-                session, admin_email="boss@test.com", admin_password="Boss-ladder-42", development=False
+                session, admin_email="boss@test.com", admin_password="Boss-ladder-42", default_password="Starter-pass-1"
             )

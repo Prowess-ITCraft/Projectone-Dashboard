@@ -322,13 +322,16 @@ describe('Users page', () => {
     expect(api.server.passwords['engineer01@test.com']).toBeUndefined();
   });
 
-  it('shows the new password whichever account was reset, another Admin included', async () => {
+  it('offers no reset for an Admin, and warns while only one Admin can sign in', async () => {
     const other = { id: 'a2', name: 'Second Admin', email: 'second@test.com', role: 'admin' };
-    const api = makeApi({ users: [ADMIN_ACCOUNT, other] });
+    const api = makeApi({ users: [ADMIN_ACCOUNT, other, ENGINEERS[0]] });
     renderApp(<App />, { path: '/users', api });
-    await reset('Second Admin');
-    expect(await screen.findByText('New temporary password for Second Admin')).toBeInTheDocument();
-    expect(screen.getByText(api.server.passwords['second@test.com'])).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Reset the password of Engineer 01' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reset the password of Second Admin' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Only one Admin can sign in')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Deactivate Second Admin' }));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Deactivate' }));
+    expect(await screen.findByText('Only one Admin can sign in')).toBeInTheDocument();
   });
 
   it('lists the accounts and adds an engineer, whose temporary password is shown once', async () => {

@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { accountStatus } from './accounts.js';
+import { accountStatus, usableAdmins } from './accounts.js';
+
+describe('usableAdmins', () => {
+  it('counts only active Admins with a password of their own', () => {
+    const admin = (id, more) => ({ id, role: 'admin', active: true, temporaryPasswordExpiresAt: null, ...more });
+    const users = [admin(1), admin(2, { active: false }), admin(3, { temporaryPasswordExpiresAt: 5 }), admin(4, { role: 'engineer' })];
+    expect(usableAdmins(users).map((u) => u.id)).toEqual([1]);
+  });
+});
 
 describe('accountStatus', () => {
   const user = (more) => ({ active: true, mustChangePassword: false, temporaryPasswordExpiresAt: null, ...more });

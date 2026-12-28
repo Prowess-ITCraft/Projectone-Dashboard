@@ -6,7 +6,7 @@ from app.models import Counter, Role, RoleAction, Setting, User
 from app.services import audit
 
 # Invented development accounts with no password: they exist only where the development tools are enabled, and are
-# used through the development header. Real accounts come from scripts/seed_accounts.py.
+# used through the development header. Real accounts come from scripts/admin_account.py and the Users page.
 DEV_USERS: tuple[tuple[str, str, str], ...] = (
     ("asha@dev.local", "Asha", "admin"),
     ("ravi@dev.local", "Ravi", "engineer"),

@@ -189,6 +189,7 @@ export function withServer(
     resetPassword: async (userId) => {
       const user = state.users.find((u) => u.id === userId);
       record('resetPassword', userId);
+      if (user.role === 'admin') fail('Only with a command on the server.', 'admin_reset_on_server', 409);
       return issue(user);
     },
     setUserActive: async (userId, active) => {

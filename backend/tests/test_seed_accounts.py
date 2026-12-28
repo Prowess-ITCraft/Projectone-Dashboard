@@ -1,4 +1,4 @@
-"""The first accounts: an Admin everywhere, and two engineers in development only."""
+"""The accounts of a development database: an Admin and two engineers. The script refuses to run anywhere else."""
 
 import pytest
 from sqlalchemy import select
@@ -8,20 +8,20 @@ from app.errors import AppError
 from app.models import User
 from app.services.accounts import Seeded, seed_accounts
 from app.services.auth import hash_password, verify_password
-from tests.conftest import DEFAULT_PASSWORD, Clients
+from tests.conftest import DEFAULT_PASSWORD, Clients, settings_for
 from tests.test_accounts_and_access import login
+from tests.test_delete_engineers_script import load
 
 ADMIN_PASSWORD = "Head-office-pass-1"
 
 
-async def seed(database: Database, *, development: bool, default_password: str = DEFAULT_PASSWORD) -> list[Seeded]:
+async def seed(database: Database, *, default_password: str = DEFAULT_PASSWORD) -> list[Seeded]:
     async with database.sessions() as session, session.begin():
         return await seed_accounts(
             session,
             admin_email="Boss@Example.com",
             admin_password=ADMIN_PASSWORD,
             default_password=default_password,
-            development=development,
         )
 
 
@@ -30,17 +30,27 @@ async def accounts(database: Database) -> dict[str, User]:
         return {u.email: u for u in (await session.execute(select(User))).scalars()}
 
 
-async def test_production_gets_an_admin_and_no_engineer_even_with_a_shared_password_set(database: Database) -> None:
-    assert [(s.email, s.role) for s in await seed(database, development=False)] == [("boss@example.com", "admin")]
-    assert [u.role for u in (await accounts(database)).values()] == ["admin"]
-
-
-async def test_production_needs_no_shared_password(database: Database) -> None:
-    assert len(await seed(database, development=False, default_password="")) == 1
+@pytest.mark.parametrize("environment", ["development", "staging", "production"])
+async def test_the_script_runs_in_development_only(
+    database: Database, monkeypatch: pytest.MonkeyPatch, environment: str
+) -> None:
+    script = load("seed_accounts")
+    monkeypatch.setattr(script, "get_settings", lambda: settings_for(environment))
+    monkeypatch.setenv("ADMIN_EMAIL", "boss@example.com")
+    monkeypatch.setenv("ADMIN_PASSWORD", ADMIN_PASSWORD)
+    monkeypatch.setenv("DEFAULT_ENGINEER_PASSWORD", DEFAULT_PASSWORD)
+    monkeypatch.delenv("ENGINEER_EMAIL_DOMAIN", raising=False)
+    url = database.engine.url.render_as_string(hide_password=False)
+    if environment == "development":
+        assert [s.role for s in await script.seed(url)] == ["admin", "engineer", "engineer"]
+        return
+    with pytest.raises(AppError, match="for development only"):
+        await script.seed(url)
+    assert not await accounts(database)
 
 
 async def test_development_gets_two_engineers_who_can_sign_in(make_client: Clients, database: Database) -> None:
-    made = await seed(database, development=True)
+    made = await seed(database)
     assert [s.email for s in made] == ["boss@example.com", "engineer01@example.com", "engineer02@example.com"]
     found = await accounts(database)
     assert set(found) == {s.email for s in made}
@@ -54,17 +64,17 @@ async def test_development_gets_two_engineers_who_can_sign_in(make_client: Clien
 
 async def test_development_refuses_a_shared_password_that_breaks_the_rules(database: Database) -> None:
     with pytest.raises(AppError, match="DEFAULT_ENGINEER_PASSWORD: Add an uppercase letter"):
-        await seed(database, development=True, default_password="starter-pass-1")
+        await seed(database, default_password="starter-pass-1")
     assert not await accounts(database)
 
 
 async def test_seeding_again_creates_nothing_and_keeps_a_chosen_password(database: Database) -> None:
-    await seed(database, development=True)
+    await seed(database)
     async with database.sessions() as session, session.begin():
         chosen = (await session.execute(select(User).where(User.email == "engineer01@example.com"))).scalar_one()
         chosen.password_hash = await hash_password("Tall-ladder-42")
         chosen.must_change_password = False
-    again = await seed(database, development=True, default_password="Different-start-1")
+    again = await seed(database, default_password="Different-start-1")
     assert not any(s.created for s in again)
     found = await accounts(database)
     assert len(found) == 3

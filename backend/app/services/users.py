@@ -1,16 +1,18 @@
 """Accounts managed by an Admin: add an engineer, reset a password, deactivate and reactivate. A new or reset account
 gets a random temporary password. The Admin who asked sees it once, only its hash is stored, and it stops working after
-48 hours. A password a person chose is never readable by anyone."""
+48 hours. A password a person chose is never readable by anyone. Admin accounts are created and reset only on the server
+(app/services/accounts.py); here they can be deactivated and reactivated, but never the last usable one."""
 
 import uuid
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.role_matrix import ENGINEER_ROLE
+from app.domain.role_matrix import ADMIN_ROLE, ENGINEER_ROLE
 from app.errors import AppError, not_found
 from app.models import User
 from app.services import audit
+from app.services.accounts import NAME_MAX, one_admin_change_at_a_time, usable_admins
 from app.services.auth import (
     end_all_sessions,
     give_temporary_password,
@@ -19,8 +21,6 @@ from app.services.auth import (
     normalise_email,
 )
 from app.services.permissions import require
-
-NAME_MAX = 120
 
 
 async def _require_admin(session: AsyncSession, actor: User) -> None:
@@ -64,6 +64,12 @@ async def _target(session: AsyncSession, user_id: uuid.UUID) -> User:
 async def reset_password(session: AsyncSession, actor: User, user_id: uuid.UUID) -> tuple[User, str]:
     await _require_admin(session, actor)
     user = await _target(session, user_id)
+    if user.role == ADMIN_ROLE:
+        raise AppError(
+            "admin_reset_on_server",
+            "An Admin's password can be reset only with a command on the server. Nothing was changed.",
+            status=409,
+        )
     password = await give_temporary_password(session, user)
     await audit.record(
         session,
@@ -78,9 +84,15 @@ async def reset_password(session: AsyncSession, actor: User, user_id: uuid.UUID)
 
 async def set_active(session: AsyncSession, actor: User, user_id: uuid.UUID, active: bool) -> User:
     await _require_admin(session, actor)
+    if not active:
+        await one_admin_change_at_a_time(session)
     user = await _target(session, user_id)
     if user.id == actor.id and not active:
         raise AppError("cannot_deactivate_self", "You cannot deactivate your own account.", status=400)
+    if user.role == ADMIN_ROLE and not active and not await usable_admins(session, without=user.id):
+        raise AppError(
+            "last_admin", "This is the last Admin who can sign in, so the account cannot be deactivated.", status=409
+        )
     user.is_active = active
     if not active:
         await end_all_sessions(session, user.id)

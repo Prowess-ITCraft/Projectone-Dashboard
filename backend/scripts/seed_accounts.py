@@ -1,5 +1,6 @@
-"""Creates the first accounts: the Admin and, in development only, Engineer 01 and Engineer 02. With any other
-ENVIRONMENT no engineer is created: the Admin adds each one on the Users page.
+"""Creates the accounts a development database starts with: one Admin, Engineer 01 and Engineer 02. It refuses to run
+with any other ENVIRONMENT: there, create the Admin with scripts/admin_account.py, and the Admin adds each engineer on
+the Users page.
 
 Run from the backend folder after `alembic upgrade head`:
 
@@ -9,8 +10,8 @@ Settings (from the environment or backend/.env):
 - DATABASE_URL                the database to seed
 - ADMIN_EMAIL                 the Admin's email (required)
 - ADMIN_PASSWORD              the Admin's first password (required; never in the repository)
-- DEFAULT_ENGINEER_PASSWORD   the starting password of the development engineers (required in development, ignored
-                              anywhere else; never in the repository, and only its hash goes into the database)
+- DEFAULT_ENGINEER_PASSWORD   the starting password of both engineers (required; never in the repository, and only its
+                              hash goes into the database)
 - ADMIN_NAME                  the Admin's name (default "Admin")
 - ENGINEER_EMAIL_DOMAIN       domain for engineer01@... and engineer02@... (default: the domain of ADMIN_EMAIL)
 
@@ -48,6 +49,12 @@ def load_env(path: Path) -> None:
 
 
 async def seed(database_url: str) -> list[Seeded]:
+    if not get_settings().is_development:
+        raise AppError(
+            "development_only",
+            "This script is for development only. Create the Admin with scripts/admin_account.py; the Admin adds the "
+            "engineers on the Users page.",
+        )
     database = create_database(database_url)
     try:
         async with database.sessions() as session, session.begin():
@@ -58,7 +65,6 @@ async def seed(database_url: str) -> list[Seeded]:
                 admin_name=os.environ.get("ADMIN_NAME", "Admin"),
                 engineer_domain=os.environ.get("ENGINEER_EMAIL_DOMAIN") or None,
                 default_password=os.environ.get("DEFAULT_ENGINEER_PASSWORD", ""),
-                development=get_settings().is_development,
             )
     finally:
         await database.engine.dispose()
@@ -66,11 +72,8 @@ async def seed(database_url: str) -> list[Seeded]:
 
 def main() -> int:
     load_env(BACKEND / ".env")
-    required = ["ADMIN_EMAIL", "ADMIN_PASSWORD"]
-    if get_settings().is_development:
-        required.append("DEFAULT_ENGINEER_PASSWORD")
-    missing = [k for k in required if not os.environ.get(k)]
-    if missing:
+    missing = [k for k in ("ADMIN_EMAIL", "ADMIN_PASSWORD", "DEFAULT_ENGINEER_PASSWORD") if not os.environ.get(k)]
+    if missing and get_settings().is_development:
         print(f"Set {', '.join(missing)} (in the environment or backend/.env) and run again.", file=sys.stderr)
         return 2
     try:
