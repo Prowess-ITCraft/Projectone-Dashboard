@@ -48,6 +48,7 @@ from app.models import (  # noqa: E402
     ProjectAssignment,
     ProjectChecklist,
     ProjectLookup,
+    RememberedBrowser,
     SopVersion,
     StoredFile,
     User,
@@ -72,6 +73,7 @@ Ask = Callable[[str], str]
 # so a new one cannot be forgotten.
 USER_REFERENCES: dict[tuple[str, str], str] = {
     ("sessions", "user_id"): "deleted",
+    ("remembered_browsers", "user_id"): "deleted",
     ("notifications", "user_id"): "deleted",
     ("project_assignments", "engineer_id"): "deleted",
     ("project_assignments", "assigned_by"): "refused if on another account's assignment",
@@ -132,6 +134,7 @@ async def _counts(session: AsyncSession, user: User) -> dict[str, int]:
     a, c, s = ProjectAssignment, ProjectChecklist, ChecklistStep
     return {
         "sign-in sessions": await _count(session, UserSession, UserSession.user_id == uid),
+        "remembered browsers": await _count(session, RememberedBrowser, RememberedBrowser.user_id == uid),
         "sign-in attempts": await _count(session, LoginAttempt, LoginAttempt.email == user.email),
         "notifications": await _count(session, Notification, Notification.user_id == uid),
         "project assignments (current and past)": await _count(session, a, a.engineer_id == uid),
@@ -280,6 +283,7 @@ async def remove(session: AsyncSession, plan: Plan) -> None:
     await session.execute(update(SopVersion).where(SopVersion.published_by.in_(ids)).values(published_by=None))
     await session.execute(delete(Notification).where(Notification.user_id.in_(ids)))
     await session.execute(delete(UserSession).where(UserSession.user_id.in_(ids)))
+    await session.execute(delete(RememberedBrowser).where(RememberedBrowser.user_id.in_(ids)))
     emails = [account.user.email for account in plan.accounts]
     await session.execute(delete(LoginAttempt).where(LoginAttempt.email.in_(emails)))
     await session.execute(delete(User).where(User.id.in_(ids)))

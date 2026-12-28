@@ -16,6 +16,7 @@ from app.services import audit
 from app.services.accounts import NAME_MAX, one_admin_change_at_a_time, usable_admins
 from app.services.auth import (
     end_all_sessions,
+    forget_browsers,
     give_temporary_password,
     is_valid_email,
     lock_account,
@@ -143,6 +144,7 @@ async def set_active(session: AsyncSession, actor: User, user_id: uuid.UUID, act
     user.is_active = active
     if not active:
         await end_all_sessions(session, user.id)
+        await forget_browsers(session, user.id)
     await audit.record(
         session,
         actor=actor,

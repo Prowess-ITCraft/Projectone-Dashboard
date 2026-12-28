@@ -22,6 +22,7 @@ from app.models import (
     Project,
     ProjectAssignment,
     ProjectChecklist,
+    RememberedBrowser,
     StoredFile,
     User,
     UserSession,
@@ -45,6 +46,7 @@ ADMIN, KEPT, GONE, IDLE = "admin@test.com", "engineer01@test.com", "engineer03@t
 TABLES = (
     User,
     UserSession,
+    RememberedBrowser,
     LoginAttempt,
     Notification,
     ProjectAssignment,
@@ -109,6 +111,7 @@ async def people(database: Database, *, admin_active: bool = True) -> dict[str, 
         now = datetime.now(UTC)
         for user in users:
             session.add(UserSession(id=uuid.uuid4().hex, user_id=user.id, last_seen_at=now, expires_at=now))
+            session.add(RememberedBrowser(token_hash=uuid.uuid4().hex, user_id=user.id, expires_at=now))
             session.add(LoginAttempt(email=user.email, ip="127.0.0.1", succeeded=True))
             session.add(Notification(user_id=user.id, type="t", title="Invented", message="Invented"))
         return {u.email: u.id for u in users}
@@ -232,7 +235,7 @@ async def test_apply_deletes_only_the_named_account_and_its_rows(database: Datab
     assert code == 0, said.text
     async with database.sessions() as session:
         assert set((await session.scalars(select(User.email))).all()) == {ADMIN, KEPT, GONE}
-        for column in (UserSession.user_id, Notification.user_id):
+        for column in (UserSession.user_id, RememberedBrowser.user_id, Notification.user_id):
             assert set((await session.scalars(select(column))).all()) == {ids[ADMIN], ids[KEPT], ids[GONE]}
         assert set((await session.scalars(select(LoginAttempt.email))).all()) == {ADMIN, KEPT, GONE}
         entry = (await session.scalars(select(AuditLog))).one()

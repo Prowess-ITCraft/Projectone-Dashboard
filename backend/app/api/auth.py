@@ -20,8 +20,9 @@ async def login(body: LoginIn, request: Request, response: Response, session: Se
     """One answer for every failure (unknown email, wrong password, deactivated account), except for the right temporary
     password after it has expired. The attempt is recorded
     and committed even when it fails, which is why errors are returned here rather than raised."""
-    result = await auth.sign_in(session, settings, body.email, body.password, _client_ip(request))
-    if result.error or result.user is None or result.token is None:
+    browser = request.cookies.get(auth.BROWSER_COOKIE)
+    result = await auth.sign_in(session, settings, body.email, body.password, _client_ip(request), browser)
+    if result.error or result.user is None or result.token is None or result.browser_token is None:
         error = result.error or auth.INVALID
         return error_response(error.status, error.code, error.message)
     response.set_cookie(
@@ -31,6 +32,16 @@ async def login(body: LoginIn, request: Request, response: Response, session: Se
         httponly=True,
         secure=settings.secure_cookies,
         samesite="lax",
+        path="/",
+    )
+    # kept after signing out: it opens nothing, and only gives this browser its own limit on wrong passwords
+    response.set_cookie(
+        auth.BROWSER_COOKIE,
+        result.browser_token,
+        max_age=settings.remembered_browser_days * 24 * 3600,
+        httponly=True,
+        secure=settings.secure_cookies,
+        samesite="strict",
         path="/",
     )
     return await me_out(session, result.user)

@@ -27,6 +27,8 @@ class Settings(BaseSettings):
     # Failed sign-ins allowed per email, and per address, within the window before further attempts are refused
     login_window_minutes: int = 15
     login_max_failures_per_email: int = 5
+    # How long a browser is remembered after its last sign-in. Its own limit is the same number as for an email
+    remembered_browser_days: int = Field(default=90, ge=1)
     # People behind one VPN or proxy share an address, so docker-compose.prod.yml sets this one higher
     login_max_failures_per_ip: int = Field(default=20, ge=1)
     # Checklist evidence limits: the one place to change them (the screens read them from the API)
