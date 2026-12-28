@@ -112,12 +112,17 @@ describe('sign-in gate', () => {
     const field = await screen.findByLabelText('New password');
     const rules = within(screen.getByRole('list', { name: 'Password rules' }));
     const unmet = () => rules.queryAllByText('(not met yet)').map((e) => e.parentElement.textContent.replace(' (not met yet)', ''));
+    const items = () => rules.getAllByRole('listitem');
+    const marked = (name) => items().filter((li) => li.classList.contains(name)).length;
     expect(unmet()).toHaveLength(6);
-    expect(screen.getByText(/Common passwords, such as Password@123, are refused/)).toBeInTheDocument();
+    expect(marked('is-unmet')).toBe(0); // nothing is red before anything is typed
+    expect(screen.getByText('Very common passwords are not allowed.')).toBeInTheDocument();
     fireEvent.change(field, { target: { value: 'priya-1' } });
+    expect([marked('is-unmet'), marked('is-met')]).toEqual([3, 3]);
     expect(unmet()).toEqual(['At least 10 characters', 'An uppercase letter', 'Does not contain your name or email']);
     fireEvent.change(field, { target: { value: 'Tall-ladder-42' } });
     expect(unmet()).toEqual([]);
+    expect([marked('is-unmet'), marked('is-met')]).toEqual([0, 6]);
   });
 
   it('shows the same rules in the Change password dialog', async () => {
@@ -132,6 +137,59 @@ describe('sign-in gate', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Change password' }));
     expect(dialog.getByText('The password does not meet every rule below.')).toBeInTheDocument();
     expect(api.server.calls).toEqual([]);
+  });
+
+  const TOO_COMMON = 'This password is too common. Choose one that is harder to guess.';
+  const refusing = (error) => {
+    const view = renderApp(<App />, { path: '/dashboard', session: { ...SIGNED_IN, mustChangePassword: true } });
+    view.api.changePassword = vi.fn().mockRejectedValue(error);
+    return view;
+  };
+  const fill = () => {
+    fireEvent.change(screen.getByLabelText('Current password'), { target: { value: 'the old one' } });
+    fireEvent.change(screen.getByLabelText('New password'), { target: { value: 'Tall-ladder-42' } });
+    fireEvent.change(screen.getByLabelText('New password again'), { target: { value: 'Tall-ladder-42' } });
+  };
+
+  it('shows the server refusing a new password next to that field, and sends nothing while it is typed', async () => {
+    const { api } = refusing(Object.assign(new Error(TOO_COMMON), { code: 'weak_password' }));
+    const field = await screen.findByLabelText('New password');
+    fill();
+    expect(api.changePassword).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
+    const refusal = await screen.findByText(TOO_COMMON);
+    expect(refusal).toHaveClass('field-error');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveAccessibleDescription(expect.stringContaining(TOO_COMMON));
+    expect(field).toHaveFocus();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    // still marked while another field is edited, gone once the password itself changes
+    fireEvent.change(screen.getByLabelText('New password again'), { target: { value: 'Tall-ladder-4' } });
+    expect(screen.getByText(TOO_COMMON)).toBeInTheDocument();
+    fireEvent.change(field, { target: { value: 'Tall-ladder-43' } });
+    expect(screen.queryByText(TOO_COMMON)).not.toBeInTheDocument();
+    expect(api.changePassword).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps any other refusal above the form', async () => {
+    refusing(Object.assign(new Error('The current password is not right.'), { code: 'wrong_password' }));
+    const field = await screen.findByLabelText('New password');
+    fill();
+    fireEvent.click(screen.getByRole('button', { name: 'Save and continue' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The current password is not right.');
+    expect(field).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('shows the refusal next to New password in the Change password dialog too', async () => {
+    const { api } = renderApp(<App />, { path: '/dashboard' });
+    api.changePassword = vi.fn().mockRejectedValue(Object.assign(new Error(TOO_COMMON), { code: 'weak_password' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Account menu, ITCraft' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Change password' }));
+    const dialog = within(screen.getByRole('dialog'));
+    fill();
+    fireEvent.click(dialog.getByRole('button', { name: 'Change password' }));
+    expect(await dialog.findByText(TOO_COMMON)).toHaveClass('field-error');
+    expect(dialog.getByLabelText('New password')).toHaveFocus();
   });
 
   it('shows and hides the password', async () => {

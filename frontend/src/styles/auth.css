@@ -97,6 +97,9 @@
   .password-rules .is-met {
     color: var(--ink);
   }
+  .password-rules .is-unmet {
+    color: var(--neg);
+  }
   .password-rules p {
     margin: var(--space-6) 0 0;
   }

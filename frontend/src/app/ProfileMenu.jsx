@@ -124,13 +124,15 @@ function ChangePasswordForm({ onDone }) {
   const { session, changePassword } = useSession();
   const [form, setForm] = useState({ current: '', next: '', again: '' });
   const [touched, setTouched] = useState(false);
-  const [failure, setFailure] = useState('');
+  const [failure, setFailure] = useState(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const set = (key) => (e) => {
     setForm({ ...form, [key]: e.target.value });
-    setFailure('');
+    // a refused new password stays marked until it is changed
+    if (key === 'next' || failure?.code !== 'weak_password') setFailure(null);
   };
+  const refusal = failure?.code === 'weak_password' ? failure.message : undefined;
   const errors = {
     current: !form.current ? 'Enter your current password.' : undefined,
     ...newPasswordErrors(form, session),
@@ -140,12 +142,13 @@ function ChangePasswordForm({ onDone }) {
     e.preventDefault();
     setTouched(true);
     if (Object.values(errors).some(Boolean)) return;
+    setFailure(null); // so the same refusal a second time is shown and read out again
     setBusy(true);
     try {
       await changePassword(form.current, form.next);
       setDone(true);
     } catch (error) {
-      setFailure(error.message);
+      setFailure(error);
     }
     setBusy(false);
   };
@@ -164,11 +167,11 @@ function ChangePasswordForm({ onDone }) {
 
   return (
     <form onSubmit={submit} noValidate className="stack">
-      {failure && <Notice tone="error">{failure}</Notice>}
+      {failure && !refusal && <Notice tone="error">{failure.message}</Notice>}
       <FormField label="Current password" error={touched ? errors.current : undefined}>
         {(f) => <PasswordInput control={f.control} value={form.current} onChange={set('current')} />}
       </FormField>
-      <NewPasswordFields form={form} set={set} errors={touched ? errors : {}} person={session} />
+      <NewPasswordFields form={form} set={set} errors={touched ? errors : {}} refusal={refusal} person={session} />
       <div className="dialog-actions">
         <button type="button" className="btn ghost sm" onClick={onDone}>
           Cancel

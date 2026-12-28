@@ -90,6 +90,11 @@
     outline-offset: 2px;
     border-radius: var(--rad-sm);
   }
+  /* Edge's own reveal and clear buttons sit on top of the eye button of a password field */
+  input::-ms-reveal,
+  input::-ms-clear {
+    display: none;
+  }
   ::-webkit-scrollbar {
     width: 10px;
     height: 10px;
