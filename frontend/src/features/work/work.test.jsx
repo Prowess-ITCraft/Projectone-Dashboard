@@ -281,6 +281,56 @@ describe('Users page', () => {
     return api;
   };
 
+  const reset = async (name) => {
+    fireEvent.click(await screen.findByRole('button', { name: `Reset the password of ${name}` }));
+    const dialog = screen.getByRole('alertdialog', { name: `Reset the password of ${name}?` });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Reset password' }));
+  };
+
+  it('shows the status of each account', async () => {
+    const day = 24 * 3600 * 1000;
+    const account = (n, more) => ({ id: `s${n}`, name: `Person ${n}`, email: `p${n}@test.com`, role: 'engineer', ...more });
+    const pending = (at) => ({ mustChangePassword: true, temporaryPasswordExpiresAt: at });
+    const users = [
+      account(1),
+      account(2, pending(Date.now() + day)),
+      account(3, pending(Date.now() - day)),
+      account(4, { mustChangePassword: true }),
+      account(5, { active: false }),
+    ];
+    renderApp(<App />, { path: '/users', api: makeApi({ users: [ADMIN_ACCOUNT, ...users] }) });
+    const row = async (n) => (await screen.findByRole('cell', { name: `Person ${n}` })).closest('tr');
+    expect(await row(1)).toHaveTextContent('Active');
+    expect(await row(2)).toHaveTextContent(/Temporary passworduntil /);
+    expect(await row(3)).toHaveTextContent('Temporary password expired');
+    expect(await row(4)).toHaveTextContent('Must change password');
+    expect(await row(5)).toHaveTextContent('Deactivated');
+  });
+
+  it('changes no password until the reset is confirmed, and shows why when the server refuses', async () => {
+    const api = open();
+    const resets = () => api.server.calls.filter(([name]) => name === 'resetPassword');
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset the password of Engineer 01' }));
+    expect(resets()).toEqual([]);
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(resets()).toEqual([]);
+
+    api.server.failNext = { message: 'The server is busy.', code: 'x', status: 503 };
+    await reset('Engineer 01');
+    expect(await within(screen.getByRole('alertdialog')).findByText('The server is busy.')).toBeInTheDocument();
+    expect(api.server.passwords['engineer01@test.com']).toBeUndefined();
+  });
+
+  it('shows the new password whichever account was reset, another Admin included', async () => {
+    const other = { id: 'a2', name: 'Second Admin', email: 'second@test.com', role: 'admin' };
+    const api = makeApi({ users: [ADMIN_ACCOUNT, other] });
+    renderApp(<App />, { path: '/users', api });
+    await reset('Second Admin');
+    expect(await screen.findByText('New temporary password for Second Admin')).toBeInTheDocument();
+    expect(screen.getByText(api.server.passwords['second@test.com'])).toBeInTheDocument();
+  });
+
   it('lists the accounts and adds an engineer, whose temporary password is shown once', async () => {
     const api = open();
     const table = await screen.findByRole('table', { name: 'Accounts' });
@@ -306,7 +356,7 @@ describe('Users page', () => {
     const clipboard = { writeText: async (t) => written.push(t) };
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
     const api = open();
-    fireEvent.click(await screen.findByRole('button', { name: 'Reset the password of Engineer 01' }));
+    await reset('Engineer 01');
     fireEvent.click(await screen.findByRole('button', { name: 'Copy login details' }));
     expect(await screen.findByText('Copied. Send it privately.')).toBeInTheDocument();
     const password = api.server.passwords['engineer01@test.com'];
@@ -323,7 +373,7 @@ describe('Users page', () => {
 
   it('resets a password and deactivates an account after confirming, but never the Admin themself', async () => {
     const api = open();
-    fireEvent.click(await screen.findByRole('button', { name: 'Reset the password of Engineer 01' }));
+    await reset('Engineer 01');
     expect(await screen.findByText('New temporary password for Engineer 01')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Deactivate Engineer 01' }));

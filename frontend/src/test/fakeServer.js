@@ -188,7 +188,7 @@ export function withServer(
     },
     resetPassword: async (userId) => {
       const user = state.users.find((u) => u.id === userId);
-      state.calls.push(['resetPassword', userId]);
+      record('resetPassword', userId);
       return issue(user);
     },
     setUserActive: async (userId, active) => {

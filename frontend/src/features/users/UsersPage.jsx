@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Card, DataTable, Dialog, ErrorState, FormField, LoadingState, Notice, PageHead, StatusBadge } from '@/components';
 import { useActor } from '@/app/actor';
 import { useApi, useApiQuery } from '@/data/api';
+import { accountStatus } from '@/domain/accounts';
 import { ROLES, can } from '@/domain/permissions';
 import { formatTimestamp } from '@/features/projects/labels';
 import { useAction } from '@/lib/useAction';
@@ -12,6 +13,19 @@ const COLUMNS = ['Name', 'Email', 'Role', 'Status', 'Last sign-in', ''];
 /* The sidebar stays up to 860px, so six columns plus the buttons need the card layout well before the phone one */
 const CARDS_QUERY = '(max-width: 1279px)';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+const CONFIRM = {
+  reset: {
+    title: (name) => `Reset the password of ${name}?`,
+    text: 'They are signed out at once and their current password stops working. The new temporary password is shown on this page once, so be ready to send it to them.',
+    button: 'Reset password',
+  },
+  deactivate: {
+    title: (name) => `Deactivate ${name}?`,
+    text: 'They are signed out at once and can no longer sign in. Their history is kept, and you can reactivate the account later.',
+    button: 'Deactivate',
+  },
+};
 
 /*
   Accounts, for the Admin only: add an engineer, reset a password, deactivate or reactivate an account. A new or reset
@@ -25,7 +39,7 @@ export default function UsersPage() {
   const [form, setForm] = useState({ name: '', email: '' });
   const [touched, setTouched] = useState(false);
   const [issued, setIssued] = useState(null);
-  const [deactivating, setDeactivating] = useState(null);
+  const [asking, setAsking] = useState(null); // { what: 'reset' or 'deactivate', user }, waiting for the confirmation
   const [run, action] = useAction();
   const narrow = useMediaQuery(CARDS_QUERY);
 
@@ -49,26 +63,29 @@ export default function UsersPage() {
     setTouched(false);
   };
 
-  const reset = async (user) => {
-    const result = await run(() => api.resetPassword(user.id));
-    if (result) setIssued({ ...result, title: `New temporary password for ${result.user.name}` });
+  const ask = (what, user) => {
+    action.clear();
+    setAsking({ what, user });
   };
 
-  const deactivate = async () => {
-    const done = await run(() => api.setUserActive(deactivating.id, false));
-    if (done) setDeactivating(null);
+  // a refusal keeps the dialog open with the reason; nothing was changed then
+  const confirm = async () => {
+    const { what, user } = asking;
+    const result = await run(() => (what === 'reset' ? api.resetPassword(user.id) : api.setUserActive(user.id, false)));
+    if (!result) return;
+    if (what === 'reset') setIssued({ ...result, title: `New temporary password for ${result.user.name}` });
+    setAsking(null);
   };
 
-  const statusBadges = (u) => (
-    <>
-      <StatusBadge tone={u.active ? 'positive' : 'muted'}>{u.active ? 'Active' : 'Deactivated'}</StatusBadge>
-      {u.active && u.mustChangePassword && (
-        <StatusBadge tone="warning" className="inline">
-          New password pending
-        </StatusBadge>
-      )}
-    </>
-  );
+  const status = (u) => {
+    const { label, tone, until } = accountStatus(u);
+    return (
+      <>
+        <StatusBadge tone={tone}>{label}</StatusBadge>
+        {until && <small className="user-until">until {formatTimestamp(until)}</small>}
+      </>
+    );
+  };
 
   const rowActions = (u) =>
     u.id !== actor.id && (
@@ -78,20 +95,12 @@ export default function UsersPage() {
           className="btn ghost sm"
           disabled={action.busy}
           aria-label={`Reset the password of ${u.name}`}
-          onClick={() => reset(u)}
+          onClick={() => ask('reset', u)}
         >
           Reset password
         </button>
         {u.active ? (
-          <button
-            type="button"
-            className="btn ghost sm"
-            aria-label={`Deactivate ${u.name}`}
-            onClick={() => {
-              action.clear();
-              setDeactivating(u);
-            }}
-          >
+          <button type="button" className="btn ghost sm" aria-label={`Deactivate ${u.name}`} onClick={() => ask('deactivate', u)}>
             Deactivate
           </button>
         ) : (
@@ -113,7 +122,7 @@ export default function UsersPage() {
       <PageHead title="Users" sub="Everyone who can sign in. Engineers see only the projects assigned to them." />
       <div className="stack">
         {issued && <IssuedPassword key={issued.password} issued={issued} onDone={() => setIssued(null)} />}
-        {action.error && !deactivating && <Notice tone="error">{action.error}</Notice>}
+        {action.error && !asking && <Notice tone="error">{action.error}</Notice>}
 
         <Card title="Add an engineer">
           <form onSubmit={add} noValidate>
@@ -149,7 +158,7 @@ export default function UsersPage() {
                 <li key={u.id} className={`row-card${u.active ? '' : ' muted-row'}`}>
                   <div className="row-card-head">
                     <span className="strong">{u.name}</span>
-                    {statusBadges(u)}
+                    {status(u)}
                   </div>
                   <p className="row-card-sub">{u.email}</p>
                   <dl className="row-card-facts">
@@ -170,7 +179,7 @@ export default function UsersPage() {
                   <td className="strong">{u.name}</td>
                   <td className="user-email">{u.email}</td>
                   <td>{ROLES[u.role] ?? u.role}</td>
-                  <td>{statusBadges(u)}</td>
+                  <td>{status(u)}</td>
                   <td>{u.lastLoginAt ? formatTimestamp(u.lastLoginAt) : <span className="muted">Never</span>}</td>
                   <td className="actions-cell">{rowActions(u)}</td>
                 </tr>
@@ -181,23 +190,23 @@ export default function UsersPage() {
       </div>
 
       <Dialog
-        open={Boolean(deactivating)}
+        open={Boolean(asking)}
         role="alertdialog"
-        onClose={() => setDeactivating(null)}
-        title={deactivating ? `Deactivate ${deactivating.name}?` : ''}
-        description="They are signed out at once and can no longer sign in. Their history is kept, and you can reactivate the account later."
+        onClose={() => setAsking(null)}
+        title={asking ? CONFIRM[asking.what].title(asking.user.name) : ''}
+        description={asking ? CONFIRM[asking.what].text : ''}
         actions={
           <>
-            <button type="button" className="btn ghost sm" onClick={() => setDeactivating(null)} data-autofocus>
+            <button type="button" className="btn ghost sm" onClick={() => setAsking(null)} data-autofocus>
               Cancel
             </button>
-            <button type="button" className="btn sm" disabled={action.busy} onClick={deactivate}>
-              Deactivate
+            <button type="button" className="btn sm" disabled={action.busy} onClick={confirm}>
+              {asking ? CONFIRM[asking.what].button : ''}
             </button>
           </>
         }
       >
-        {action.error && deactivating && <Notice tone="error">{action.error}</Notice>}
+        {action.error && asking && <Notice tone="error">{action.error}</Notice>}
       </Dialog>
     </>
   );

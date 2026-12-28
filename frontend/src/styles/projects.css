@@ -130,6 +130,12 @@
     min-width: 24ch;
     overflow-wrap: anywhere;
   }
+  .user-until {
+    display: block;
+    margin-top: var(--space-4);
+    color: var(--mut);
+    font-size: var(--fs-small);
+  }
   .users .actions-cell {
     min-width: 11rem;
   }
