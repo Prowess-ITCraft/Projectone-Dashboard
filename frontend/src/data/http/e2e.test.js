@@ -18,7 +18,7 @@ const BASE = process.env.E2E_API;
 const ENGINEER_PASSWORD = process.env.E2E_ENGINEER_PASSWORD;
 const ADMIN_EMAIL = process.env.E2E_ADMIN_EMAIL;
 const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD;
-const fresh = () => `e2e-${crypto.randomUUID()}`;
+const fresh = () => `E2e-${crypto.randomUUID()}-7`;
 
 /* A fetch with its own cookie jar, like one browser */
 function browser() {

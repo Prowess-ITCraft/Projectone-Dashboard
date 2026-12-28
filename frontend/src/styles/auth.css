@@ -77,6 +77,29 @@
     color: var(--ink);
     background: var(--hover);
   }
+  /* the rules under a new password, on the page and in the dialog */
+  .password-rules {
+    color: var(--mut);
+    font-size: var(--fs-small);
+  }
+  .password-rules ul {
+    display: grid;
+    gap: var(--space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .password-rules li {
+    display: flex;
+    align-items: center;
+    gap: var(--space-6);
+  }
+  .password-rules .is-met {
+    color: var(--ink);
+  }
+  .password-rules p {
+    margin: var(--space-6) 0 0;
+  }
   .login-submit {
     justify-content: center;
     width: 100%;

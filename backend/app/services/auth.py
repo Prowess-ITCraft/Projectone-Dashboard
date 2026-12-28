@@ -20,13 +20,12 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
+from app.domain.password_rules import password_problem
 from app.errors import AppError
 from app.models import LoginAttempt, User, UserSession
 from app.services import audit
 
 SESSION_COOKIE = "projectone_session"
-MIN_PASSWORD_LENGTH = 10
-MAX_PASSWORD_LENGTH = 200
 # the first number of the database locks sign-in takes; the second is made from the email or the address
 EMAIL_LOCK, ADDRESS_LOCK = 7101, 7102
 EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
@@ -67,14 +66,6 @@ async def verify_password(password_hash: str | None, password: str) -> bool:
 def generate_password() -> str:
     """A random password for a new or reset account: 16 URL-safe characters (96 bits)."""
     return secrets.token_urlsafe(12)
-
-
-def password_problem(password: str) -> str | None:
-    if len(password) < MIN_PASSWORD_LENGTH:
-        return f"Use at least {MIN_PASSWORD_LENGTH} characters."
-    if len(password) > MAX_PASSWORD_LENGTH:
-        return f"Use at most {MAX_PASSWORD_LENGTH} characters."
-    return None
 
 
 def default_engineer_password(settings: Settings) -> str:
@@ -156,6 +147,9 @@ async def sign_in(session: AsyncSession, settings: Settings, email: str, passwor
         await session.flush()
         return SignIn(None, None, INVALID)
 
+    # only its hash is stored, so an old password can be held against the rules only here, while it is being typed
+    if password_problem(password, full_name=user.full_name, email=user.email):
+        user.must_change_password = True
     user.last_login_at = now
     token = secrets.token_urlsafe(32)
     session.add(
@@ -215,7 +209,7 @@ async def change_password(
 ) -> None:
     if not await verify_password(user.password_hash, current):
         raise AppError("wrong_password", "The current password is not right.", status=400)
-    problem = password_problem(new)
+    problem = password_problem(new, full_name=user.full_name, email=user.email)
     if problem:
         raise AppError("weak_password", problem, status=400)
     if new == current:

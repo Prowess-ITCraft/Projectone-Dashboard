@@ -3,11 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowCounterClockwiseIcon, CaretDownIcon, KeyIcon, SignOutIcon } from '@phosphor-icons/react';
 import { Copyright, Dialog, FormField, Notice } from '@/components';
 import { useSession } from '@/app/session';
+import { NewPasswordFields } from '@/features/auth/NewPasswordFields';
 import { PasswordInput } from '@/features/auth/PasswordInput';
+import { newPasswordErrors } from '@/domain/passwordRules';
 import { ROLES } from '@/domain/permissions';
 import { initialsOf } from '@/lib/initials';
-
-const MIN_PASSWORD = 10;
 
 /*
   The signed-in person at the top right: initials in a circle and the name (hidden on very small screens). It opens a
@@ -121,7 +121,7 @@ export function ProfileMenu({ onReset, showCopyright = false }) {
 }
 
 function ChangePasswordForm({ onDone }) {
-  const { changePassword } = useSession();
+  const { session, changePassword } = useSession();
   const [form, setForm] = useState({ current: '', next: '', again: '' });
   const [touched, setTouched] = useState(false);
   const [failure, setFailure] = useState('');
@@ -133,13 +133,7 @@ function ChangePasswordForm({ onDone }) {
   };
   const errors = {
     current: !form.current ? 'Enter your current password.' : undefined,
-    next:
-      form.next.length < MIN_PASSWORD
-        ? `Use at least ${MIN_PASSWORD} characters.`
-        : form.next === form.current
-          ? 'Choose a password different from the current one.'
-          : undefined,
-    again: form.again !== form.next ? 'The two new passwords do not match.' : undefined,
+    ...newPasswordErrors(form, session),
   };
 
   const submit = async (e) => {
@@ -174,12 +168,7 @@ function ChangePasswordForm({ onDone }) {
       <FormField label="Current password" error={touched ? errors.current : undefined}>
         {(f) => <PasswordInput control={f.control} value={form.current} onChange={set('current')} />}
       </FormField>
-      <FormField label="New password" hint={`At least ${MIN_PASSWORD} characters.`} error={touched ? errors.next : undefined}>
-        {(f) => <PasswordInput control={f.control} value={form.next} onChange={set('next')} autoComplete="new-password" />}
-      </FormField>
-      <FormField label="New password again" error={touched ? errors.again : undefined}>
-        {(f) => <PasswordInput control={f.control} value={form.again} onChange={set('again')} autoComplete="new-password" />}
-      </FormField>
+      <NewPasswordFields form={form} set={set} errors={touched ? errors : {}} person={session} />
       <div className="dialog-actions">
         <button type="button" className="btn ghost sm" onClick={onDone}>
           Cancel

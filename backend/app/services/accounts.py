@@ -10,11 +10,12 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.domain.password_rules import password_problem
 from app.domain.role_matrix import ADMIN_ROLE, ENGINEER_ROLE
 from app.errors import AppError
 from app.models import User
 from app.services import audit
-from app.services.auth import hash_password, is_valid_email, normalise_email, password_problem
+from app.services.auth import hash_password, is_valid_email, normalise_email
 
 ENGINEER_COUNT = 10
 DEV_ENGINEER_COUNT = 2  # a development database needs only Engineer 01 and 02
@@ -67,7 +68,8 @@ async def seed_accounts(
     email = normalise_email(admin_email)
     if not is_valid_email(email):
         raise AppError("invalid_email", "ADMIN_EMAIL is not a valid email address.")
-    problem = password_problem(admin_password)
+    name = " ".join(admin_name.split()) or "Admin"
+    problem = password_problem(admin_password, full_name=name, email=email)
     if problem:
         raise AppError("weak_password", f"ADMIN_PASSWORD: {problem}")
     problem = password_problem(default_password)
@@ -80,7 +82,7 @@ async def seed_accounts(
     results = [
         await _ensure(
             session,
-            full_name=" ".join(admin_name.split()) or "Admin",
+            full_name=name,
             email=email,
             role=ADMIN_ROLE,
             password=admin_password,
