@@ -1,7 +1,7 @@
 # 0005. Accounts, sign-in, assignments and the record store
 
 Date: 2026-11-17
-Status: Accepted. Replaces the development header of 0004 as the way to sign in (the header stays, in development only).
+Status: Accepted. Replaces the development header of 0004 as the way to sign in (the header stays, in development only). The shared default password and the seed script outside development are replaced by 0013.
 
 ## Context
 

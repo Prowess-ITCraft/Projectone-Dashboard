@@ -43,7 +43,7 @@ you sign out here.
    TLS_KEY_FILE=C:/Users/<you>/projectone-certs/projectone.key
    ```
 
-   and set `DB_PASSWORD` and `DEFAULT_ENGINEER_PASSWORD` as the file describes.
+   and set `DB_PASSWORD` as the file describes.
 
 3. `prod up -d --build`
 
@@ -60,14 +60,8 @@ Start empty, **or** restore a backup. Not both.
 
 ### Start empty
 
-Create the Admin and the ten engineer accounts. The values are read from your window, not written to a file:
-
-```powershell
-$env:ADMIN_EMAIL = Read-Host 'Admin email'
-$env:ADMIN_PASSWORD = Read-Host 'Admin password, 10 characters or more'
-prod run --rm -e ADMIN_EMAIL -e ADMIN_PASSWORD tools python scripts/seed_accounts.py
-Remove-Item Env:ADMIN_EMAIL, Env:ADMIN_PASSWORD
-```
+Create the first Admin, as "Admin accounts" below describes. No engineer account is made for you: the Admin adds each
+engineer on the Users page.
 
 Load the SOPs (safe to run again; it adds only what is missing):
 
@@ -112,6 +106,55 @@ The API brings an older backup up to the current database layout when it starts.
 
 Back up, get the new code, then `prod up -d --build`.
 
+The update to temporary passwords (December 2026) also does this, once:
+
+- An engineer who never replaced the shared starting password is signed out and can no longer sign in. Their status is
+  "Temporary password expired"; reset them on the Users page.
+- Any other account still waiting for its first password change has 48 hours from the update.
+- Someone whose own password does not meet the password rules is asked for a new one at their next sign-in.
+- `DEFAULT_ENGINEER_PASSWORD` is no longer used. Delete its line from `.env.prod`.
+
+## Accounts
+
+### Admin accounts
+
+An Admin is created, or given a new password, only by someone with access to the server:
+
+```powershell
+prod run --rm tools python scripts/admin_account.py create --email "name@example.com" --name "Full Name"
+prod run --rm tools python scripts/admin_account.py reset --email "name@example.com"
+```
+
+The command prints a temporary password once. Send it privately, then clear the window (`Clear-Host`); do not send the
+output to a file. It works for 48 hours and must be changed at the first sign-in. A reset signs that Admin out
+everywhere.
+
+One Admin is enough to work, but the Users page then shows a warning: if that person cannot sign in, only the command
+above helps. The last Admin who can sign in can never be deactivated.
+
+### Engineers
+
+An Admin does all of this on the Users page:
+
+- **Add, or Reset password.** A new random password is shown once, with a button that copies it and the email. It works for
+  48 hours and must be changed at the first sign-in. If it is lost or expires, reset again.
+- **Edit.** The name can change at any time. A new email signs the engineer out and gives a new temporary password. The
+  role cannot be changed.
+- **Deactivate.** Signs them out at once; their history is kept.
+
+| Status                     | What it means                                                         |
+| -------------------------- | --------------------------------------------------------------------- |
+| Active                     | Has a password of their own                                           |
+| Temporary password         | Has not signed in and chosen a password yet; the time limit is shown  |
+| Temporary password expired | Cannot sign in until it is reset                                      |
+| Must change password       | The old password breaks a rule; asked for a new one when they sign in |
+| Deactivated                | Cannot sign in                                                        |
+
+### Password rules
+
+At least 10 characters, with an uppercase letter, a lowercase letter, a number and a special character. It must not contain
+the person's name or email, or be a common password.
+
 ## Sign-in limits
 
 Failed sign-ins are counted over the last 15 minutes. Once a limit is reached, further sign-ins are refused, the right
@@ -120,9 +163,14 @@ password included, until enough of the failures are older than that.
 | Limit            | Here                                                 | Development |
 | ---------------- | ---------------------------------------------------- | ----------- |
 | For each email   | 5, always                                            | 5           |
+| For each browser | 5, for a browser that has signed in before           | 5           |
 | For each address | 200, or `LOGIN_MAX_FAILURES_PER_IP` from `.env.prod` | 20          |
 
-The second one is high because the server can see everyone as one address (a VPN, or Docker Desktop on Windows): with a
+A browser in which a person has signed in before is remembered for 90 days. Other people's wrong passwords for that email
+do not keep it out: it has its own limit instead. It is forgotten when the password is reset or changed, the email is
+changed or the account is deactivated, and remembered again from the next sign-in.
+
+The limit for each address holds for every browser. It is high because the server can see everyone as one address (a VPN, or Docker Desktop on Windows): with a
 low limit, the mistakes of a few people would keep everyone out. Where the server sees each person's own address, as with
 Docker Engine on Linux and no VPN, 20 is enough. It must be 1 or more. After changing it, run `prod up -d`.
 
@@ -150,7 +198,7 @@ inside a page. Something added from another address (a font, a map, a script) do
 ## Before using it on the office server
 
 - **The sign-in limit for each address.** Behind a VPN, or with Docker Desktop (Windows or Mac), everyone can reach the app
-  from one address and share this limit. See "Sign-in limits" below.
+  from one address and share this limit. See "Sign-in limits" above.
 - **A certificate people's devices trust**, for the name they type: from the company's certificate authority or a public
   one. A self-made certificate means installing it on every PC and phone. Note when it expires; after replacing the
   files run `prod restart web`.
