@@ -1,7 +1,8 @@
-"""Accounts managed by an Admin: add an engineer, reset a password, deactivate and reactivate. A new or reset account
-gets a random temporary password. The Admin who asked sees it once, only its hash is stored, and it stops working after
-48 hours. A password a person chose is never readable by anyone. Admin accounts are created and reset only on the server
-(app/services/accounts.py); here they can be deactivated and reactivated, but never the last usable one."""
+"""Accounts managed by an Admin: add or edit an engineer, reset a password, deactivate and reactivate. A new or reset
+account gets a random temporary password. The Admin who asked sees it once, only its hash is stored, and it stops
+working after 48 hours. A password a person chose is never readable by anyone. Admin accounts are created and reset
+only on the server (app/services/accounts.py); here they can be deactivated and reactivated, but never the last usable
+one."""
 
 import uuid
 
@@ -33,16 +34,28 @@ async def list_users(session: AsyncSession, actor: User) -> list[User]:
     return list(rows.scalars())
 
 
-async def add_engineer(session: AsyncSession, actor: User, full_name: str, email: str) -> tuple[User, str]:
-    await _require_admin(session, actor)
+def _name(full_name: str) -> str:
     name = " ".join(full_name.split())
-    address = normalise_email(email)
     if not name or len(name) > NAME_MAX:
         raise AppError("invalid_name", "Enter the engineer's full name.", status=400)
+    return name
+
+
+async def _free_email(session: AsyncSession, email: str, *, own: uuid.UUID | None = None) -> str:
+    """The email as it is stored, when no account but `own` has it."""
+    address = normalise_email(email)
     if not is_valid_email(address):
         raise AppError("invalid_email", "Enter a valid email address.", status=400)
-    if (await session.execute(select(User).where(User.email == address))).scalar_one_or_none():
+    holder = (await session.execute(select(User.id).where(User.email == address))).scalar_one_or_none()
+    if holder is not None and holder != own:
         raise AppError("email_taken", "An account with this email already exists.", status=409)
+    return address
+
+
+async def add_engineer(session: AsyncSession, actor: User, full_name: str, email: str) -> tuple[User, str]:
+    await _require_admin(session, actor)
+    name = _name(full_name)
+    address = await _free_email(session, email)
     user = User(full_name=name, email=address, role=ENGINEER_ROLE)
     session.add(user)
     await session.flush()
@@ -59,6 +72,40 @@ async def _target(session: AsyncSession, user_id: uuid.UUID) -> User:
         raise not_found("That account does not exist.")
     await lock_account(session, user)
     return user
+
+
+async def edit_engineer(
+    session: AsyncSession, actor: User, user_id: uuid.UUID, full_name: str, email: str
+) -> tuple[User, str | None]:
+    """Changes an engineer's name, their email or both. A new email may be another person's mailbox, so it signs the
+    account out everywhere and replaces the password; the new temporary one is returned this once."""
+    await _require_admin(session, actor)
+    user = await _target(session, user_id)
+    if user.role != ENGINEER_ROLE:
+        raise AppError("not_an_engineer", "Only an engineer's account can be edited here.", status=409)
+    name = _name(full_name)
+    address = await _free_email(session, email, own=user.id)
+
+    async def record(action: str, before: dict[str, str], after: dict[str, str]) -> None:
+        await audit.record(
+            session,
+            actor=actor,
+            action=action,
+            subject_type="user",
+            subject_id=str(user.id),
+            subject_label=name,
+            before=before,
+            after=after,
+        )
+
+    if name != user.full_name:
+        await record("user_renamed", {"full_name": user.full_name}, {"full_name": name})
+        user.full_name = name
+    if address == user.email:
+        return user, None
+    await record("user_email_changed", {"email": user.email}, {"email": address})
+    user.email = address
+    return user, await give_temporary_password(session, user)
 
 
 async def reset_password(session: AsyncSession, actor: User, user_id: uuid.UUID) -> tuple[User, str]:

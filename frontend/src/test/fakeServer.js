@@ -186,6 +186,16 @@ export function withServer(
       state.users.push(user);
       return issue(user);
     },
+    editEngineer: async (userId, { name, email }) => {
+      record('editEngineer', userId, { name, email });
+      const user = state.users.find((u) => u.id === userId);
+      const address = email.toLowerCase();
+      if (state.users.some((u) => u !== user && u.email === address))
+        fail('An account with this email already exists.', 'email_taken', 409);
+      const moved = address !== user.email;
+      Object.assign(user, { name, email: address });
+      return moved ? issue(user) : changed({ user: { ...user }, password: null });
+    },
     resetPassword: async (userId) => {
       const user = state.users.find((u) => u.id === userId);
       record('resetPassword', userId);

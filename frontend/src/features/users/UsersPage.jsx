@@ -7,12 +7,13 @@ import { ROLES, can } from '@/domain/permissions';
 import { formatTimestamp } from '@/features/projects/labels';
 import { useAction } from '@/lib/useAction';
 import { useMediaQuery } from '@/lib/useMediaQuery';
+import { EditEngineer } from './EditEngineer';
+import { engineerErrors } from './engineerErrors';
 import { IssuedPassword } from './IssuedPassword';
 
 const COLUMNS = ['Name', 'Email', 'Role', 'Status', 'Last sign-in', ''];
 /* The sidebar stays up to 860px, so six columns plus the buttons need the card layout well before the phone one */
 const CARDS_QUERY = '(max-width: 1279px)';
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const CONFIRM = {
   reset: {
@@ -28,10 +29,10 @@ const CONFIRM = {
 };
 
 /*
-  Accounts, for the Admin only: add an engineer, reset a password, deactivate or reactivate an account. A new or reset
+  Accounts, for the Admin only: add or edit an engineer, reset a password, deactivate or reactivate an account. A new or reset
   account gets a random temporary password, which is on screen once, until Done, and works for 48 hours. Nobody can see
   it again, or a password a person chose: a lost one is replaced with another reset. An Admin account is created and
-  reset only with a command on the server, so its row has no reset button.
+  reset only with a command on the server, so its row has no edit or reset button.
 */
 export default function UsersPage() {
   const api = useApi();
@@ -41,6 +42,7 @@ export default function UsersPage() {
   const [touched, setTouched] = useState(false);
   const [issued, setIssued] = useState(null);
   const [asking, setAsking] = useState(null); // { what: 'reset' or 'deactivate', user }, waiting for the confirmation
+  const [editing, setEditing] = useState(null);
   const [run, action] = useAction();
   const narrow = useMediaQuery(CARDS_QUERY);
 
@@ -48,10 +50,7 @@ export default function UsersPage() {
   if (loading) return <LoadingState label="Loading the users" />;
   if (error) return <ErrorState title="The users could not be loaded" message={error.message} onRetry={reload} />;
 
-  const errors = {
-    name: !form.name.trim() ? "Enter the engineer's full name." : undefined,
-    email: !EMAIL.test(form.email.trim()) ? 'Enter a valid email address.' : undefined,
-  };
+  const errors = engineerErrors(form);
 
   const add = async (e) => {
     e.preventDefault();
@@ -62,6 +61,12 @@ export default function UsersPage() {
     setIssued({ ...result, title: `Account created for ${result.user.name}` });
     setForm({ name: '', email: '' });
     setTouched(false);
+  };
+
+  const saveEdit = async (values) => {
+    const result = await api.editEngineer(editing.id, values);
+    if (result.password) setIssued({ ...result, title: `New email and temporary password for ${result.user.name}` });
+    return result;
   };
 
   const ask = (what, user) => {
@@ -91,6 +96,11 @@ export default function UsersPage() {
   const rowActions = (u) =>
     u.id !== actor.id && (
       <div className="action-row user-actions">
+        {u.role !== 'admin' && (
+          <button type="button" className="btn ghost sm" aria-label={`Edit ${u.name}`} onClick={() => setEditing(u)}>
+            Edit
+          </button>
+        )}
         {u.role !== 'admin' && (
           <button
             type="button"
@@ -200,6 +210,8 @@ export default function UsersPage() {
           )}
         </Card>
       </div>
+
+      {editing && <EditEngineer user={editing} save={saveEdit} onClose={() => setEditing(null)} />}
 
       <Dialog
         open={Boolean(asking)}

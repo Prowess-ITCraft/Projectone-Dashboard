@@ -322,12 +322,47 @@ describe('Users page', () => {
     expect(api.server.passwords['engineer01@test.com']).toBeUndefined();
   });
 
+  it('edits a name without touching the password', async () => {
+    const api = open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Engineer 01' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Edit Engineer 01' }));
+    expect(dialog.queryByLabelText(/Role/)).not.toBeInTheDocument();
+    fireEvent.change(dialog.getByLabelText('Full name'), { target: { value: 'Priya Shah' } });
+    expect(dialog.queryByText(/replaces their password/)).not.toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('cell', { name: 'Priya Shah' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByText(/This password is shown only now/)).not.toBeInTheDocument();
+    expect(api.server.passwords['engineer01@test.com']).toBeUndefined();
+  });
+
+  it('warns before a new email, keeps the dialog on a refusal, then shows the new password once', async () => {
+    const api = open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit Engineer 01' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const type = (value) => fireEvent.change(dialog.getByLabelText('Email'), { target: { value } });
+    type('engineer02@test.com');
+    expect(dialog.getByText(/replaces their password/)).toBeInTheDocument();
+    const save = dialog.getByRole('button', { name: 'Save and replace password' });
+    fireEvent.click(save);
+    expect(await dialog.findByText('An account with this email already exists.')).toBeInTheDocument();
+    type('nonsense');
+    fireEvent.click(save);
+    expect(dialog.getByText('Enter a valid email address.')).toBeInTheDocument();
+    type('priya@test.com');
+    fireEvent.click(save);
+    expect(await screen.findByText('New email and temporary password for Engineer 01')).toBeInTheDocument();
+    expect(screen.getByText(api.server.passwords['priya@test.com'])).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
   it('offers no reset for an Admin, and warns while only one Admin can sign in', async () => {
     const other = { id: 'a2', name: 'Second Admin', email: 'second@test.com', role: 'admin' };
     const api = makeApi({ users: [ADMIN_ACCOUNT, other, ENGINEERS[0]] });
     renderApp(<App />, { path: '/users', api });
     expect(await screen.findByRole('button', { name: 'Reset the password of Engineer 01' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reset the password of Second Admin' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit Second Admin' })).not.toBeInTheDocument();
     expect(screen.queryByText('Only one Admin can sign in')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Deactivate Second Admin' }));
     fireEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Deactivate' }));

@@ -72,8 +72,24 @@ class NewEngineerIn(BaseModel):
     email: str = Field(max_length=254)
 
 
+class EditEngineerIn(BaseModel):
+    """The whole of what can be edited. Anything else, such as a role, is refused rather than ignored."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str = Field(max_length=120)
+    email: str = Field(max_length=254)
+
+
+class EditedEngineerOut(BaseModel):
+    """`temporary_password` is there only when the email changed, and is shown this once."""
+
+    user: UserOut
+    temporary_password: str | None
+
+
 class UserWithPasswordOut(BaseModel):
-    """The only response that carries a password: the temporary one, shown once to the Admin who asked for it."""
+    """A new or reset account with its temporary password, shown once to the Admin who asked for it."""
 
     user: UserOut
     temporary_password: str
