@@ -6,6 +6,7 @@ import { ROLES, can } from '@/domain/permissions';
 import { formatTimestamp } from '@/features/projects/labels';
 import { useAction } from '@/lib/useAction';
 import { useMediaQuery } from '@/lib/useMediaQuery';
+import { IssuedPassword } from './IssuedPassword';
 
 const COLUMNS = ['Name', 'Email', 'Role', 'Status', 'Last sign-in', ''];
 /* The sidebar stays up to 860px, so six columns plus the buttons need the card layout well before the phone one */
@@ -13,10 +14,9 @@ const CARDS_QUERY = '(max-width: 1279px)';
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /*
-  Accounts, for the Admin only: add an engineer, reset one to the default password, copy an engineer's login details,
-  deactivate or reactivate an account. A new or reset engineer holds the shared default password until they choose their
-  own at first sign-in; while they do, "Copy login details" copies their email and that password for sending. Once they
-  have chosen their own, nobody can see it, and the button is gone.
+  Accounts, for the Admin only: add an engineer, reset a password, deactivate or reactivate an account. A new or reset
+  account gets a random temporary password, which is on screen once, until Done, and works for 48 hours. Nobody can see
+  it again, or a password a person chose: a lost one is replaced with another reset.
 */
 export default function UsersPage() {
   const api = useApi();
@@ -25,7 +25,6 @@ export default function UsersPage() {
   const [form, setForm] = useState({ name: '', email: '' });
   const [touched, setTouched] = useState(false);
   const [issued, setIssued] = useState(null);
-  const [copied, setCopied] = useState('');
   const [deactivating, setDeactivating] = useState(null);
   const [run, action] = useAction();
   const narrow = useMediaQuery(CARDS_QUERY);
@@ -45,27 +44,14 @@ export default function UsersPage() {
     if (errors.name || errors.email) return;
     const result = await run(() => api.addEngineer({ name: form.name.trim(), email: form.email.trim() }));
     if (!result) return;
-    setIssued({ ...result, reason: 'created' });
+    setIssued({ ...result, title: `Account created for ${result.user.name}` });
     setForm({ name: '', email: '' });
     setTouched(false);
   };
 
   const reset = async (user) => {
-    setCopied('');
     const result = await run(() => api.resetPassword(user.id));
-    if (result) setIssued({ ...result, reason: 'reset' });
-  };
-
-  const copyDetails = async (user) => {
-    setIssued(null);
-    const text = await run(async () => {
-      const { email, password } = await api.getLoginDetails(user.id);
-      const text = ['ProjectOne login', `Email: ${email}`, `Password: ${password}`].join('\n');
-      await navigator.clipboard.writeText(text);
-      return text;
-    });
-    setCopied(text ? `Login details for ${user.name} are copied. Send them privately.` : '');
-    if (!text) reload();
+    if (result) setIssued({ ...result, title: `New temporary password for ${result.user.name}` });
   };
 
   const deactivate = async () => {
@@ -87,25 +73,14 @@ export default function UsersPage() {
   const rowActions = (u) =>
     u.id !== actor.id && (
       <div className="action-row user-actions">
-        {u.active && u.passwordIsDefault && u.mustChangePassword && (
-          <button
-            type="button"
-            className="btn ghost sm"
-            disabled={action.busy}
-            aria-label={`Copy login details for ${u.name}`}
-            onClick={() => copyDetails(u)}
-          >
-            Copy login details
-          </button>
-        )}
         <button
           type="button"
           className="btn ghost sm"
           disabled={action.busy}
-          aria-label={`Reset ${u.name} to the default password`}
+          aria-label={`Reset the password of ${u.name}`}
           onClick={() => reset(u)}
         >
-          Reset to default password
+          Reset password
         </button>
         {u.active ? (
           <button
@@ -137,35 +112,7 @@ export default function UsersPage() {
     <>
       <PageHead title="Users" sub="Everyone who can sign in. Engineers see only the projects assigned to them." />
       <div className="stack">
-        {issued && (
-          <Notice
-            tone="info"
-            title={
-              issued.reason === 'created'
-                ? `Account created for ${issued.user.name}`
-                : `Reset to the default password for ${issued.user.name}`
-            }
-            actions={
-              <button type="button" className="btn ghost sm" onClick={() => setIssued(null)}>
-                Done
-              </button>
-            }
-          >
-            {issued.user.email} starts with the default password and must choose their own at first sign-in. Use Copy login details on their
-            row to send it.
-          </Notice>
-        )}
-        {copied && (
-          <Notice
-            actions={
-              <button type="button" className="btn ghost sm" onClick={() => setCopied('')}>
-                Done
-              </button>
-            }
-          >
-            {copied}
-          </Notice>
-        )}
+        {issued && <IssuedPassword key={issued.password} issued={issued} onDone={() => setIssued(null)} />}
         {action.error && !deactivating && <Notice tone="error">{action.error}</Notice>}
 
         <Card title="Add an engineer">

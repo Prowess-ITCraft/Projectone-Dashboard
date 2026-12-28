@@ -25,7 +25,14 @@ export function withServer(
   } = {},
 ) {
   const state = {
-    users: users.map((u) => ({ active: true, mustChangePassword: false, lastLoginAt: null, createdAt: 0, ...u })),
+    users: users.map((u) => ({
+      active: true,
+      mustChangePassword: false,
+      temporaryPasswordExpiresAt: null,
+      lastLoginAt: null,
+      createdAt: 0,
+      ...u,
+    })),
     assignments: [],
     notifications: notifications.map((n) => ({ read: false, createdAt: 0, ...n })),
     steps,
@@ -69,6 +76,13 @@ export function withServer(
   const changed = (value) => {
     api.changed();
     return value;
+  };
+  /* A new temporary password: a different one each time, as from the server */
+  const issue = (user) => {
+    const password = `Temp-pass-${++seq}`;
+    Object.assign(user, { mustChangePassword: true, temporaryPasswordExpiresAt: Date.now() + 48 * 3600 * 1000 });
+    state.passwords[user.email] = password;
+    return changed({ user: { ...user }, password });
   };
   const fail = (message, code = 'invalid_request', status = 400) => {
     const error = new Error(message);
@@ -155,7 +169,7 @@ export function withServer(
     async changePassword(current, next) {
       if (state.passwords[state.me.email] !== current) fail('The current password is not right.', 'wrong_password');
       state.passwords[state.me.email] = next;
-      state.me.mustChangePassword = false;
+      Object.assign(state.me, { mustChangePassword: false, temporaryPasswordExpiresAt: null });
       return session(state.me);
     },
 
@@ -168,23 +182,14 @@ export function withServer(
         email: email.toLowerCase(),
         role: 'engineer',
         active: true,
-        mustChangePassword: true,
-        passwordIsDefault: true,
       };
       state.users.push(user);
-      return changed({ user: { ...user }, password: 'Starter-Password-1' });
+      return issue(user);
     },
     resetPassword: async (userId) => {
       const user = state.users.find((u) => u.id === userId);
-      user.mustChangePassword = true;
-      user.passwordIsDefault = true;
-      return changed({ user: { ...user }, password: 'Starter-Password-1' });
-    },
-    getLoginDetails: async (userId) => {
-      const user = state.users.find((u) => u.id === userId);
-      state.calls.push(['getLoginDetails', userId]);
-      if (!user.passwordIsDefault) fail('This engineer has chosen their own password.', 'no_default_password', 409);
-      return { email: user.email, password: 'Starter-Password-1' };
+      state.calls.push(['resetPassword', userId]);
+      return issue(user);
     },
     setUserActive: async (userId, active) => {
       const user = state.users.find((u) => u.id === userId);

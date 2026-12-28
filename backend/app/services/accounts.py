@@ -33,9 +33,7 @@ def engineer_email(n: int, domain: str) -> str:
     return f"engineer{n:02d}@{domain}"
 
 
-async def _ensure(
-    session: AsyncSession, *, full_name: str, email: str, role: str, password: str, is_default: bool
-) -> Seeded:
+async def _ensure(session: AsyncSession, *, full_name: str, email: str, role: str, password: str) -> Seeded:
     found = (await session.execute(select(User).where(User.email == email))).scalar_one_or_none()
     if found is not None:
         return Seeded(found.full_name, found.email, found.role, created=False)
@@ -45,7 +43,6 @@ async def _ensure(
         password_hash=await hash_password(password),
         role=role,
         must_change_password=True,
-        password_is_default=is_default,
     )
     session.add(user)
     await session.flush()
@@ -86,7 +83,6 @@ async def seed_accounts(
             email=email,
             role=ADMIN_ROLE,
             password=admin_password,
-            is_default=False,
         )
     ]
     for n in range(1, engineer_count + 1):
@@ -97,7 +93,6 @@ async def seed_accounts(
                 email=engineer_email(n, domain),
                 role=ENGINEER_ROLE,
                 password=default_password,
-                is_default=True,
             )
         )
     return results

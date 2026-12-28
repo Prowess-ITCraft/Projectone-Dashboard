@@ -281,7 +281,7 @@ describe('Users page', () => {
     return api;
   };
 
-  it('lists the accounts and adds an engineer who starts on the default password, without showing it', async () => {
+  it('lists the accounts and adds an engineer, whose temporary password is shown once', async () => {
     const api = open();
     const table = await screen.findByRole('table', { name: 'Accounts' });
     expect(within(table).getByRole('cell', { name: 'Engineer 03' }).closest('tr')).toHaveTextContent('Deactivated');
@@ -292,43 +292,39 @@ describe('Users page', () => {
     fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'new@test.com' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add engineer' }));
     expect(await screen.findByText('Account created for New Person')).toBeInTheDocument();
-    expect(screen.queryByText('Starter-Password-1')).not.toBeInTheDocument();
+    const password = api.server.passwords['new@test.com'];
+    expect(screen.getByText(password)).toBeInTheDocument();
     expect(await within(table).findByText('new@test.com')).toBeInTheDocument();
-    expect(api.server.users.at(-1)).toMatchObject({ role: 'engineer', mustChangePassword: true, passwordIsDefault: true });
+    expect(api.server.users.at(-1)).toMatchObject({ role: 'engineer', mustChangePassword: true });
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.queryByText('Account created for New Person')).not.toBeInTheDocument();
+    expect(screen.queryByText(password)).not.toBeInTheDocument();
   });
 
-  it('copies login details only while an engineer still has the default password', async () => {
+  it('copies the login details of a new password, and says so when the browser refuses', async () => {
     const written = [];
-    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (t) => written.push(t) } });
-    const api = makeApi({
-      users: [
-        ADMIN_ACCOUNT,
-        { ...ENGINEERS[0], mustChangePassword: true, passwordIsDefault: true },
-        { ...ENGINEERS[1], mustChangePassword: false, passwordIsDefault: false },
-      ],
-    });
-    renderApp(<App />, { path: '/users', api });
-    expect(await screen.findByRole('button', { name: 'Copy login details for Engineer 01' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Copy login details for Engineer 02' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Copy login details for (Asha|Head)/ })).not.toBeInTheDocument();
+    const clipboard = { writeText: async (t) => written.push(t) };
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: clipboard });
+    const api = open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset the password of Engineer 01' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy login details' }));
+    expect(await screen.findByText('Copied. Send it privately.')).toBeInTheDocument();
+    const password = api.server.passwords['engineer01@test.com'];
+    expect(written).toHaveLength(1);
+    expect(written[0]).toContain(`ProjectOne login\nEmail: engineer01@test.com\nTemporary password: ${password}\nSign in before `);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Copy login details for Engineer 01' }));
-    expect(await screen.findByText('Login details for Engineer 01 are copied. Send them privately.')).toBeInTheDocument();
-    expect(written).toEqual(['ProjectOne login\nEmail: engineer01@test.com\nPassword: Starter-Password-1']);
-    expect(screen.queryByText(/Starter-Password-1/)).not.toBeInTheDocument();
-
-    // resetting Engineer 02 to the default makes their details copyable again
-    fireEvent.click(screen.getByRole('button', { name: 'Reset Engineer 02 to the default password' }));
-    expect(await screen.findByText('Reset to the default password for Engineer 02')).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: 'Copy login details for Engineer 02' })).toBeInTheDocument();
+    clipboard.writeText = async () => {
+      throw new Error('denied');
+    };
+    fireEvent.click(screen.getByRole('button', { name: 'Copy login details' }));
+    expect(await screen.findByText(/did not allow copying/)).toBeInTheDocument();
+    expect(screen.getByText(password)).toBeInTheDocument();
   });
 
-  it('resets to the default password and deactivates an account after confirming, but never the Admin themself', async () => {
+  it('resets a password and deactivates an account after confirming, but never the Admin themself', async () => {
     const api = open();
-    fireEvent.click(await screen.findByRole('button', { name: 'Reset Engineer 01 to the default password' }));
-    expect(await screen.findByText('Reset to the default password for Engineer 01')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Reset the password of Engineer 01' }));
+    expect(await screen.findByText('New temporary password for Engineer 01')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Deactivate Engineer 01' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Deactivate Engineer 01?' });

@@ -1,25 +1,22 @@
-"""Accounts managed by an Admin: add an engineer, reset a password, deactivate and reactivate. An engineer starts with
-(and is reset to) the shared default password from DEFAULT_ENGINEER_PASSWORD; only its hash is stored. While an engineer
-still holds it, an Admin can copy their login details. A password an engineer chose is never readable by anyone."""
+"""Accounts managed by an Admin: add an engineer, reset a password, deactivate and reactivate. A new or reset account
+gets a random temporary password. The Admin who asked sees it once, only its hash is stored, and it stops working after
+48 hours. A password a person chose is never readable by anyone."""
 
 import uuid
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import Settings
 from app.domain.role_matrix import ENGINEER_ROLE
 from app.errors import AppError, not_found
 from app.models import User
 from app.services import audit
 from app.services.auth import (
-    default_engineer_password,
     end_all_sessions,
-    generate_password,
-    hash_password,
+    give_temporary_password,
     is_valid_email,
+    lock_account,
     normalise_email,
-    verify_password,
 )
 from app.services.permissions import require
 
@@ -36,9 +33,7 @@ async def list_users(session: AsyncSession, actor: User) -> list[User]:
     return list(rows.scalars())
 
 
-async def add_engineer(
-    session: AsyncSession, actor: User, settings: Settings, full_name: str, email: str
-) -> tuple[User, str]:
+async def add_engineer(session: AsyncSession, actor: User, full_name: str, email: str) -> tuple[User, str]:
     await _require_admin(session, actor)
     name = " ".join(full_name.split())
     address = normalise_email(email)
@@ -48,17 +43,10 @@ async def add_engineer(
         raise AppError("invalid_email", "Enter a valid email address.", status=400)
     if (await session.execute(select(User).where(User.email == address))).scalar_one_or_none():
         raise AppError("email_taken", "An account with this email already exists.", status=409)
-    password = default_engineer_password(settings)
-    user = User(
-        full_name=name,
-        email=address,
-        password_hash=await hash_password(password),
-        role=ENGINEER_ROLE,
-        must_change_password=True,
-        password_is_default=True,
-    )
+    user = User(full_name=name, email=address, role=ENGINEER_ROLE)
     session.add(user)
     await session.flush()
+    password = await give_temporary_password(session, user)
     await audit.record(
         session, actor=actor, action="user_added", subject_type="user", subject_id=str(user.id), subject_label=name
     )
@@ -69,21 +57,14 @@ async def _target(session: AsyncSession, user_id: uuid.UUID) -> User:
     user = await session.get(User, user_id)
     if user is None:
         raise not_found("That account does not exist.")
+    await lock_account(session, user)
     return user
 
 
-async def reset_password(
-    session: AsyncSession, actor: User, settings: Settings, user_id: uuid.UUID
-) -> tuple[User, str]:
-    """An engineer is reset to the default password; any other account gets a random one, shown once."""
+async def reset_password(session: AsyncSession, actor: User, user_id: uuid.UUID) -> tuple[User, str]:
     await _require_admin(session, actor)
     user = await _target(session, user_id)
-    is_engineer = user.role == ENGINEER_ROLE
-    password = default_engineer_password(settings) if is_engineer else generate_password()
-    user.password_hash = await hash_password(password)
-    user.must_change_password = True
-    user.password_is_default = is_engineer
-    await end_all_sessions(session, user.id)
+    password = await give_temporary_password(session, user)
     await audit.record(
         session,
         actor=actor,
@@ -93,35 +74,6 @@ async def reset_password(
         subject_label=user.full_name,
     )
     return user, password
-
-
-async def login_details(session: AsyncSession, actor: User, settings: Settings, user_id: uuid.UUID) -> tuple[str, str]:
-    """The email and default password to send an engineer who has not changed it yet. Refused once they have, and
-    refused if the stored password no longer matches the configured default."""
-    await _require_admin(session, actor)
-    user = await _target(session, user_id)
-    default = default_engineer_password(settings)
-    if (
-        user.role != ENGINEER_ROLE
-        or not user.password_is_default
-        or not user.must_change_password
-        or not await verify_password(user.password_hash, default)
-    ):
-        raise AppError(
-            "no_default_password",
-            "This engineer has chosen their own password, or has not been given the default one. "
-            "Use Reset to default password to send new login details.",
-            status=409,
-        )
-    await audit.record(
-        session,
-        actor=actor,
-        action="login_details_copied",
-        subject_type="user",
-        subject_id=str(user.id),
-        subject_label=user.full_name,
-    )
-    return user.email, default
 
 
 async def set_active(session: AsyncSession, actor: User, user_id: uuid.UUID, active: bool) -> User:

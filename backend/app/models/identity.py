@@ -52,8 +52,8 @@ class User(Base):
     role: Mapped[str] = mapped_column(ForeignKey("roles.key"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    # True while the stored hash is the shared default engineer password, so an Admin can hand it out
-    password_is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Set while the stored hash is a temporary password; from this moment on it no longer opens the account
+    temporary_password_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 

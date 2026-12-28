@@ -17,7 +17,8 @@ def _client_ip(request: Request) -> str:
 
 @router.post("/login", response_model=MeOut, responses={401: {}, 429: {}})
 async def login(body: LoginIn, request: Request, response: Response, session: SessionDep, settings: SettingsDep) -> Any:
-    """One answer for every failure (unknown email, wrong password, deactivated account). The attempt is recorded
+    """One answer for every failure (unknown email, wrong password, deactivated account), except for the right temporary
+    password after it has expired. The attempt is recorded
     and committed even when it fails, which is why errors are returned here rather than raised."""
     result = await auth.sign_in(session, settings, body.email, body.password, _client_ip(request))
     if result.error or result.user is None or result.token is None:
@@ -46,9 +47,7 @@ async def logout(request: Request, session: SessionDep, settings: SettingsDep) -
 
 
 @router.post("/change-password", response_model=MeOut)
-async def change_password(
-    body: ChangePasswordIn, request: Request, user: SignedInUser, session: SessionDep, settings: SettingsDep
-) -> MeOut:
+async def change_password(body: ChangePasswordIn, request: Request, user: SignedInUser, session: SessionDep) -> MeOut:
     """Also ends the user's other sessions, so a password given out by an Admin stops working everywhere else."""
     await auth.change_password(
         session,
@@ -56,6 +55,5 @@ async def change_password(
         body.current_password,
         body.new_password,
         getattr(request.state, "session_id", None),
-        settings.default_engineer_password,
     )
     return await me_out(session, user)

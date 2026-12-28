@@ -62,16 +62,9 @@ class UserOut(BaseModel):
     role: str
     is_active: bool
     must_change_password: bool
-    password_is_default: bool
+    temporary_password_expires_at: datetime | None
     created_at: datetime
     last_login_at: datetime | None
-
-
-class LoginDetailsOut(BaseModel):
-    """What an Admin copies to send an engineer who has not yet changed the default password."""
-
-    email: str
-    password: str
 
 
 class NewEngineerIn(BaseModel):
