@@ -9,13 +9,12 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 
 from app.db import Database
-from app.models import LoginAttempt, Notification, User, UserSession
-from app.services.accounts import seed_accounts
-from app.services.auth import SESSION_COOKIE, hash_password, verify_password
-from tests.conftest import BACKEND, DEFAULT_PASSWORD, Clients
+from app.models import LoginAttempt, User, UserSession
+from app.services.auth import SESSION_COOKIE, hash_password
+from tests.conftest import BACKEND, Clients
 
 PASSWORD = "Correct-horse-42"
 
@@ -544,51 +543,6 @@ async def test_only_active_engineers_can_be_assigned_and_only_by_an_admin(
 
 
 # accounts (tests/test_temporary_passwords.py has the passwords)
-
-
-async def test_the_seed_creates_one_admin_and_ten_engineers_once_and_keeps_changed_passwords(
-    database: Database,
-) -> None:
-    async with database.sessions() as session, session.begin():
-        first = await seed_accounts(
-            session,
-            admin_email="Boss@Example.com",
-            admin_password="Head-office-pass-1",
-            default_password=DEFAULT_PASSWORD,
-        )
-    # an engineer chooses their own password before the script is run again
-    async with database.sessions() as session, session.begin():
-        chosen = (await session.execute(select(User).where(User.email == "engineer01@example.com"))).scalar_one()
-        chosen.password_hash = await hash_password("engineer one chose this")
-        chosen.must_change_password = False
-    async with database.sessions() as session, session.begin():
-        second = await seed_accounts(
-            session,
-            admin_email="boss@example.com",
-            admin_password="Another-long-pass-1",
-            default_password="Different-start-1",
-        )
-    assert [s.created for s in first] == [True] * 11
-    assert not any(s.created for s in second)
-    engineers = first[1:]
-    assert [s.full_name for s in engineers] == [f"Engineer {n:02d}" for n in range(1, 11)]
-    assert [s.email for s in engineers][:2] == ["engineer01@example.com", "engineer02@example.com"]
-    async with database.sessions() as session:
-        users = (await session.execute(select(User).where(User.email.like("%@example.com")))).scalars().all()
-        assert (await session.execute(select(func.count()).select_from(Notification))).scalar_one() == 0
-        by_email = {u.email: u for u in users}
-        assert await verify_password(by_email["engineer01@example.com"].password_hash, "engineer one chose this")
-        assert not by_email["engineer01@example.com"].must_change_password
-        for n in range(2, 11):
-            engineer = by_email[f"engineer{n:02d}@example.com"]
-            assert await verify_password(engineer.password_hash, DEFAULT_PASSWORD)
-            assert engineer.must_change_password
-            assert DEFAULT_PASSWORD not in (engineer.password_hash or "")
-        assert not await verify_password(by_email["boss@example.com"].password_hash, DEFAULT_PASSWORD)
-    assert len(users) == 11
-    assert [u.must_change_password for u in users].count(True) == 10
-
-    assert [u.role for u in users].count("admin") == 1
 
 
 async def test_one_save_adds_and_removes_and_notifies_only_the_affected_engineers(

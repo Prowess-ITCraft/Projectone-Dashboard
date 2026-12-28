@@ -371,15 +371,15 @@ async def test_the_script_knows_every_foreign_key_to_users(database: Database) -
         assert {(table, column) for table, column in found.all()} == set(script.USER_REFERENCES)
 
 
-@pytest.mark.parametrize(("environment", "engineers"), [("development", DEV_ENGINEER_COUNT), ("production", 10)])
+@pytest.mark.parametrize(("environment", "engineers"), [("development", DEV_ENGINEER_COUNT), ("production", 0)])
 async def test_the_seed_script_makes_two_engineers_in_development_only(
     database: Database, monkeypatch: pytest.MonkeyPatch, environment: str, engineers: int
 ) -> None:
     seed = load("seed_accounts")
     monkeypatch.setattr(seed, "get_settings", lambda: type("S", (), {"is_development": environment == "development"})())
     monkeypatch.setenv("ADMIN_EMAIL", ADMIN)
-    monkeypatch.setenv("ADMIN_PASSWORD", "an invented admin pass")
-    monkeypatch.setenv("DEFAULT_ENGINEER_PASSWORD", "an invented starter")
+    monkeypatch.setenv("ADMIN_PASSWORD", "Head-office-pass-1")
+    monkeypatch.setenv("DEFAULT_ENGINEER_PASSWORD", "Starter-pass-1")
     monkeypatch.delenv("ENGINEER_EMAIL_DOMAIN", raising=False)
     async with database.sessions() as session, session.begin():
         await seed_roles(session)

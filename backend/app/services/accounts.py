@@ -1,6 +1,6 @@
-"""Creating the first accounts: one Admin and ten engineers, or two in development. Used by scripts/seed_accounts.py.
+"""Creating the first accounts, used by scripts/seed_accounts.py: one Admin and, in development only, two engineers with
+the shared starting password DEFAULT_ENGINEER_PASSWORD. Anywhere else an Admin adds each engineer on the Users page.
 
-Engineers are created with the shared default password (DEFAULT_ENGINEER_PASSWORD); the Admin with the password given.
 Running it again creates nothing that already exists and never changes an existing account's password. Every account
 it creates must choose a new password at first sign-in.
 """
@@ -17,7 +17,6 @@ from app.models import User
 from app.services import audit
 from app.services.auth import hash_password, is_valid_email, normalise_email
 
-ENGINEER_COUNT = 10
 DEV_ENGINEER_COUNT = 2  # a development database needs only Engineer 01 and 02
 
 
@@ -60,7 +59,7 @@ async def seed_accounts(
     admin_name: str = "Admin",
     engineer_domain: str | None = None,
     default_password: str = "",
-    engineer_count: int = ENGINEER_COUNT,
+    development: bool,
 ) -> list[Seeded]:
     email = normalise_email(admin_email)
     if not is_valid_email(email):
@@ -69,7 +68,7 @@ async def seed_accounts(
     problem = password_problem(admin_password, full_name=name, email=email)
     if problem:
         raise AppError("weak_password", f"ADMIN_PASSWORD: {problem}")
-    problem = password_problem(default_password)
+    problem = password_problem(default_password) if development else None
     if problem:
         raise AppError("weak_password", f"DEFAULT_ENGINEER_PASSWORD: {problem}")
     domain = (engineer_domain or email.split("@", 1)[1]).strip().lower()
@@ -85,7 +84,7 @@ async def seed_accounts(
             password=admin_password,
         )
     ]
-    for n in range(1, engineer_count + 1):
+    for n in range(1, DEV_ENGINEER_COUNT + 1 if development else 1):
         results.append(
             await _ensure(
                 session,
