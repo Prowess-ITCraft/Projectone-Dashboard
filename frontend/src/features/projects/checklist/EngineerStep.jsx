@@ -11,12 +11,14 @@ import { EvidenceUpload } from './EvidenceUpload';
 import { ServerName, unsavedName, usedName } from './ServerName';
 import { AnswerList, StepQuestions, unsavedAnswers } from './StepQuestions';
 import { StepInfo } from './StepInfo';
+import { ReviewBadge, ReviewNote, StepHistory } from './StepReview';
 import { isSkipped, StepValues } from './StepValues';
 
 const count = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /*
-  One step as an engineer sees it. The current step is highlighted and open; a later one is locked with the reason.
+  One step as an engineer sees it. The current step is highlighted and open, and so is one that was sent back; a later
+  one is locked with the reason.
   Write controls appear only for what the engineer may do now (`may`); `own` carries the move and delete controls of a
   step he added himself.
 */
@@ -30,7 +32,8 @@ export function EngineerStep({ projectId, step, number, current, lockedText, lim
   const active = !complete && !locked;
   const skipped = isSkipped(step);
   const status = skipped ? { label: 'Skipped', tone: 'muted' } : STEP_STATES[step.state];
-  const shown = opened ?? current;
+  const sentBack = step.reviewStatus === 'sent_back';
+  const shown = opened ?? (current || sentBack);
   const hasDetail = !locked || step.evidence.length > 0 || step.comments.length > 0;
   const slots = step.settings?.evidenceSlots ?? [];
   const missing = slots.filter((slot) => !step.evidence.some((e) => e.slot === slot.key));
@@ -57,7 +60,7 @@ export function EngineerStep({ projectId, step, number, current, lockedText, lim
 
   return (
     <li
-      className={`ck-step${current ? ' current' : ''}${locked ? ' locked' : ''}${drag?.dragging ? ' dragging' : ''}`}
+      className={`ck-step${current ? ' current' : ''}${sentBack ? ' sent-back' : ''}${locked ? ' locked' : ''}${drag?.dragging ? ' dragging' : ''}`}
       data-state={step.state}
       aria-current={current ? 'step' : undefined}
       {...drag?.props}
@@ -67,6 +70,7 @@ export function EngineerStep({ projectId, step, number, current, lockedText, lim
         <StatusBadge tone={status.tone} className="inline">
           {status.label}
         </StatusBadge>
+        <ReviewBadge step={step} />
         {current && (
           <StatusBadge tone="warning" className="inline">
             Current step
@@ -94,6 +98,7 @@ export function EngineerStep({ projectId, step, number, current, lockedText, lim
         )}
       </div>
 
+      <ReviewNote step={step} />
       <StepValues step={step} nameShown={!namable} />
       {complete && !skipped && (
         <p className="ck-progress">
@@ -157,6 +162,7 @@ export function EngineerStep({ projectId, step, number, current, lockedText, lim
           ))}
         </div>
       )}
+      <StepHistory projectId={projectId} step={step} />
     </li>
   );
 }

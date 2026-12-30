@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Dialog, FormField, Notice } from '@/components';
+import { isPassed } from './review';
 
 const MIN_REASON = 10;
 const START = 'start';
 
-/* The places a new step can take: after the last completed step or later, never before a completed one */
+/* The places a new step can take: after the last finished step or later, never before one that is finished or was sent back */
 function placesIn(steps) {
-  const lastDone = steps.reduce((found, s, i) => (s.state === 'complete' ? i : found), -1);
+  const lastDone = steps.reduce((found, s, i) => (isPassed(s) ? i : found), -1);
   const after = steps.map((s, i) => ({ value: s.id, label: `After step ${i + 1}: ${s.title}` })).slice(Math.max(lastDone, 0));
   return lastDone < 0 ? [{ value: START, label: 'At the very start' }, ...after] : after;
 }

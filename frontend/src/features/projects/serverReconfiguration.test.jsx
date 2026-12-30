@@ -110,7 +110,7 @@ describe('the path through the checklist', () => {
     expect(within(banner).getAllByText('Format required')).toHaveLength(1);
     expect(within(banner).getByText('Blocked')).toBeInTheDocument();
     expect(within(banner).getByText('The server is unstable or shows constant critical errors.')).toBeInTheDocument();
-    expect(within(banner).getByText('2 steps are blocked until the format is done.')).toBeInTheDocument();
+    expect(within(banner).getByText('2 steps are blocked. The reason is shown on each step.')).toBeInTheDocument();
     expect(within(banner).getByText('1 step is not needed on this path and not shown.')).toBeInTheDocument();
     expect(screen.queryByText('System file check')).not.toBeInTheDocument();
     // only the steps that apply are counted

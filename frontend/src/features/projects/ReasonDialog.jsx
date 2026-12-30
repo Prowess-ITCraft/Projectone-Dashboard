@@ -5,7 +5,17 @@ import { Dialog, FormField, Notice } from '@/components';
   Asks for a reason before a change that must be explained (reopening a review, changing a classification).
   The text is required and is stored with the change. Mounted only while open, so each use starts empty.
 */
-export function ReasonDialog({ open, title, description, confirmLabel = 'Confirm', busy = false, error = '', onConfirm, onClose }) {
+export function ReasonDialog({
+  open,
+  title,
+  description,
+  confirmLabel = 'Confirm',
+  busy = false,
+  error = '',
+  maxLength,
+  onConfirm,
+  onClose,
+}) {
   return open ? (
     <ReasonPanel
       title={title}
@@ -13,13 +23,14 @@ export function ReasonDialog({ open, title, description, confirmLabel = 'Confirm
       confirmLabel={confirmLabel}
       busy={busy}
       error={error}
+      maxLength={maxLength}
       onConfirm={onConfirm}
       onClose={onClose}
     />
   ) : null;
 }
 
-function ReasonPanel({ title, description, confirmLabel, busy, error, onConfirm, onClose }) {
+function ReasonPanel({ title, description, confirmLabel, busy, error, maxLength, onConfirm, onClose }) {
   const [reason, setReason] = useState('');
   const [touched, setTouched] = useState(false);
   const missing = touched && !reason.trim();
@@ -52,6 +63,7 @@ function ReasonPanel({ title, description, confirmLabel, busy, error, onConfirm,
               {...f.control}
               className="input textarea"
               rows={3}
+              maxLength={maxLength}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
               data-autofocus

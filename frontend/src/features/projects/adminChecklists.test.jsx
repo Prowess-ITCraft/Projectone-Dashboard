@@ -309,7 +309,7 @@ describe("the Admin's checklists", () => {
     expect(within(live).queryByRole('button', { name: 'Reset Create shares' })).not.toBeInTheDocument();
     expect(within(live).queryByRole('button', { name: /^(Delete|Move)/ })).not.toBeInTheDocument();
 
-    click(live, 'Show evidence and comments for Create volume');
+    // it waits for review, so its evidence and comments are open already
     expect(within(live).getByText('Used RAID 5')).toBeInTheDocument();
     expect(within(live).getByRole('button', { name: 'Download volume.png' })).toBeInTheDocument();
     click(live, 'View volume.png');
@@ -317,10 +317,14 @@ describe("the Admin's checklists", () => {
     expect(called(ctx, 'getEvidenceViewBlob')).toHaveLength(1);
     click(screen.getByRole('dialog'), 'Close');
 
-    click(live, 'Reset Create volume');
+    // a finished step is reviewed, never reset; one that was started can be
+    expect(within(live).queryByRole('button', { name: 'Reset Create volume' })).not.toBeInTheDocument();
+    ctx.api.server.steps[ctx.project.id].find((s) => s.title === 'Create shares').state = 'awaiting_evidence';
+    ctx.api.refresh();
+    fireEvent.click(await within(live).findByRole('button', { name: 'Reset Create shares' }));
     expect(called(ctx, 'resetStep')).toHaveLength(0);
     answer('Reset step');
-    await waitFor(() => expect(within(live).getByText('0 of 2 steps done, 0 in progress, 2 pending (0%)')).toBeInTheDocument());
+    await waitFor(() => expect(within(live).getByText('1 of 2 steps done, 0 in progress, 1 pending (50%)')).toBeInTheDocument());
   });
 
   it('disables every write button, with the reason, when the project is not in progress', async () => {

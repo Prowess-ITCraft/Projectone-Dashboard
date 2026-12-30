@@ -3,6 +3,7 @@ import { useApiQuery } from '@/data/api';
 import { moduleLabel } from '@/domain/modules';
 import { lockedByStatus } from '@/domain/projects';
 import { ChecklistBlock } from './checklist/ChecklistBlock';
+import { reviewOf } from './checklist/review';
 import { useAutoRefresh } from './checklist/useAutoRefresh';
 import { useStepLookup } from './lookup/useStepLookup';
 
@@ -64,21 +65,38 @@ export default function AdminChecklists({ snapshot }) {
   if (!data) return <ErrorState title="The checklists could not be loaded" message={error?.message} onRetry={reload} />;
 
   const why = lockedByStatus(project);
-  const blocks = blocksOf(modules, lines, data.checklists);
+  const blocks = blocksOf(modules, lines, data.checklists).map((b) => ({ ...b, ...stepsOf(b.checklist, data) }));
+  const waiting = blocks
+    .filter((b) => b.checklist?.status === 'published')
+    .map((b) => ({ ...b, count: reviewOf(b.steps).waiting }))
+    .filter((b) => b.count > 0);
 
   return (
     <div className="stack">
       {why && <Notice tone="warning">{why} Checklists can be read but not changed.</Notice>}
       {error && <Notice tone="warning">The latest changes could not be loaded. {error.message}</Notice>}
+      {waiting.length > 0 && (
+        <Notice title="Waiting for review">
+          <ul className="ck-waiting">
+            {waiting.map((b) => (
+              <li key={b.key}>
+                <a href={`#checklist-${b.checklist.id}`}>{b.name}</a> {`(${b.count})`}
+              </li>
+            ))}
+          </ul>
+        </Notice>
+      )}
       {blocks.length ? (
-        blocks.map(({ key, name, module, checklist }) => (
+        blocks.map(({ key, name, module, checklist, steps, hidden, path }) => (
           <ChecklistBlock
             key={key}
             projectId={project.id}
             name={name}
             module={module}
             checklist={checklist}
-            {...stepsOf(checklist, data)}
+            steps={steps}
+            hidden={hidden}
+            path={path}
             why={why}
             lookup={lookup}
           />

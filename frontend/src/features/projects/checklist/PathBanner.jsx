@@ -26,7 +26,7 @@ export function PathBanner({ path, hidden = 0 }) {
         <PathBadges paths={[path]} />
         {path.reason && <span>{path.reason}</span>}
         {path.blockedCount > 0 && (
-          <span>{`${path.blockedCount} step${path.blockedCount === 1 ? ' is' : 's are'} blocked until the format is done.`}</span>
+          <span>{`${path.blockedCount} step${path.blockedCount === 1 ? ' is' : 's are'} blocked. The reason is shown on each step.`}</span>
         )}
         {hidden > 0 && <span>{`${hidden} step${hidden === 1 ? ' is' : 's are'} not needed on this path and not shown.`}</span>}
       </span>

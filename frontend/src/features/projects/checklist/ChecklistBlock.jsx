@@ -4,6 +4,7 @@ import { useApi, useApiQuery } from '@/data/api';
 import { DraftChecklist } from './DraftChecklist';
 import { WORK_TYPE_EXISTING, WORK_TYPE_NEW } from './workType';
 import { PublishedChecklist } from './PublishedChecklist';
+import { reviewOf } from './review';
 import { useWrite } from './useWrite';
 
 const WORK_TYPES = [
@@ -148,11 +149,21 @@ export function ChecklistBlock({ projectId, name, module, checklist, steps, path
   const [write, state] = useWrite();
   const kind = checklist?.status ?? 'none';
   const badge = STATES[kind];
+  const review = reviewOf(kind === 'published' ? steps : []);
   const shared = { projectId, name, checklist, steps, path, hidden, why, write, state, lookup };
 
   return (
-    <section aria-label={name}>
-      <Card title={name} actions={<StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>}>
+    <section aria-label={name} id={checklist && `checklist-${checklist.id}`} className="ck-block">
+      <Card
+        title={name}
+        actions={
+          <>
+            {review.waiting > 0 && <StatusBadge tone="accent">{`${review.waiting} waiting for review`}</StatusBadge>}
+            {review.all && <StatusBadge tone="positive">Approved</StatusBadge>}
+            <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
+          </>
+        }
+      >
         {state.error && (
           <Notice
             tone="error"

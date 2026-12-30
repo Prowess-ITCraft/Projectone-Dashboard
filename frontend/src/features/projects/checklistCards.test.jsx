@@ -57,13 +57,25 @@ describe('the engineer checklist cards', () => {
     open(ctx);
     const links = await cards();
     expect(links.map((l) => l.textContent)).toEqual([
-      'Firewall1 of 2 steps doneIn progress',
+      'Firewall1 of 2 steps doneReview: 0 of 2 approved, 1 waiting, 0 sent backIn progress',
       'NAS0 of 2 steps doneNot started',
-      'Server1 of 1 steps doneDone',
+      'Server1 of 1 steps doneReview: 0 of 1 approved, 1 waiting, 0 sent backDone',
     ]);
     expect(links[0]).toHaveAttribute('href', `${ctx.base}/${ctx.firewall.id}`);
     expect(screen.queryByText(/Domain controller|Secret draft step|Set the rules/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add a step' })).not.toBeInTheDocument();
+  });
+
+  it('says Approved only when every step is, and puts sent-back work first', async () => {
+    const ctx = await setup();
+    const [, , power, rules, rack] = ctx.api.server.steps[ctx.project.id];
+    await ctx.api.approveStep(ctx.project.id, rack.id, 1);
+    await ctx.api.approveStep(ctx.project.id, power.id, 1);
+    Object.assign(rules, { state: 'complete' });
+    await ctx.api.rejectStep(ctx.project.id, rules.id, 1, 'Wrong rule');
+    open(ctx);
+    const status = (await cards()).map((l) => l.querySelector('.badge').textContent);
+    expect(status).toEqual(['1 sent back', 'Not started', 'Approved']);
   });
 
   it('names two modules of one type by their order lines, in the order of the Admin page', async () => {

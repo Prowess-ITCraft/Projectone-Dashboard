@@ -5,6 +5,7 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { CHECKLIST_PHASES, progressOf } from './constants';
 import { EngineerStep } from './EngineerStep';
 import { PathBanner } from './PathBanner';
+import { isPassed, reviewText } from './review';
 import { SkipDialog } from './SkipDialog';
 import { useWrite } from './useWrite';
 
@@ -31,7 +32,8 @@ export function EngineerBlock({ projectId, name, steps, path, hidden, limits, ac
   const [dragged, setDragged] = useState(null);
   const [skipping, setSkipping] = useState(null); // the step being skipped
   const { total, done, pct } = progressOf(steps);
-  const current = steps.find((s) => s.state !== 'complete');
+  // a step that was sent back is marked on its own, and holds up nothing
+  const current = steps.find((s) => !isPassed(s));
   const may = Object.fromEntries(Object.entries(allowed).map(([action, yes]) => [action, yes && !viewOnly]));
 
   const ask = (kind, step) => {
@@ -49,13 +51,13 @@ export function EngineerBlock({ projectId, name, steps, path, hidden, limits, ac
     move(dragged, from < to ? targetId : (steps[to - 1]?.id ?? null));
   };
 
-  // only a step the engineer added, and only while it is not complete
+  // only a step the engineer added, and only until it is finished for the first time
   const ownControls = (step, i) => {
-    if (!may.add || !step.addedById || step.addedById !== actorId || step.state === 'complete') return undefined;
+    if (!may.add || !step.addedById || step.addedById !== actorId || isPassed(step)) return undefined;
     const before = steps[i - 1];
     const next = steps[i + 1];
     return {
-      up: before && before.state !== 'complete' ? () => move(step.id, steps[i - 2]?.id ?? null) : null,
+      up: before && !isPassed(before) ? () => move(step.id, steps[i - 2]?.id ?? null) : null,
       down: next ? () => move(step.id, next.id) : null,
       remove: untouched(step) ? () => ask('delete', step) : null,
     };
@@ -121,6 +123,7 @@ export function EngineerBlock({ projectId, name, steps, path, hidden, limits, ac
       <Card title={name} hint={<span className="num">{`${done} of ${total} steps done`}</span>}>
         <div className="stack">
           <progress className="ck-bar" max={100} value={pct} aria-label={`Progress of ${name}`} />
+          <p className="note num">{reviewText(steps)}</p>
           <PathBanner path={path} hidden={hidden} />
           {state.error && !skipping && (
             <Notice
