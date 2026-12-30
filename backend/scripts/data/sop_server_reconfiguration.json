@@ -3,7 +3,7 @@
   "name": "Server reconfiguration (existing server)",
   "module_type": "server",
   "work_type": "existing",
-  "version": 1,
+  "version": 2,
   "based_on": {
     "file": "sop_server_new.json",
     "version": 5
@@ -183,7 +183,8 @@
     {
       "ref": "OS installation on the C drive",
       "params": {
-        "path_group": "format_only"
+        "path_group": "format_only",
+        "erases_data": true
       }
     },
     {

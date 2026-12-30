@@ -18,6 +18,10 @@ something says otherwise (the health check itself, the domain controller health)
 
 Hidden steps (do not apply) are not counted, need no evidence and never hold up the next step. Blocked steps apply and
 count as not done, but nothing can be written on them until the format steps are complete.
+
+A step an Admin sent back holds nothing up, with one exception: once the backup was sent back, a later step that erases
+data and is not finished stays blocked until the backup has been done again AND approved. A step erases data when it is
+the format step, or when its SOP params say `"erases_data": true`.
 """
 
 from collections.abc import Sequence
@@ -33,6 +37,9 @@ BADGE_REQUIRED, BADGE_RECOMMENDED, BADGE_BLOCKED = "format_required", "format_re
 
 BLOCKED_REASON = "Format required: finish the data backup and the format first."
 BLOCKED_GROUPS = ("format_only", "ad_rebuild", "policies")
+
+BACKUP_REASON = "The data backup was sent back. This step opens once the backup is done again and approved."
+BACKUP_KEY, FORMAT_KEY = "backup", "format"
 
 REASON_UNSTABLE = "The server is unstable or shows constant critical errors."
 REASON_REPAIRS_FAILED = "The repairs did not fix every error."
@@ -51,6 +58,9 @@ class PathStep:
     done: bool
     answers: dict[str, Any]
     fields: list[dict[str, Any]] = field(default_factory=list)
+    sent_back: bool = False  # finished once, then sent back: for the order it still counts as done
+    unapproved_redo: bool = False  # it was sent back at some time and is not approved (again) yet
+    erases_data: bool = False
 
 
 @dataclass(frozen=True)
@@ -105,10 +115,11 @@ def evaluate(steps: Sequence[PathStep]) -> PathResult:
         "ad_rebuild": format_required or applies["remove_ad"],
         "policies": True,
     }
-    format_done = all(s.done for s in steps if s.key in ("backup", "format"))
+    format_done = all(s.done or s.sent_back for s in steps if s.key in (BACKUP_KEY, FORMAT_KEY))
     blocked_now = format_required and not format_done
 
     verdicts: list[StepVerdict] = []
+    backup_open = False  # set once a backup that must be approved first has been passed
     for step in steps:
         if step.key is not None and step.key in applies:
             takes_part = applies[step.key]
@@ -119,7 +130,12 @@ def evaluate(steps: Sequence[PathStep]) -> PathResult:
         else:
             takes_part = True
         blocked = takes_part and blocked_now and step.group in BLOCKED_GROUPS
-        verdicts.append(StepVerdict(takes_part, BLOCKED_REASON if blocked else None))
+        erases = step.key == FORMAT_KEY or step.erases_data
+        if takes_part and backup_open and erases and not step.done:
+            verdicts.append(StepVerdict(True, BACKUP_REASON))
+        else:
+            verdicts.append(StepVerdict(takes_part, BLOCKED_REASON if blocked else None))
+        backup_open = backup_open or (takes_part and step.key == BACKUP_KEY and step.unapproved_redo)
 
     flagged = any(
         v.applies and step_fields.recommends_format(s.fields, s.answers) for s, v in zip(steps, verdicts, strict=True)

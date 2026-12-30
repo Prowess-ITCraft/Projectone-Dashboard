@@ -60,7 +60,7 @@ def test_every_shared_step_is_the_server_sets_own_step() -> None:
     for step in shared:
         old = original[step["title"]]
         assert step["phase"] == old["phase"] and step.get("evidence_hint") == old.get("evidence_hint")
-        extra = {"path_group", "step_key"}
+        extra = {"path_group", "step_key", "erases_data"}
         assert {k: v for k, v in step["params"].items() if k not in extra} == old.get("params", {})
         assert step["params"]["path_group"]
     # the shared steps keep the order they have in the server set

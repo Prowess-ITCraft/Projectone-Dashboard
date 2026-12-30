@@ -8,6 +8,7 @@
 "lookup": {"table": ..., "view": ...}   a view of the customer's lookup sheet
 "title_aliases": ["...", "..."]         old titles; checklists copied under them still get these params
 "fields": [...]                         questions the engineer answers on the step (see step_fields)
+"erases_data": true                     the step wipes data: it waits for a backup that was sent back (reconfiguration)
 "step_key", "path_group"                where the step sits on a reconfiguration path (see reconfiguration)
 """
 
@@ -41,6 +42,10 @@ def asks_server_name(params: dict[str, Any]) -> bool:
 
 def can_skip(params: dict[str, Any]) -> bool:
     return params.get("optional") is True and params.get("skip_with_reason") is True
+
+
+def erases_data(params: dict[str, Any]) -> bool:
+    return params.get("erases_data") is True
 
 
 def lookup_of(params: dict[str, Any]) -> dict[str, str] | None:
