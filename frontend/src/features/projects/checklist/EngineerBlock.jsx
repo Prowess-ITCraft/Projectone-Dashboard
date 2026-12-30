@@ -33,7 +33,8 @@ export function EngineerBlock({ projectId, name, steps, path, hidden, limits, ac
   const [skipping, setSkipping] = useState(null); // the step being skipped
   const { total, done, pct } = progressOf(steps);
   // a step that was sent back is marked on its own, and holds up nothing
-  const current = steps.find((s) => !isPassed(s));
+  const first = steps.find((s) => !isPassed(s));
+  const current = first?.locked ? undefined : first; // nobody can work on a locked step, so it is not the current one
   const may = Object.fromEntries(Object.entries(allowed).map(([action, yes]) => [action, yes && !viewOnly]));
 
   const ask = (kind, step) => {

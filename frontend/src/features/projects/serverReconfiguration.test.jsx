@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import App from '@/app/App.jsx';
 import { ADMIN, ENGINEER, makeApi, renderApp } from '@/test/providers.jsx';
 import AdminChecklists from './AdminChecklists';
@@ -118,6 +118,26 @@ describe('the path through the checklist', () => {
     expect(screen.getByText('Format required: finish the data backup and the format first.')).toBeInTheDocument();
     // the project header carries the badges too
     expect(screen.getAllByText('Format required').length).toBeGreaterThan(1);
+  });
+
+  it('does not call a step current while it is locked, and does again once it opens', async () => {
+    const reason = 'The data backup was sent back. This step opens once the backup is done again and approved.';
+    const sentBack = { id: 'r-1', attempt: 1, decision: 'sent_back', reason: 'Not complete', decidedByName: 'Asha', decidedAt: 0 };
+    const steps = (blockedReason) => [
+      { title: 'Data backup before format', reviewStatus: 'sent_back', attempt: 2, reviews: [sentBack] },
+      { title: 'Format (C drive) done', state: 'pending', blockedReason },
+    ];
+    await open({ steps: steps(reason) });
+    const format = () => screen.getByText('Format (C drive) done', { selector: '.ck-title' }).closest('li');
+    expect(within(format()).getByText(reason)).toBeInTheDocument();
+    expect(screen.queryByText('Current step')).not.toBeInTheDocument();
+    expect(format()).not.toHaveAttribute('aria-current');
+    expect(format()).not.toHaveClass('current');
+    cleanup();
+
+    await open({ steps: steps(null) });
+    expect(within(format()).getByText('Current step')).toBeInTheDocument();
+    expect(format()).toHaveAttribute('aria-current', 'step');
   });
 
   it('shows nothing extra on an ordinary checklist', async () => {
