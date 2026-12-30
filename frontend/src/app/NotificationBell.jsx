@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { BellIcon } from '@phosphor-icons/react';
 import { useApi } from '@/data/api';
+import { alertPath } from '@/domain/alerts';
 import { formatTimestamp } from '@/features/projects/labels';
 
 /* How often the unread count is refreshed while someone is signed in */
@@ -51,7 +52,7 @@ export function NotificationBell() {
     if (!alert.read) await api.markNotificationRead(alert.id).catch(() => {});
     load(false);
     // a project the engineer is no longer on still opens, view only, so every alert with a project leads to it
-    if (alert.projectId) nav(`/projects/${alert.projectId}`);
+    if (alert.projectId) nav(alertPath(alert));
   };
 
   const readAll = async () => {

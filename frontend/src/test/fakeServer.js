@@ -41,6 +41,7 @@ export function withServer(
     paths, // projectId -> what the answers say to do (the server works it out; the fake is told)
     sops,
     checklists: {},
+    waitingReviews: [], // what waits for the Admin, as the server lists it
     passwords: { ...passwords },
     me,
     handedOver: new Set(),
@@ -92,6 +93,28 @@ export function withServer(
   };
   const session = (u) =>
     u && { id: u.id, email: u.email, name: u.name, role: u.role, actions: [], mustChangePassword: u.mustChangePassword };
+  // a finished step waits for review unless the test says otherwise, as on the server
+  const reviewStatusOf = (s) => s.reviewStatus ?? (s.state === 'complete' ? 'waiting' : null);
+  const isPassed = (s) => s.state === 'complete' || s.reviewStatus === 'sent_back';
+  const decide = (projectId, stepId, attempt, wanted, decision, reason = null) => {
+    const step = find(projectId, stepId);
+    if (reviewStatusOf(step) !== wanted || (step.attempt ?? 1) !== attempt)
+      fail('This step was done again since you opened it. Look at the new work first.', 'review_changed', 409);
+    (step.reviews ??= []).push({
+      id: id('rv'),
+      attempt,
+      decision,
+      reason,
+      decidedByName: 'Asha',
+      decidedAt: Date.now(),
+      submittedByName: step.completedByName ?? step.skippedByName ?? null,
+      submittedAt: step.completedAt ?? step.skippedAt ?? null,
+      skipReason: step.skipReason ?? null,
+      serverName: step.serverName ?? null,
+      answers: step.answers ?? {},
+    });
+    return step;
+  };
   const find = (projectId, stepId) => (state.steps[projectId] ?? []).find((x) => x.id === stepId);
   const LIMITS = {
     maxBytes: 10 * 1024 * 1024,
@@ -110,12 +133,16 @@ export function withServer(
         // the lock chain runs inside one checklist
         const own = order.filter((x) => x.checklistId === s.checklistId);
         const i = own.indexOf(s);
-        const locked = i > 0 && own[i - 1].state !== 'complete';
+        const locked = i > 0 && !isPassed(own[i - 1]) && !isPassed(s);
         const blocked = s.blockedReason ?? null;
         return {
           ...s,
           answers: s.answers ?? {},
           applies: s.applies !== false,
+          reviewStatus: reviewStatusOf(s),
+          attempt: s.attempt ?? 1,
+          reviews: s.reviews ?? [],
+          earlierEvidence: s.earlierEvidence ?? [],
           blockedReason: blocked,
           done: s.state === 'complete',
           locked: locked || Boolean(blocked),
@@ -272,6 +299,23 @@ export function withServer(
             handedOver: state.handedOver.has(project.id),
             stepCount: steps.filter((x) => x.applies !== false).length,
             stepsDone: steps.filter((x) => x.applies !== false && x.state === 'complete').length,
+            stepsWaiting: steps.filter((x) => x.applies !== false && reviewStatusOf(x) === 'waiting').length,
+            stepsApproved: steps.filter((x) => x.applies !== false && x.reviewStatus === 'approved').length,
+            sentBack: gone
+              ? []
+              : shown
+                  .map((x, i) => ({ x, number: i + 1 }))
+                  .filter(({ x }) => x.reviewStatus === 'sent_back')
+                  .map(({ x, number }) => ({
+                    stepId: x.id,
+                    checklistId: x.checklistId,
+                    number,
+                    title: x.title,
+                    moduleType: x.moduleType ?? null,
+                    reason: x.reviews.at(-1).reason,
+                    sentBackByName: x.reviews.at(-1).decidedByName,
+                    sentBackAt: x.reviews.at(-1).decidedAt,
+                  })),
             lastWorkedAt: worked.length ? Math.max(...worked) : null,
             workType: steps.find((x) => x.workType)?.workType ?? null,
             moduleTypes: [...new Set(steps.map((x) => x.moduleType).filter(Boolean))],
@@ -332,6 +376,7 @@ export function withServer(
         if (step.evidenceRequired !== false && !step.evidence.length)
           fail('Upload at least one evidence file to complete this step.', 'evidence_required', 409);
         step.state = 'complete';
+        step.reviewStatus = 'waiting';
         step.progress = 100;
       }
       step.workedAt = Date.now();
@@ -359,6 +404,7 @@ export function withServer(
       record('skipStep', projectId, stepId, reason);
       Object.assign(find(projectId, stepId), {
         state: 'complete',
+        reviewStatus: 'waiting',
         progress: 100,
         skipReason: reason,
         skippedAt: Date.now(),
@@ -526,6 +572,47 @@ export function withServer(
       Object.assign(find(projectId, stepId), { state: 'pending', progress: 0, evidence: [] });
       return changed(null);
     },
+    async approveStep(projectId, stepId, attempt) {
+      record('approveStep', projectId, stepId, attempt);
+      decide(projectId, stepId, attempt, 'waiting', 'approved').reviewStatus = 'approved';
+      return changed(null);
+    },
+    async rejectStep(projectId, stepId, attempt, reason) {
+      record('rejectStep', projectId, stepId, attempt, reason);
+      const step = decide(projectId, stepId, attempt, 'waiting', 'sent_back', reason);
+      Object.assign(step, {
+        reviewStatus: 'sent_back',
+        attempt: attempt + 1,
+        state: 'pending',
+        progress: 0,
+        earlierEvidence: [...(step.earlierEvidence ?? []), ...step.evidence.map((e) => ({ ...e, attempt, canRemove: false }))],
+        evidence: [],
+        completedByName: null,
+        completedAt: null,
+        skippedByName: null,
+        skippedAt: null,
+        skipReason: null,
+      });
+      return changed(null);
+    },
+    async undoApproval(projectId, stepId, attempt, reason) {
+      record('undoApproval', projectId, stepId, attempt, reason);
+      decide(projectId, stepId, attempt, 'approved', 'approval_undone', reason).reviewStatus = 'waiting';
+      return changed(null);
+    },
+    async approveAll(projectId, checklistId, steps) {
+      record(
+        'approveAll',
+        projectId,
+        checklistId,
+        steps.map((s) => s.id),
+      );
+      steps.forEach((s) => {
+        decide(projectId, s.id, s.attempt, 'waiting', 'approved').reviewStatus = 'approved';
+      });
+      return changed(null);
+    },
+    listWaitingReviews: async () => state.waitingReviews,
     async reassignProject(projectId, fromId, toId) {
       record('reassignProject', projectId, fromId, toId);
       state.assignments = state.assignments.filter((a) => !(a.projectId === projectId && a.engineerId === fromId));

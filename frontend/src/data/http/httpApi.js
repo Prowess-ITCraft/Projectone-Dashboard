@@ -49,6 +49,21 @@ const toEvidence = (e) => ({
   uploadedAt: Date.parse(e.uploaded_at),
   canRemove: e.can_remove,
   slot: e.slot ?? null,
+  attempt: e.attempt ?? 1,
+});
+/* One decision of an Admin on a step, with the work it was about */
+const toReview = (r) => ({
+  id: r.id,
+  attempt: r.attempt,
+  decision: r.decision,
+  reason: r.reason,
+  decidedByName: r.decided_by_name,
+  decidedAt: Date.parse(r.decided_at),
+  submittedByName: r.submitted_by_name ?? null,
+  submittedAt: r.submitted_at ? Date.parse(r.submitted_at) : null,
+  skipReason: r.skip_reason ?? null,
+  serverName: r.server_name ?? null,
+  answers: r.answers ?? {},
 });
 const toComment = (c) => ({ id: c.id, body: c.body, authorName: c.author_name, createdAt: Date.parse(c.created_at) });
 const toStep = (s) => ({
@@ -104,6 +119,11 @@ const toStep = (s) => ({
   completedAt: s.completed_at ? Date.parse(s.completed_at) : null,
   evidence: s.evidence.map(toEvidence),
   comments: s.comments.map(toComment),
+  // the review: `evidence` holds the files of this attempt, `earlierEvidence` those of the ones that were sent back
+  reviewStatus: s.review_status ?? null,
+  attempt: s.attempt ?? 1,
+  reviews: (s.reviews ?? []).map(toReview),
+  earlierEvidence: (s.earlier_evidence ?? []).map(toEvidence),
 });
 const toLimits = (l) => ({ maxBytes: l.max_bytes, maxFiles: l.max_files, accepted: l.accepted, acceptedText: l.accepted_text });
 /* What the answers say to do on a server reconfiguration checklist: where to start, why, and the badges */
@@ -129,6 +149,10 @@ const toSummary = (c) => ({
   optionLabels: c.option_labels ?? {},
   stepCount: c.step_count,
   stepsDone: c.steps_done,
+  stepsWaiting: c.steps_waiting ?? 0,
+  stepsApproved: c.steps_approved ?? 0,
+  stepsSentBack: c.steps_sent_back ?? 0,
+  approved: Boolean(c.approved),
   path: toPath(c.path ?? null),
   modulePosition: c.module_position,
   lineTitle: c.line_title ?? null,
@@ -259,6 +283,32 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
     reorderSteps: (projectId, checklistId, stepIds) =>
       changed(client.put(`${checklistsPath(projectId)}/${checklistId}/order`, { step_ids: stepIds })),
     resetStep: (projectId, stepId) => changed(client.post(`${stepPath(projectId, stepId)}/reset`)),
+
+    /* The review of finished steps, Admin only. `attempt` is the one on screen: newer work is never decided unseen. */
+    approveStep: (projectId, stepId, attempt) => changed(client.post(`${stepPath(projectId, stepId)}/approve`, { attempt })),
+    rejectStep: (projectId, stepId, attempt, reason) => changed(client.post(`${stepPath(projectId, stepId)}/reject`, { attempt, reason })),
+    undoApproval: (projectId, stepId, attempt, reason) =>
+      changed(client.post(`${stepPath(projectId, stepId)}/undo-approval`, { attempt, reason })),
+    approveAll: (projectId, checklistId, steps) =>
+      changed(
+        client.post(`${checklistsPath(projectId)}/${checklistId}/approve-all`, {
+          steps: steps.map((s) => ({ step_id: s.id, attempt: s.attempt })),
+        }),
+      ),
+    listWaitingReviews: async () =>
+      (await client.get('/reviews/waiting')).map((r) => ({
+        projectId: r.project_id,
+        projectNumber: r.project_number,
+        customerName: r.customer_name,
+        checklistId: r.checklist_id,
+        moduleType: r.module_type,
+        lineTitle: r.line_title ?? null,
+        stepCount: r.step_count,
+        stepsDone: r.steps_done,
+        stepsWaiting: r.steps_waiting,
+        stepsApproved: r.steps_approved,
+        waitingSince: r.waiting_since ? Date.parse(r.waiting_since) : null,
+      })),
     reassignProject: (projectId, fromId, toId) => changed(client.post(`/projects/${projectId}/reassign`, { from: fromId, to: toId })),
     getEvidenceViewBlob: async (projectId, evidenceId) =>
       (await client.raw(`/projects/${projectId}/checklist/evidence/${evidenceId}/view`)).blob(),
@@ -354,6 +404,18 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
         handedOverAt: p.handed_over_at ? Date.parse(p.handed_over_at) : null,
         stepCount: p.step_count,
         stepsDone: p.steps_done,
+        stepsWaiting: p.steps_waiting ?? 0,
+        stepsApproved: p.steps_approved ?? 0,
+        sentBack: (p.sent_back ?? []).map((s) => ({
+          stepId: s.step_id,
+          checklistId: s.checklist_id,
+          number: s.number,
+          title: s.title,
+          moduleType: s.module_type ?? null,
+          reason: s.reason,
+          sentBackByName: s.sent_back_by_name,
+          sentBackAt: Date.parse(s.sent_back_at),
+        })),
         // for the start page: when this engineer last worked on it, its work type and modules, and what to do next
         lastWorkedAt: p.last_worked_at ? Date.parse(p.last_worked_at) : null,
         workType: p.work_type ?? null,

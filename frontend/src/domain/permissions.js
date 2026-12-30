@@ -17,6 +17,7 @@ const ADMIN = [
   'edit_lines',
   'classify',
   'manage_checklist',
+  'review_checklist',
   'manage_lookup',
   'create_project',
   'confirm_classification',
