@@ -4,6 +4,7 @@ import { ArrowRightIcon, CaretRightIcon } from '@phosphor-icons/react';
 import { useSession } from '@/app/session';
 import { Card, EmptyState, ErrorState, LoadingState, PageHead, StatusBadge } from '@/components';
 import { useApi, useApiQuery } from '@/data/api';
+import { alertPath } from '@/domain/alerts';
 import { greetingFor } from '@/domain/dashboard';
 import { moduleLabel } from '@/domain/modules';
 import { formatTimestamp, pastChip } from '@/features/projects/labels';
@@ -53,6 +54,9 @@ function Continue({ project }) {
           <span>{progressText(project)}</span>
           <span className="num">{percentOf(project)}%</span>
         </p>
+        {project.stepsDone > 0 && (
+          <p className="mw-sub">{`Review: ${project.stepsApproved} of ${project.stepCount} approved, ${project.stepsWaiting} waiting`}</p>
+        )}
       </div>
       <div className="mw-continue-next">
         <p className="mw-sub">Next step</p>
@@ -68,6 +72,33 @@ function Continue({ project }) {
         </Link>
       </div>
     </section>
+  );
+}
+
+/* Steps an Admin sent back, with the reason, each leading to its checklist. Shown first, as they need doing again. */
+function SentBack({ rows }) {
+  return (
+    <Card title="Sent back to you" className="mw-back">
+      <ul className="mw-rows" aria-label="Steps sent back to you">
+        {rows.map(({ project, step }) => (
+          <li key={step.stepId}>
+            <Link to={`/projects/${project.id}/checklist/${step.checklistId}`} className="mw-row mw-back-row">
+              <span className="mw-row-main">
+                <b>
+                  Step {step.number}: {step.title}
+                </b>
+                <span>
+                  {[project.number, project.customerName, step.moduleType && moduleLabel(step.moduleType)].filter(Boolean).join(' · ')}
+                </span>
+                <span className="mw-reason">Reason: {step.reason}</span>
+                <small className="mw-row-when">{`Sent back by ${step.sentBackByName}, ${formatTimestamp(step.sentBackAt)}`}</small>
+              </span>
+              <CaretRightIcon className="mw-go" size={16} aria-hidden="true" />
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }
 
@@ -142,7 +173,7 @@ function Alerts({ unread }) {
                 <i className="mw-dot" aria-hidden="true" />
                 {/* every project an engineer was ever on stays open to them, view only once it is past */}
                 {n.projectId ? (
-                  <Link to={`/projects/${n.projectId}`} className="mw-alert" onClick={() => api.markNotificationRead(n.id)}>
+                  <Link to={alertPath(n)} className="mw-alert" onClick={() => api.markNotificationRead(n.id)}>
                     {body}
                   </Link>
                 ) : (
@@ -196,6 +227,9 @@ function Overview({ rows, alerts, now }) {
   const total = active.reduce((sum, p) => sum + p.stepCount, 0);
   const done = active.reduce((sum, p) => sum + p.stepsDone, 0);
   const next = projectToContinue(active);
+  const sentBack = active
+    .flatMap((project) => project.sentBack.map((step) => ({ project, step })))
+    .sort((a, b) => a.step.sentBackAt - b.step.sentBackAt);
 
   const kpis = [
     { label: 'Active projects', value: active.length, caption: 'Assigned to you' },
@@ -226,6 +260,7 @@ function Overview({ rows, alerts, now }) {
 
       <div className="mw-grid">
         <div className="mw-main">
+          {sentBack.length > 0 && <SentBack rows={sentBack} />}
           {next && <Continue project={next} />}
           <ActiveProjects rows={active} past={past.length > 0} />
         </div>

@@ -17,6 +17,31 @@ const Routing = () => (
 );
 
 describe('component pages on the data layer', () => {
+  it('lists the checklists waiting for review, each leading to the checklists of its project', async () => {
+    const api = makeApi();
+    renderApp(<Routing />, { path: '/dashboard', api });
+    expect(await screen.findByText('Nothing is waiting for review.')).toBeInTheDocument();
+    api.server.waitingReviews = [
+      {
+        projectId: 'p1',
+        projectNumber: 'PRJ-1',
+        customerName: 'Alpha Ltd',
+        checklistId: 'c1',
+        moduleType: 'nas',
+        lineTitle: null,
+        stepCount: 5,
+        stepsDone: 3,
+        stepsWaiting: 2,
+        stepsApproved: 1,
+        waitingSince: 1,
+      },
+    ];
+    api.refresh();
+    const list = await screen.findByRole('list', { name: 'Waiting for review' });
+    expect(within(list).getByRole('link')).toHaveAttribute('href', '/projects/p1/checklist');
+    expect(list).toHaveTextContent('PRJ-1Alpha LtdNAS2 waiting3 of 5 done');
+  });
+
   it('shows the dashboard from the projects on the data layer', async () => {
     const api = makeApi({ users: [{ id: 'u-eng', name: 'Ravi', email: 'eng@test.com', role: 'engineer', active: true }] });
     const project = await api.createProject({ customer: { name: 'Dash Customer' }, actor: ADMIN });

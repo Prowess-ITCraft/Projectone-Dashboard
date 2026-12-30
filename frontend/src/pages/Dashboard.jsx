@@ -4,6 +4,7 @@ import { useSession } from '@/app/session';
 import { Card, EmptyState, ErrorState, LoadingState, PageHead, StatusBadge } from '@/components';
 import { useApiQuery } from '@/data/api';
 import { greetingFor, summarise } from '@/domain/dashboard';
+import { moduleLabel } from '@/domain/modules';
 import { PROJECT_STATUS } from '@/domain/projects';
 import { useEngineers } from '@/features/projects/useEngineers';
 import { initialsOf } from '@/lib/initials';
@@ -15,8 +16,8 @@ import { ago } from '@/lib/time';
 */
 export default function Dashboard() {
   const { data, error, loading, reload } = useApiQuery(async (api) => {
-    const [snapshots, customers] = await Promise.all([api.listProjects(), api.listCustomers()]);
-    return { snapshots, customers };
+    const [snapshots, customers, waiting] = await Promise.all([api.listProjects(), api.listCustomers(), api.listWaitingReviews()]);
+    return { snapshots, customers, waiting };
   });
   const team = useEngineers();
   // the time the page was opened: the greeting, the date and the months are all read from it
@@ -27,12 +28,13 @@ export default function Dashboard() {
   return (
     <Overview
       now={new Date(openedAt)}
+      waiting={data.waiting}
       data={summarise({ ...data, assignments: team.assignments, engineers: team.engineers, now: openedAt })}
     />
   );
 }
 
-function Overview({ data, now }) {
+function Overview({ data, waiting, now }) {
   const { session } = useSession();
   const first = session?.name?.split(/\s+/)[0];
   const kpis = [
@@ -65,6 +67,7 @@ function Overview({ data, now }) {
           <Recent rows={data.recent} />
         </div>
         <div className="dash-side">
+          <Waiting rows={waiting} />
           <Attention rows={data.attention} />
           <Load rows={data.load} />
         </div>
@@ -165,6 +168,33 @@ function Recent({ rows }) {
             </tbody>
           </table>
         </div>
+      )}
+    </Card>
+  );
+}
+
+/* The checklists with steps to review, longest waiting first, as the server lists them */
+function Waiting({ rows }) {
+  return (
+    <Card title="Waiting for review">
+      {rows.length === 0 ? (
+        <EmptyState>Nothing is waiting for review.</EmptyState>
+      ) : (
+        <ul className="dash-attention" aria-label="Waiting for review">
+          {rows.map((r) => (
+            <li key={r.checklistId}>
+              <Link to={`/projects/${r.projectId}/checklist`}>
+                <b className="num">{r.projectNumber}</b>
+                <span>{r.customerName}</span>
+                <span>{[r.moduleType ? moduleLabel(r.moduleType) : 'Whole project', r.lineTitle].filter(Boolean).join(': ')}</span>
+              </Link>
+              <span className="dash-reasons">
+                <StatusBadge tone="accent">{`${r.stepsWaiting} waiting`}</StatusBadge>
+                <StatusBadge tone="neutral">{`${r.stepsDone} of ${r.stepCount} done`}</StatusBadge>
+              </span>
+            </li>
+          ))}
+        </ul>
       )}
     </Card>
   );

@@ -165,4 +165,28 @@ describe('My work: the start page', () => {
     fireEvent.click(within(list).getByText('Beta Ltd'));
     expect(await screen.findByText('This project is completed. You can view it only.')).toBeInTheDocument();
   });
+
+  it('lists the steps that were sent back first, with the reason and a link to their checklist', async () => {
+    const { api, projects } = await setup(['Alpha Ltd', 'Beta Ltd'], {
+      notifications: [{ id: 'n1', type: 'step_sent_back', title: 'Step sent back', message: 'See the reason', projectId: 'p9' }],
+    });
+    const [alpha, past] = projects;
+    for (const p of projects) {
+      api.assign(p.id, ENGINEER.id, 1);
+      api.addStep(p.id, { checklistId: 'c1', title: 'Fit the rails' });
+      const step = api.addStep(p.id, { checklistId: 'c1', title: 'Rack the server', moduleType: 'server', state: 'complete' });
+      await api.rejectStep(p.id, step.id, 1, 'The photo is not readable');
+    }
+    api.server.statuses[past.id] = 'closed'; // nothing can be redone there
+    open(api);
+
+    const list = await screen.findByRole('list', { name: 'Steps sent back to you' });
+    const [link, ...more] = within(list).getAllByRole('link');
+    expect(more).toHaveLength(0);
+    expect(link).toHaveTextContent('Step 2: Rack the server');
+    expect(link).toHaveTextContent('Reason: The photo is not readable');
+    expect(link).toHaveAttribute('href', `/projects/${alpha.id}/checklist/c1`);
+    // its alert opens the checklists too
+    expect(screen.getByRole('link', { name: /^Step sent back/ })).toHaveAttribute('href', '/projects/p9/checklist');
+  });
 });
