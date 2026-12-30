@@ -52,7 +52,14 @@ describe("the Admin's review", () => {
     expect(screen.getByText('2 of 3 steps done, 0 in progress, 1 pending (67%)')).toBeInTheDocument();
     expect(screen.getByText('Review: 0 of 3 approved, 2 waiting, 0 sent back')).toBeInTheDocument();
     expect(screen.getByText('2 waiting for review')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'NAS' })).toHaveAttribute('href', `#checklist-${ctx.list.id}`);
+    // the summary at the top leads to the checklist on the same page
+    const scrolled = [];
+    Element.prototype.scrollIntoView = function scrollIntoView() {
+      scrolled.push(this.getAttribute('aria-label'));
+    };
+    fireEvent.click(screen.getByRole('button', { name: 'NAS (2)' }));
+    delete Element.prototype.scrollIntoView;
+    expect(scrolled).toEqual(['NAS']);
     const open = await row('Create shares');
     expect(within(open).queryByRole('button', { name: /^(Approve|Reject|Undo)/ })).not.toBeInTheDocument();
   });

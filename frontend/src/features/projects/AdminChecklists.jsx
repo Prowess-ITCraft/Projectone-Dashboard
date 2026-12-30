@@ -45,6 +45,9 @@ function stepsOf(checklist, data) {
   };
 }
 
+/* Not a link: the address after # is the app's own route */
+const goTo = (checklist) => document.getElementById(`checklist-${checklist.id}`)?.scrollIntoView();
+
 /* The Admin's side of a project's checklists. The engineer's own screen is ChecklistTab. */
 export default function AdminChecklists({ snapshot }) {
   const { project, modules, lines } = snapshot;
@@ -80,7 +83,9 @@ export default function AdminChecklists({ snapshot }) {
           <ul className="ck-waiting">
             {waiting.map((b) => (
               <li key={b.key}>
-                <a href={`#checklist-${b.checklist.id}`}>{b.name}</a> {`(${b.count})`}
+                <button type="button" className="mw-link" onClick={() => goTo(b.checklist)}>
+                  {`${b.name} (${b.count})`}
+                </button>
               </li>
             ))}
           </ul>

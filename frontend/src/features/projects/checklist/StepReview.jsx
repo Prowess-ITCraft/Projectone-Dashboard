@@ -15,8 +15,9 @@ export function ReviewBadge({ step }) {
   );
 }
 
-/* The decision that stands now: why the step was sent back, or who approved it. Nothing while it waits. */
-export function ReviewNote({ step }) {
+/* The decision that stands now: why the step was sent back, or who approved it. Nothing while it waits. `redo` tells
+   the engineer who can do the step again what is needed. */
+export function ReviewNote({ step, redo = false }) {
   const last = step.reviews.at(-1);
   if (!last || last.decision !== step.reviewStatus) return null;
   const by = `${last.decidedByName}, ${formatTimestamp(last.decidedAt)}`;
@@ -24,7 +25,9 @@ export function ReviewNote({ step }) {
   return (
     <div className="ck-sent-back">
       <b>Reason: {last.reason}</b>
-      <small>Sent back by {by}. Do this step again and add new evidence if it needs any.</small>
+      <small>
+        Sent back by {by}.{redo && ' Do this step again and add new evidence if it needs any.'}
+      </small>
     </div>
   );
 }

@@ -98,7 +98,7 @@ export function EngineerStep({ projectId, step, number, current, lockedText, lim
         )}
       </div>
 
-      <ReviewNote step={step} />
+      <ReviewNote step={step} redo={may.complete} />
       <StepValues step={step} nameShown={!namable} />
       {complete && !skipped && (
         <p className="ck-progress">

@@ -191,6 +191,13 @@
   .ck-info p {
     margin: 0;
   }
+  /* badges that wrap under a long title keep clear of each other */
+  .ck-info .ck-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    row-gap: var(--space-6);
+  }
   .ck-text {
     white-space: pre-line;
   }
@@ -531,7 +538,7 @@
   .mw-back-row .mw-row-when {
     text-align: left;
   }
-  .mw-row-main > .mw-reason {
+  .mw-row-main > span.mw-reason {
     color: var(--ink);
   }
 
@@ -850,7 +857,7 @@
   }
   .step-panels {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
     gap: var(--space-20);
   }
   .step-panels h4 {
