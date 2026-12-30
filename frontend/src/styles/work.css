@@ -734,9 +734,16 @@
   }
   .ck-answers {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-4);
     margin: var(--space-8) 0 0;
     font-size: var(--fs-label);
+    overflow-wrap: anywhere;
+  }
+  /* on the step itself they go under the title; without a column they would take the narrow one of the number */
+  .ck-step > .ck-answers {
+    grid-column: 2 / -1;
+    margin: 0;
   }
   .ck-answers dt {
     color: var(--mut);
