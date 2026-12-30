@@ -9,6 +9,11 @@ Rules, all enforced here and not on the screen:
   needs at least one evidence file). Unticking an awaiting step returns it to pending and removes its evidence.
 - Evidence can be added and removed (by whoever uploaded it) only while the step awaits evidence. A complete step's
   evidence is locked, and an engineer cannot un-complete it.
+- A finished step (completed or skipped) waits for review. An Admin approves it or sends it back (`services/review.py`,
+  ADR 0014). Nobody waits for the review: the next step is open at once. A step that was sent back is pending again on
+  a new `attempt`; it can be redone whatever comes after it, and holds up no later step (the one exception, a backup
+  before a step that erases data, is in `domain/reconfiguration.py`). Evidence belongs to the attempt it was uploaded
+  for: only the current attempt's files count, the older ones are history and are never deleted.
 - Comments can be added on any unlocked step, even a complete one, and are never edited or deleted.
 - A step whose `evidence_required` is false can be finished without a file; every other rule is the same.
 - A checklist is generated as a draft from the published SOP (`generate_checklist`), as a copy (ADR 0007).
@@ -22,6 +27,7 @@ Rules, all enforced here and not on the screen:
 - Every write, the engineer's and the Admin's, is refused with 409 project_locked unless the project is in progress.
   Reads stay allowed. An engineer's write also needs a CURRENT assignment (403 otherwise): an engineer who was on the
   project before (handed over or removed) can read it, whatever its status, but not change it.
+- Reset takes a started step back to pending. A finished step is never reset: it is sent back instead.
 - Structure changes (add, edit, reorder, delete, reset) belong to `manage_checklist`, which only an
   Admin has.
 """
@@ -38,7 +44,7 @@ from collections import Counter
 from datetime import UTC, datetime
 from typing import Any
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import Select, delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import undefer
 
@@ -50,6 +56,7 @@ from app.errors import AppError, forbidden, not_found
 from app.models import (
     ChecklistComment,
     ChecklistEvidence,
+    ChecklistReview,
     ChecklistStep,
     Customer,
     Project,
@@ -71,6 +78,7 @@ from app.schemas.common import (
     EvidenceLimitsOut,
     EvidenceOut,
     PathOut,
+    ReviewOut,
     StepIn,
     StepLookupOut,
     StepPatch,
@@ -79,13 +87,15 @@ from app.schemas.common import (
 )
 from app.services import audit
 from app.services.access import assigned_project_ids, sees_all_projects
-from app.services.notifications import notify
+from app.services.notifications import notify, users_who_can
 from app.services.permissions import can, require
 from app.services.sop import ResolvedSop, live_params, params_of, resolve
 
 PHASES = ("installation", "configuration")
 PHASE_LABELS = {"installation": "Installation", "configuration": "Configuration"}
 PENDING, AWAITING, COMPLETE = "pending", "awaiting_evidence", "complete"
+WAITING, APPROVED, SENT_BACK = "waiting", "approved", "sent_back"
+REVIEW_LABELS = {WAITING: "Waiting for review", APPROVED: "Approved", SENT_BACK: "Sent back"}
 MAX_COMMENT = 2000
 MIN_REASON = 10
 
@@ -111,11 +121,16 @@ async def checklist_steps(session: AsyncSession, checklist_id: uuid.UUID, *, loc
     return sorted((await session.execute(query)).scalars(), key=_order)
 
 
+def _passed(step: ChecklistStep) -> bool:
+    """Whether the order may move on past the step: it is finished, or it was finished once and then sent back."""
+    return step.state == COMPLETE or step.review_status == SENT_BACK
+
+
 def _lock_of(steps: list[ChecklistStep], index: int) -> tuple[bool, str | None]:
-    """Whether the step is locked, and why. The step before it that applies must be complete; a step that does not
-    apply (hidden on this path) never holds up the next one."""
+    """Whether the step is locked, and why. The step before it that applies must be finished; a step that does not
+    apply (hidden on this path) never holds up the next one, and a step that was sent back is never locked."""
     before = next((s for s in reversed(steps[:index]) if s.applies), None)
-    if not steps[index].applies or before is None or before.state == COMPLETE:
+    if not steps[index].applies or before is None or _passed(before) or _passed(steps[index]):
         return False, None
     if before.phase == steps[index].phase:
         number = sum(1 for s in steps[:index] if s.phase == before.phase and s.applies)
@@ -132,7 +147,14 @@ def _path_steps(
         params = {} if s.added_by else params_of(live, s.sop_version_id, s.title)
         out.append(
             reconfiguration.PathStep(
-                s.step_key, s.path_group, s.state == COMPLETE, s.answers or {}, step_fields.fields_of(params)
+                s.step_key,
+                s.path_group,
+                s.state == COMPLETE,
+                s.answers or {},
+                step_fields.fields_of(params),
+                sent_back=s.review_status == SENT_BACK,
+                unapproved_redo=s.attempt > 1 and s.review_status != APPROVED,
+                erases_data=step_settings.erases_data(params),
             )
         )
     return out
@@ -282,6 +304,10 @@ async def list_checklists(session: AsyncSession, user: User, project: Project) -
                 published_at=owner.published_at,
                 step_count=len(shown),
                 steps_done=sum(1 for st in shown if st.state == COMPLETE),
+                steps_waiting=sum(1 for st in shown if st.review_status == WAITING),
+                steps_approved=sum(1 for st in shown if st.review_status == APPROVED),
+                steps_sent_back=sum(1 for st in shown if st.review_status == SENT_BACK),
+                approved=bool(shown) and all(st.review_status == APPROVED for st in shown),
                 path=_path_out(owner.id, reconfiguration.evaluate(_path_steps(steps, live))),
                 module_position=place,
                 line_title=line_title,
@@ -309,6 +335,7 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
     ids = [s.id for s in steps]
     names = dict((await session.execute(select(User.id, User.full_name))).all())
     evidence: dict[uuid.UUID, list[EvidenceOut]] = {}
+    earlier: dict[uuid.UUID, list[EvidenceOut]] = {}  # files of the attempts before the current one
     if ids:
         found = await session.execute(
             select(ChecklistEvidence, StoredFile)
@@ -318,7 +345,8 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
         )
         by_id = {s.id: s for s in steps}
         for ev, file in found.all():
-            evidence.setdefault(ev.step_id, []).append(
+            current = ev.attempt == by_id[ev.step_id].attempt
+            (evidence if current else earlier).setdefault(ev.step_id, []).append(
                 EvidenceOut(
                     id=ev.id,
                     name=file.name,
@@ -327,8 +355,9 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                     uploaded_by_id=ev.uploaded_by,
                     uploaded_by_name=names.get(ev.uploaded_by, ""),
                     uploaded_at=ev.uploaded_at,
-                    can_remove=ev.uploaded_by == user.id and by_id[ev.step_id].state == AWAITING,
+                    can_remove=current and ev.uploaded_by == user.id and by_id[ev.step_id].state == AWAITING,
                     slot=ev.slot,
+                    attempt=ev.attempt,
                 )
             )
     comments: dict[uuid.UUID, list[CommentOut]] = {}
@@ -344,6 +373,29 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                     author_id=c.author_id,
                     author_name=names.get(c.author_id, ""),
                     created_at=c.created_at,
+                )
+            )
+    reviews: dict[uuid.UUID, list[ReviewOut]] = {}
+    if ids:
+        decided = await session.execute(
+            select(ChecklistReview)
+            .where(ChecklistReview.step_id.in_(ids))
+            .order_by(ChecklistReview.decided_at, ChecklistReview.id)
+        )
+        for r in decided.scalars():
+            reviews.setdefault(r.step_id, []).append(
+                ReviewOut(
+                    id=r.id,
+                    attempt=r.attempt,
+                    decision=r.decision,
+                    reason=r.reason,
+                    decided_by_name=names.get(r.decided_by, ""),
+                    decided_at=r.decided_at,
+                    submitted_by_name=names.get(r.submitted_by, "") if r.submitted_by else None,
+                    submitted_at=r.submitted_at,
+                    skip_reason=r.skip_reason,
+                    server_name=r.server_name,
+                    answers=r.answers or {},
                 )
             )
     # read live, never copied into the checklist; a step an engineer added has none
@@ -394,6 +446,10 @@ async def load(session: AsyncSession, user: User, project: Project, settings: Se
                     completed_at=s.completed_at,
                     evidence=evidence.get(s.id, []),
                     comments=comments.get(s.id, []),
+                    review_status=s.review_status,
+                    attempt=s.attempt,
+                    reviews=reviews.get(s.id, []),
+                    earlier_evidence=earlier.get(s.id, []),
                     lookup=StepLookupOut.model_validate(lookup) if lookup else None,
                     settings=StepSettingsOut.model_validate(settings_out) if settings_out else None,
                     server_name=s.server_name,
@@ -448,7 +504,9 @@ async def export_csv(session: AsyncSession, user: User, project: Project, settin
     data = await load(session, user, project, settings)
     out = io.StringIO()
     writer = csv.writer(out)
-    writer.writerow(["Phase", "SN", "Task", "Status", "Start date", "End date", "Progress", "Evidence", "Comments"])
+    writer.writerow(
+        ["Phase", "SN", "Task", "Status", "Start date", "End date", "Progress", "Evidence", "Comments", "Review"]
+    )
     counts: dict[str, int] = {}
     for s in data.steps:
         if not s.applies:
@@ -464,6 +522,7 @@ async def export_csv(session: AsyncSession, user: User, project: Project, settin
             s.progress,
             len(s.evidence),
             len(s.comments),
+            REVIEW_LABELS[s.review_status] if s.review_status else "",
         ]
         writer.writerow([_csv_cell(c) for c in row])
     return out.getvalue()
@@ -513,11 +572,11 @@ async def _own_checklist(session: AsyncSession, project: Project, checklist_id: 
 
 
 async def _in_use(session: AsyncSession, step: ChecklistStep) -> bool:
-    """Whether engineers' work hangs on the step: it has moved on from pending, or has a server name, evidence or
-    comments."""
-    if step.state != PENDING or step.server_name or step.answers:
+    """Whether engineers' work hangs on the step: it has moved on from pending, was sent back, or has a server name,
+    evidence or comments."""
+    if step.state != PENDING or step.attempt > 1 or step.server_name or step.answers:
         return True
-    if await _count_evidence(session, step.id):
+    if await _count_evidence(session, step):
         return True
     found = await session.execute(
         select(func.count()).select_from(ChecklistComment).where(ChecklistComment.step_id == step.id)
@@ -559,27 +618,38 @@ def _require_unlocked(steps: list[ChecklistStep], index: int) -> None:
         raise AppError("step_locked", "This step is locked.", status=409, reason=reason)
 
 
-async def _drop_evidence(session: AsyncSession, step_id: uuid.UUID) -> None:
-    file_ids = (
-        (await session.execute(select(ChecklistEvidence.file_id).where(ChecklistEvidence.step_id == step_id)))
-        .scalars()
-        .all()
-    )
+async def _drop_evidence(session: AsyncSession, step: ChecklistStep) -> None:
+    """Deletes the files of the current attempt. The files of earlier attempts are history and stay."""
+    file_ids = (await session.execute(_evidence_of(step, ChecklistEvidence.file_id))).scalars().all()
     if file_ids:
         # the evidence rows go with their files (ON DELETE CASCADE)
         await session.execute(delete(StoredFile).where(StoredFile.id.in_(file_ids)))
 
 
-async def _count_evidence(session: AsyncSession, step_id: uuid.UUID, slot: str | None = None) -> int:
-    """The files of a step, or with `slot` only those of that evidence field."""
-    query = select(func.count()).select_from(ChecklistEvidence).where(ChecklistEvidence.step_id == step_id)
+def _evidence_of(step: ChecklistStep, what: Any) -> Select[Any]:
+    """The evidence that counts for a step: the files of its current attempt."""
+    return (
+        select(what)
+        .select_from(ChecklistEvidence)
+        .where(ChecklistEvidence.step_id == step.id, ChecklistEvidence.attempt == step.attempt)
+    )
+
+
+async def _count_evidence(session: AsyncSession, step: ChecklistStep, slot: str | None = None) -> int:
+    """The files of a step's current attempt, or with `slot` only those of that evidence field."""
+    query = _evidence_of(step, func.count())
     if slot is not None:
         query = query.where(ChecklistEvidence.slot == slot)
-    return (await session.execute(query)).scalar_one()
+    return int((await session.execute(query)).scalar_one())
 
 
 async def _note(
-    session: AsyncSession, user: User, project: Project, step: ChecklistStep, action: str, **extra: object
+    session: AsyncSession,
+    user: User,
+    project: Project,
+    step: ChecklistStep,
+    action: str,
+    **extra: object,
 ) -> None:
     await audit.record(
         session,
@@ -606,11 +676,7 @@ async def _require_entries(session: AsyncSession, user: User, project: Project, 
         raise AppError("answers_required", f"Answer: {'; '.join(gaps)}.", status=409)
     slots = step_settings.slots_of(params)
     if slots:
-        used = set(
-            (await session.execute(select(ChecklistEvidence.slot).where(ChecklistEvidence.step_id == step.id)))
-            .scalars()
-            .all()
-        )
+        used = set((await session.execute(_evidence_of(step, ChecklistEvidence.slot))).scalars().all())
         missing = [s["label"] for s in slots if s["key"] not in used]
         if missing:
             raise AppError("evidence_required", f"Add a file for: {'; '.join(missing)}.", status=409)
@@ -622,7 +688,7 @@ async def _require_entries(session: AsyncSession, user: User, project: Project, 
                 "This project has no customer name. Type a server name and save it, then complete the step.",
                 status=409,
             )
-        if step.evidence_required and await _count_evidence(session, step.id) < 1:
+        if step.evidence_required and await _count_evidence(session, step) < 1:
             return  # the completion is refused for the missing evidence, so nothing is stored
         step.server_name = suggested
         await _note(session, user, project, step, "server_name_saved", source="suggested")
@@ -663,7 +729,7 @@ async def save_answers(
             "step_complete",
             "This step is complete, so its answers are fixed.",
             status=409,
-            reason="Only an Admin can reset the step so it can be answered again.",
+            reason="An Admin can send the step back so it can be answered again.",
         )
     fields = step_fields.fields_of(await _params_of_step(session, step))
     if not fields:
@@ -697,7 +763,9 @@ async def skip(session: AsyncSession, user: User, project: Project, step_id: uui
         raise AppError("not_skippable", "Only an optional step can be skipped.", status=409)
     if step.state != PENDING:
         raise AppError("step_started", "A step can be skipped only before it is started.", status=409)
-    waiting = next((i for i, s in enumerate(steps[:index]) if s.applies and s.state != COMPLETE), None)
+    waiting = next((i for i, s in enumerate(steps[:index]) if s.applies and not _passed(s)), None)
+    if step.review_status == SENT_BACK:
+        waiting = None  # it can be redone whatever is around it
     if waiting is not None:
         number = sum(1 for s in steps[: waiting + 1] if s.applies)
         raise AppError("step_locked", f"Finish step {number} first.", status=409)
@@ -708,10 +776,48 @@ async def skip(session: AsyncSession, user: User, project: Project, step_id: uui
         )
     step.state, step.done, step.progress = COMPLETE, True, 100
     step.skipped_at, step.skipped_by, step.skip_reason = datetime.now(UTC), user.id, reason
+    again = _submit(step)
     # the reason itself is kept on the step only, never in the log
-    await _note(session, user, project, step, "step_skipped", reasonLength=len(reason))
+    await _note(session, user, project, step, "step_skipped", reasonLength=len(reason), attempt=step.attempt)
     await session.flush()
     await recalculate(session, steps)
+    await _alert_reviewers(session, project, steps, step if again else None)
+
+
+def _submit(step: ChecklistStep) -> bool:
+    """A step was just finished, so it waits for review. Returns whether it had been sent back before."""
+    again = step.review_status == SENT_BACK
+    step.review_status = WAITING
+    return again
+
+
+async def _alert_reviewers(
+    session: AsyncSession, project: Project, steps: list[ChecklistStep], redone: ChecklistStep | None = None
+) -> None:
+    """Tells the active Admins that there is something to review: when a step that was sent back is finished again, and
+    once per checklist when every step is completed or skipped. One change gives each of them at most one alert."""
+    if not steps:
+        return
+    owner = await _checklist_of(session, steps[0])
+    shown = [s for s in steps if s.applies]
+    ready = owner.status == "published" and owner.ready_alerted_at is None and all(s.state == COMPLETE for s in shown)
+    ready = ready and bool(shown)
+    if ready:
+        owner.ready_alerted_at = datetime.now(UTC)
+    if redone is None and not ready:
+        return
+    label = f"{project.number}, {_label_of(owner, project)}" if owner.module_type else project.number
+    if redone is not None:
+        kind, title = "step_resubmitted", "Sent-back step done again"
+        message = f'{label}: "{redone.title}" was done again and is ready for review.'
+        if ready:
+            message += " Every step is now done."
+    else:
+        kind, title = "checklist_ready", "Checklist ready for review"
+        message = f"{label}: every step is done and ready for review."
+    for user_id in await users_who_can(session, "review_checklist"):
+        notify(session, user_id=user_id, type=kind, title=title, message=message, project_id=project.id)
+    await session.flush()
 
 
 async def complete(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
@@ -727,14 +833,16 @@ async def complete(session: AsyncSession, user: User, project: Project, step_id:
         await _note(session, user, project, step, "checklist_step_marked_done")
     else:
         await _require_entries(session, user, project, step)
-        if step.evidence_required and await _count_evidence(session, step.id) < 1:
+        if step.evidence_required and await _count_evidence(session, step) < 1:
             raise AppError("evidence_required", "Upload at least one evidence file to complete this step.", status=409)
         step.state, step.done, step.progress = COMPLETE, True, 100
         step.completed_at, step.completed_by = datetime.now(UTC), user.id
-        await _note(session, user, project, step, "checklist_step_completed")
-    await session.flush()
-    if step.state == COMPLETE:
+        again = _submit(step)
+        await _note(session, user, project, step, "checklist_step_completed", attempt=step.attempt)
+        await session.flush()
         await recalculate(session, steps)  # a finished format step unblocks what came after it
+        await _alert_reviewers(session, project, steps, step if again else None)
+    await session.flush()
 
 
 async def untick(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
@@ -744,10 +852,10 @@ async def untick(session: AsyncSession, user: User, project: Project, step_id: u
     steps, index = await _step(session, project, step_id, published_only=True)
     step = steps[index]
     if step.state == COMPLETE:
-        raise forbidden("A complete step cannot be undone.", reason="Only an Admin can reset a complete step.")
+        raise forbidden("A complete step cannot be undone.", reason="Only an Admin can send it back.")
     _require_open(step)
     if step.state == AWAITING:
-        await _drop_evidence(session, step.id)
+        await _drop_evidence(session, step)
         step.state = PENDING
         await _note(session, user, project, step, "checklist_step_unticked")
         await session.flush()
@@ -801,7 +909,7 @@ async def add_evidence(
     if not slots and slot is not None:
         raise AppError("unknown_slot", "This step has no separate evidence fields.", status=400)
     # a step with separate fields allows that many files in each field; files with no field use up none of it
-    if await _count_evidence(session, step.id, slot) >= settings.evidence_max_files:
+    if await _count_evidence(session, step, slot) >= settings.evidence_max_files:
         where = "Each evidence field" if slot else "A step"
         raise AppError(
             "too_many_files", f"{where} can have at most {settings.evidence_max_files} evidence files.", status=409
@@ -848,6 +956,7 @@ async def add_evidence(
             file_id=file.id,
             uploaded_by=user.id,
             slot=slot,
+            attempt=step.attempt,
         )
     )
     await _note(session, user, project, step, "checklist_evidence_added")
@@ -872,7 +981,9 @@ async def remove_evidence(
     if row is None:
         raise not_found("That file does not exist.")
     if step.state == COMPLETE:
-        raise forbidden("Evidence on a complete step is locked.", reason="Only an Admin can change a complete step.")
+        raise forbidden("Evidence on a complete step is locked.", reason="Only an Admin can send the step back.")
+    if row.attempt != step.attempt:
+        raise forbidden("This file was already reviewed, so it is kept.", reason="Add new evidence instead.")
     _require_open(step)
     if row.uploaded_by != user.id:
         raise forbidden("You can only remove files you uploaded.")
@@ -992,7 +1103,7 @@ async def _remove_step(
 ) -> None:
     """Deletes the step with its evidence, writes the audit entry (who, which step, its old position, and the reason
     when an engineer added it) and closes the gap so positions stay 1..n in each phase."""
-    await _drop_evidence(session, step.id)
+    await _drop_evidence(session, step)
     await _note(
         session,
         user,
@@ -1007,8 +1118,10 @@ async def _remove_step(
     )
     await session.delete(step)
     await session.flush()
-    _renumber([s for s in steps if s.id != step.id])
+    left = [s for s in steps if s.id != step.id]
+    _renumber(left)
     await session.flush()
+    await _alert_reviewers(session, project, left)  # it may have been the last step that was not done
 
 
 async def delete_step(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
@@ -1083,8 +1196,9 @@ async def reorder(
 
 
 async def reset_step(session: AsyncSession, user: User, project: Project, step_id: uuid.UUID) -> None:
-    """Reopens a step: pending again, its evidence removed, so the engineer uploads again. Only on a published
-    checklist; a draft has no work to reopen."""
+    """Takes a started step back to pending and removes the evidence of this attempt, so the engineer starts it again.
+    Only on a published checklist, and never on a finished step: its evidence may have been reviewed, so it is sent
+    back (or its approval undone) instead, which keeps everything."""
     await _need_admin(session, user, project)
     steps, index = await _step(session, project, step_id)
     step = steps[index]
@@ -1095,10 +1209,15 @@ async def reset_step(session: AsyncSession, user: User, project: Project, step_i
             status=409,
             reason="Reset reopens a step an engineer has worked on. Publish the checklist first.",
         )
-    await _drop_evidence(session, step.id)
-    step.state, step.done, step.completed_at, step.completed_by = PENDING, False, None, None
-    step.skipped_at, step.skipped_by, step.skip_reason = None, None, None  # the saved server name is kept
-    step.progress = 0
+    if step.state == COMPLETE:
+        raise AppError(
+            "step_finished",
+            "This step is finished, so it cannot be reset.",
+            status=409,
+            reason="Send it back instead. If it is approved, undo the approval first. Its evidence is then kept.",
+        )
+    await _drop_evidence(session, step)
+    step.state, step.progress = PENDING, 0  # the saved server name is kept
     # the saved answers are kept, like the server name: the engineer sees them and may change them before finishing
     await _note(session, user, project, step, "checklist_step_reset")
     await session.flush()
@@ -1124,7 +1243,7 @@ def _slot(rest: list[ChecklistStep], after_id: uuid.UUID | None) -> tuple[int, s
         if found is None:
             raise not_found("The step it should follow does not exist in this checklist.")
         index, phase = found + 1, rest[found].phase
-    if any(s.state == COMPLETE for s in rest[index:]):
+    if any(_passed(s) for s in rest[index:]):
         raise AppError(
             "before_completed_step",
             "A step cannot go before a step that is already complete.",
@@ -1203,7 +1322,7 @@ async def move_step(
         await _engineer_write(session, user, project, "add_step", "Your role cannot move checklist steps.")
     steps, index = await _step(session, project, step_id, published_only=not is_admin)
     step = steps[index]
-    if step.state == COMPLETE:
+    if _passed(step):
         raise AppError("step_complete", "A completed step cannot be moved.", status=409)
     if not is_admin and step.added_by != user.id:
         raise forbidden("You can only move steps you added yourself.")
@@ -1590,6 +1709,21 @@ def _label_of(owner: ProjectChecklist, project: Project) -> str:
     return owner.module_type.replace("_", " ").capitalize() if owner.module_type else project.number
 
 
+async def current_engineers(session: AsyncSession, project: Project) -> list[uuid.UUID]:
+    """The active accounts assigned to the project now, longest on it first: the only engineers it alerts."""
+    found = await session.execute(
+        select(ProjectAssignment.engineer_id)
+        .join(User, User.id == ProjectAssignment.engineer_id)
+        .where(
+            ProjectAssignment.project_id == project.id,
+            ProjectAssignment.removed_at.is_(None),  # still assigned to this project
+            User.is_active.is_(True),  # and not deactivated
+        )
+        .order_by(ProjectAssignment.assigned_at)
+    )
+    return list(found.scalars())
+
+
 async def publish_checklist(session: AsyncSession, user: User, project: Project, checklist_id: uuid.UUID) -> int:
     """Makes a draft visible to the engineers and alerts the ones assigned to the project. Refused when it has no
     steps or is already published. Returns the number of engineers alerted."""
@@ -1610,22 +1744,7 @@ async def publish_checklist(session: AsyncSession, user: User, project: Project,
             reason="Add at least one step first.",
         )
     owner.status, owner.published_at, owner.published_by = "published", datetime.now(UTC), user.id
-    engineers = (
-        (
-            await session.execute(
-                select(ProjectAssignment.engineer_id)
-                .join(User, User.id == ProjectAssignment.engineer_id)
-                .where(
-                    ProjectAssignment.project_id == project.id,
-                    ProjectAssignment.removed_at.is_(None),  # still assigned to this project
-                    User.is_active.is_(True),  # and not deactivated
-                )
-                .order_by(ProjectAssignment.assigned_at)
-            )
-        )
-        .scalars()
-        .all()
-    )
+    engineers = await current_engineers(session, project)
     label = _label_of(owner, project)
     for engineer_id in engineers:
         notify(

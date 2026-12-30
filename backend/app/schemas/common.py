@@ -142,6 +142,7 @@ class EvidenceOut(BaseModel):
     uploaded_at: datetime
     can_remove: bool
     slot: str | None = None
+    attempt: int = 1
 
 
 class CommentOut(BaseModel):
@@ -150,6 +151,23 @@ class CommentOut(BaseModel):
     author_id: uuid.UUID
     author_name: str
     created_at: datetime
+
+
+class ReviewOut(BaseModel):
+    """One decision on a step and the work it was about. `decision` is approved, sent_back or approval_undone;
+    `skip_reason` is set when that work was a skip."""
+
+    id: uuid.UUID
+    attempt: int
+    decision: str
+    reason: str | None
+    decided_by_name: str
+    decided_at: datetime
+    submitted_by_name: str | None = None
+    submitted_at: datetime | None = None
+    skip_reason: str | None = None
+    server_name: str | None = None
+    answers: dict[str, Any] = {}
 
 
 class StepLookupOut(BaseModel):
@@ -216,6 +234,12 @@ class ChecklistStepOut(BaseModel):
     completed_at: datetime | None = None
     evidence: list[EvidenceOut]
     comments: list[CommentOut]
+    # waiting, approved or sent_back; none until the step is first finished. `attempt` goes up each time it is sent
+    # back; `evidence` holds the files of this attempt and `earlier_evidence` those of the ones before
+    review_status: str | None = None
+    attempt: int = 1
+    reviews: list[ReviewOut] = []
+    earlier_evidence: list[EvidenceOut] = []
     lookup: StepLookupOut | None = None
     settings: StepSettingsOut | None = None
     server_name: str | None = None
@@ -266,6 +290,11 @@ class ChecklistSummaryOut(BaseModel):
     published_at: datetime | None
     step_count: int
     steps_done: int
+    # the review, apart from the engineer's progress; `approved` only when every step is approved
+    steps_waiting: int = 0
+    steps_approved: int = 0
+    steps_sent_back: int = 0
+    approved: bool = False
     path: PathOut | None = None
     # where the module stands on the Admin's page; none for a checklist of no current module
     module_position: int | None = None
@@ -423,6 +452,48 @@ class SkipIn(BaseModel):
     reason: str = Field(default="", max_length=1000)
 
 
+class ReviewStepIn(BaseModel):
+    """A step as the Admin saw it. `attempt` is refused when the step has been done again since."""
+
+    step_id: uuid.UUID
+    attempt: int = Field(ge=1)
+
+
+class ApproveIn(BaseModel):
+    attempt: int = Field(ge=1)
+
+
+class DecisionIn(BaseModel):
+    """Sending a step back, or undoing an approval: both need a reason."""
+
+    attempt: int = Field(ge=1)
+    reason: str = Field(default="", max_length=1000)
+
+
+class ApproveAllIn(BaseModel):
+    """The waiting steps the Admin confirmed. A step that started waiting after that is not in the list, so it is not
+    approved unseen."""
+
+    steps: list[ReviewStepIn] = Field(min_length=1, max_length=500)
+
+
+class WaitingChecklistOut(BaseModel):
+    """A checklist with steps waiting for review, on a project in progress."""
+
+    project_id: uuid.UUID
+    project_number: str
+    customer_name: str
+    checklist_id: uuid.UUID
+    module_ref: str | None
+    module_type: str | None
+    line_title: str | None = None
+    step_count: int
+    steps_done: int
+    steps_waiting: int
+    steps_approved: int
+    waiting_since: datetime | None
+
+
 class LookupIn(BaseModel):
     name: str = Field(min_length=1, max_length=300)
     content: str = Field(min_length=1, max_length=encoded_length(lookup.MAX_BYTES))
@@ -537,6 +608,19 @@ class NextStepOut(BaseModel):
     evidence_hint: str = ""
 
 
+class SentBackStepOut(BaseModel):
+    """A step an Admin sent back to the engineers: its number in its checklist, and why."""
+
+    step_id: uuid.UUID
+    checklist_id: uuid.UUID
+    number: int
+    title: str
+    module_type: str | None = None
+    reason: str
+    sent_back_by_name: str
+    sent_back_at: datetime
+
+
 class MyProjectOut(BaseModel):
     id: uuid.UUID
     number: str
@@ -554,6 +638,10 @@ class MyProjectOut(BaseModel):
     work_type: str | None = None
     module_types: list[str] = []
     next_step: NextStepOut | None = None
+    # the review of its published checklists; sent-back steps are listed only while the engineer can redo them
+    steps_waiting: int = 0
+    steps_approved: int = 0
+    sent_back: list[SentBackStepOut] = []
 
 
 class SampleStepsIn(BaseModel):

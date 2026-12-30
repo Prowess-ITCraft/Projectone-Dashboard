@@ -152,11 +152,13 @@ async def work(database: Database, ids: dict[str, uuid.UUID]) -> dict[str, uuid.
             }
             if name in ("mine", "shared", "theirs"):
                 by = gone if name == "mine" else kept
-                values |= {"state": "complete", "done": True, "completed_at": now, "completed_by": by}
+                values |= {"state": "complete", "done": True, "review_status": "waiting"}
+                values |= {"completed_at": now, "completed_by": by}
             if name in ("added", "added_used"):
                 values |= {"added_by": gone, "added_at": now, "add_reason": "Invented reason here"}
             if name == "skipped":
-                values |= {"state": "complete", "done": True, "skipped_at": now, "skipped_by": gone}
+                values |= {"state": "complete", "done": True, "review_status": "waiting"}
+                values |= {"skipped_at": now, "skipped_by": gone}
                 values |= {"skip_reason": "Invented reason here"}
             session.add(ChecklistStep(**values))
         await session.flush()
@@ -266,6 +268,7 @@ async def test_project_work_is_removed_without_breaking_the_checklist(database: 
         found = {s.title: s for s in (await session.scalars(select(ChecklistStep))).all()}
         # completed by the deleted engineer: reopened
         assert (found["mine"].state, found["mine"].done, found["mine"].completed_by) == ("pending", False, None)
+        assert found["mine"].review_status is None and found["theirs"].review_status == "waiting"
         # completed by the other, but its only evidence was the deleted engineer's: reopened too
         assert (found["shared"].state, found["shared"].completed_by) == ("pending", None)
         assert (found["theirs"].state, found["theirs"].completed_by) == ("complete", ids[KEPT])

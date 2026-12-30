@@ -42,6 +42,7 @@ from app.models import (  # noqa: E402
     AuditLog,
     ChecklistComment,
     ChecklistEvidence,
+    ChecklistReview,
     ChecklistStep,
     LoginAttempt,
     Notification,
@@ -88,6 +89,8 @@ USER_REFERENCES: dict[tuple[str, str], str] = {
     ("checklist_steps", "added_by"): "project work: step deleted, or kept as an ordinary step",
     ("checklist_evidence", "uploaded_by"): "project work: file deleted",
     ("checklist_comments", "author_id"): "project work: comment deleted",
+    ("checklist_reviews", "submitted_by"): "emptied",
+    ("checklist_reviews", "decided_by"): "refused",
 }
 
 PROJECT_WORK = (
@@ -198,6 +201,8 @@ async def make_plan(session: AsyncSession, emails: Sequence[str], *, lock: bool 
         blockers.append("An account here assigned another engineer to a project.")
     if await _count(session, ProjectLookup, ProjectLookup.uploaded_by.in_(ids)):
         blockers.append("An account here uploaded a lookup sheet.")
+    if await _count(session, ChecklistReview, ChecklistReview.decided_by.in_(ids)):
+        blockers.append("An account here reviewed a checklist step.")
     return Plan(accounts, steps, blockers)
 
 
@@ -221,6 +226,9 @@ async def _rework_step(session: AsyncSession, step: ChecklistStep, ids: list[uui
     )
     mine = [e for e in evidence if e.uploaded_by in ids]
     kept = [e for e in evidence if e.uploaded_by not in ids]
+    # only the files of the current attempt count towards the step; older ones are history
+    mine_now = [e for e in mine if e.attempt == step.attempt]
+    kept_now = [e for e in kept if e.attempt == step.attempt]
     if mine:
         # the evidence rows go with their files (ON DELETE CASCADE)
         await session.execute(delete(StoredFile).where(StoredFile.id.in_([e.file_id for e in mine])))
@@ -240,14 +248,15 @@ async def _rework_step(session: AsyncSession, step: ChecklistStep, ids: list[uui
         step.added_by, step.added_at, step.add_reason = None, None, None
 
     undone = step.completed_by in ids or step.skipped_by in ids
-    lost_slots = {e.slot for e in mine if e.slot} - {e.slot for e in kept}
-    short = step.evidence_required and step.skipped_at is None and bool(mine) and (not kept or bool(lost_slots))
+    lost_slots = {e.slot for e in mine_now if e.slot} - {e.slot for e in kept_now}
+    short = step.evidence_required and step.skipped_at is None and bool(mine_now) and (not kept_now or bool(lost_slots))
     if undone or (step.state == COMPLETE and short):
-        step.state = AWAITING if kept else PENDING
+        step.state = AWAITING if kept_now else PENDING
         step.done, step.progress = False, 0
+        step.review_status = None  # nobody has finished it now, so there is nothing to review
         step.completed_at, step.completed_by = None, None
         step.skipped_at, step.skipped_by, step.skip_reason = None, None, None
-    elif step.state == AWAITING and mine and not kept:
+    elif step.state == AWAITING and mine_now and not kept_now:
         step.state = PENDING
     return False
 
@@ -280,6 +289,9 @@ async def remove(session: AsyncSession, plan: Plan) -> None:
         await session.execute(
             update(ProjectChecklist).where(getattr(ProjectChecklist, column).in_(ids)).values({column: None})
         )
+    await session.execute(
+        update(ChecklistReview).where(ChecklistReview.submitted_by.in_(ids)).values(submitted_by=None)
+    )
     await session.execute(update(SopVersion).where(SopVersion.published_by.in_(ids)).values(published_by=None))
     await session.execute(delete(Notification).where(Notification.user_id.in_(ids)))
     await session.execute(delete(UserSession).where(UserSession.user_id.in_(ids)))

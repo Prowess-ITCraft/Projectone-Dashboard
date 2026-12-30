@@ -11,9 +11,11 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+import pytest
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from app.db import Database
@@ -187,7 +189,13 @@ def test_the_frozen_matrix_in_the_migration_equals_the_application_matrix() -> N
     assert spec10 and spec10.loader
     module10 = importlib.util.module_from_spec(spec10)
     spec10.loader.exec_module(module10)
-    added = {"manage_checklist", "manage_sop", *module10.ADMIN_ADDED}
+    # 0017 (evidence review) added review_checklist for Admin only
+    later17 = Path(BACKEND) / "migrations" / "versions" / "0017_evidence_review.py"
+    spec17 = importlib.util.spec_from_file_location("migration_0017", later17)
+    assert spec17 and spec17.loader
+    module17 = importlib.util.module_from_spec(spec17)
+    spec17.loader.exec_module(module17)
+    added = {"manage_checklist", "manage_sop", *module10.ADMIN_ADDED, *module17.ADMIN_ADDED}
     assert set(module.ADMIN) | added == set(role_matrix.ADMIN_ACTIONS)
 
 
@@ -461,5 +469,60 @@ async def test_migration_0013_gives_existing_steps_no_answers_and_no_path_and_un
                 {"names": list(added)},
             )
             assert found.first() is None
+        await engine.dispose()
+        await migrate(url)
+
+
+async def test_migration_0017_puts_finished_steps_up_for_review_and_undoes_it(admin_url: str) -> None:
+    """Completed and skipped steps wait for review whatever the state of their project; open ones do not."""
+    async with scratch_database(admin_url, None) as url:
+        await migrate(url, "0016")
+        engine = create_async_engine(url)
+        async with engine.begin() as conn:
+            for statement in (
+                "INSERT INTO customers (id, number, name, data, created_at) "
+                "VALUES (gen_random_uuid(), 'CUS-1', 'A', '{}', now())",
+                "INSERT INTO users (id, email, full_name, role, password_hash) "
+                "VALUES (gen_random_uuid(), 'e@test.com', 'Eng', 'engineer', 'x')",
+                "INSERT INTO projects (id, number, customer_id, status, data, created_at) "
+                "SELECT gen_random_uuid(), 'PRJ-' || s, id, s, '{}', now() "
+                "FROM customers, unnest(ARRAY['in_progress', 'closed']) s",
+                "INSERT INTO project_checklists (id, project_id, work_type, status) "
+                "SELECT gen_random_uuid(), id, 'new', 'published' FROM projects",
+                "INSERT INTO checklist_steps (id, project_id, checklist_id, phase, position, title, state, done) "
+                "SELECT gen_random_uuid(), c.project_id, c.id, 'installation', v.n, v.state, v.state, "
+                "v.state = 'complete' FROM project_checklists c, "
+                "(VALUES (1, 'complete'), (2, 'awaiting_evidence'), (3, 'pending')) v(n, state)",
+                "INSERT INTO checklist_steps (id, project_id, checklist_id, phase, position, title, state, done, "
+                "skipped_at, skipped_by, skip_reason) SELECT gen_random_uuid(), c.project_id, c.id, 'installation', 4, "
+                "'skipped', 'complete', true, now(), u.id, 'Not needed here' FROM project_checklists c, users u",
+            ):
+                await conn.execute(text(statement))
+        await migrate(url, "0017")
+        async with engine.connect() as conn:
+            found = await conn.execute(
+                text("SELECT title, review_status, attempt FROM checklist_steps ORDER BY position, project_id")
+            )
+            assert [tuple(r) for r in found.all()] == [
+                *[("complete", "waiting", 1)] * 2,
+                *[("awaiting_evidence", None, 1)] * 2,
+                *[("pending", None, 1)] * 2,
+                *[("skipped", "waiting", 1)] * 2,
+            ]
+            assert (await conn.execute(text("SELECT count(*) FROM notifications"))).scalar_one() == 0
+            roles = await conn.execute(text("SELECT role_key FROM role_actions WHERE action = 'review_checklist'"))
+            assert roles.scalars().all() == ["admin"]
+        for wrong in (
+            "review_status = NULL WHERE state = 'complete'",
+            "review_status = 'approved' WHERE state = 'pending'",
+        ):
+            with pytest.raises(IntegrityError):
+                async with engine.begin() as conn:
+                    await conn.execute(text(f"UPDATE checklist_steps SET {wrong}"))  # noqa: S608 (fixed text)
+        await migrate(url, "0016", down=True)
+        assert not {"review_status", "attempt"} & await _step_columns(url)
+        async with engine.connect() as conn:
+            assert (await conn.execute(text("SELECT to_regclass('public.checklist_reviews')"))).scalar_one() is None
+            assert (await conn.execute(text("SELECT count(*) FROM checklist_steps"))).scalar_one() == 8
         await engine.dispose()
         await migrate(url)

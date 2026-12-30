@@ -43,6 +43,7 @@ from app.models import (  # noqa: E402
     AuditLog,
     ChecklistComment,
     ChecklistEvidence,
+    ChecklistReview,
     ChecklistStep,
     Customer,
     Notification,
@@ -190,6 +191,7 @@ async def _counts(session: AsyncSession, project_id: uuid.UUID) -> dict[str, int
         "steps with saved answers": await _count(session, ChecklistStep, steps, ChecklistStep.answers != {}),
         "evidence records": await _count(session, ChecklistEvidence, ChecklistEvidence.project_id == project_id),
         "step comments": await _count(session, ChecklistComment, ChecklistComment.project_id == project_id),
+        "step reviews": await _count(session, ChecklistReview, ChecklistReview.project_id == project_id),
         "assignments": await _count(session, ProjectAssignment, ProjectAssignment.project_id == project_id),
         "notifications": await _count(session, Notification, Notification.project_id == project_id),
     }

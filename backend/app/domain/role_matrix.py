@@ -15,6 +15,7 @@ ADMIN_ROLE = "admin"
 
 # Owner decision, 20 Nov 2026: an engineer changes checklist progress and nothing else. They see the order lines of
 # their assigned projects read only, and the checklist, where they may complete a step, upload evidence and comment.
+# Migration 0017 added `review_checklist` for the Admin: approve finished steps, send them back, undo an approval.
 # Migration 0009 added `add_step`: they may also add an extra step, with a reason, to a published checklist.
 ENGINEER_ACTIONS: tuple[str, ...] = (
     "complete_step",
@@ -27,6 +28,7 @@ ADMIN_ACTIONS: tuple[str, ...] = (
     "edit_lines",
     "classify",
     "manage_checklist",
+    "review_checklist",
     "manage_sop",
     "manage_lookup",
     "create_project",

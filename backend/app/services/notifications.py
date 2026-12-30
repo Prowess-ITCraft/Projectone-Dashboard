@@ -4,7 +4,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.errors import not_found
-from app.models import Notification, User
+from app.models import Notification, RoleAction, User
 
 LIST_LIMIT = 50
 
@@ -13,6 +13,17 @@ def notify(
     session: AsyncSession, *, user_id: uuid.UUID, type: str, title: str, message: str, project_id: uuid.UUID | None
 ) -> None:
     session.add(Notification(user_id=user_id, type=type, title=title, message=message, project_id=project_id))
+
+
+async def users_who_can(session: AsyncSession, action: str) -> list[uuid.UUID]:
+    """The active accounts whose role has the action, oldest first: who to tell when there is something for them."""
+    found = await session.execute(
+        select(User.id)
+        .join(RoleAction, RoleAction.role_key == User.role)
+        .where(RoleAction.action == action, User.is_active.is_(True))
+        .order_by(User.created_at, User.id)
+    )
+    return list(found.scalars())
 
 
 async def list_for(session: AsyncSession, user: User) -> tuple[int, list[Notification]]:

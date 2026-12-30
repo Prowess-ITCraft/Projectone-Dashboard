@@ -225,6 +225,8 @@ class ProjectChecklist(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     published_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    # when the Admins were told that every step is completed or skipped; they are told once
+    ready_alerted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
 
 class ChecklistStep(Base):
@@ -245,6 +247,13 @@ class ChecklistStep(Base):
         ),
         CheckConstraint("skipped_at IS NULL OR state = 'complete'", name="skipped_is_complete"),
         CheckConstraint("state IN ('pending', 'awaiting_evidence', 'complete')", name="known_state"),
+        CheckConstraint("review_status IN ('waiting', 'approved', 'sent_back')", name="known_review_status"),
+        # a finished step is always waiting or approved, and an unfinished one never is
+        CheckConstraint(
+            "(state = 'complete') = (review_status IS NOT NULL AND review_status <> 'sent_back')",
+            name="review_matches_state",
+        ),
+        CheckConstraint("attempt >= 1", name="attempt_from_one"),
         Index("ix_checklist_steps_project_id", "project_id", "phase", "position"),
         Index("ix_checklist_steps_checklist_id", "checklist_id", "phase", "position"),
     )
@@ -293,6 +302,10 @@ class ChecklistStep(Base):
     added_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     add_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     instructions: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # the Admin's review: empty until the step is first finished, then waiting, approved or sent_back (ADR 0014)
+    review_status: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # which try at the step this is: 1, and one more each time it is sent back
+    attempt: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
 
 
 class ChecklistEvidence(Base):
@@ -307,6 +320,8 @@ class ChecklistEvidence(Base):
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
     file_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("stored_files.id", ondelete="CASCADE"))
     slot: Mapped[str | None] = mapped_column(String(40), nullable=True)  # which required evidence field
+    # the try it was uploaded for; files of an earlier try are history and no longer count
+    attempt: Mapped[int] = mapped_column(Integer, default=1, server_default="1")
     uploaded_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     uploaded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
@@ -323,3 +338,31 @@ class ChecklistComment(Base):
     author_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
     body: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ChecklistReview(Base):
+    """One decision of an Admin on a step: approved, sent back, or an approval undone. Rows are only ever added. Each
+    keeps what was decided on (who finished or skipped that try, when, the answers), because the step itself is cleared
+    when it is sent back."""
+
+    __tablename__ = "checklist_reviews"
+    __table_args__ = (
+        CheckConstraint("decision IN ('approved', 'sent_back', 'approval_undone')", name="known_decision"),
+        CheckConstraint("decision = 'approved' OR reason IS NOT NULL", name="reason_given"),
+        Index("ix_checklist_reviews_step_id", "step_id", "decided_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    step_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("checklist_steps.id", ondelete="CASCADE"))
+    project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("projects.id", ondelete="CASCADE"))
+    attempt: Mapped[int] = mapped_column(Integer)
+    decision: Mapped[str] = mapped_column(String(20))
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    decided_by: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id"))
+    decided_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # the work that was decided on
+    submitted_by: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    submitted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    skip_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    server_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    answers: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
