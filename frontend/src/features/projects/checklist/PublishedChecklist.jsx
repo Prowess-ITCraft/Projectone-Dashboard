@@ -88,12 +88,12 @@ export function PublishedChecklist({ projectId, name, checklist, steps, path, hi
             <h3 className="ck-phase">{label}</h3>
             {rows.length ? (
               <ol className="ck-list">
-                {rows.map((step, i) => (
+                {rows.map((step) => (
                   <PublishedStep
                     key={step.id}
                     projectId={projectId}
                     step={step}
-                    number={i + 1}
+                    number={steps.indexOf(step) + 1} // through the whole checklist, as the engineer sees it
                     off={off}
                     title={title}
                     mayReview={mayReview}

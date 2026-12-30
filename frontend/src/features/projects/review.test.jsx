@@ -131,6 +131,29 @@ describe("the Admin's review", () => {
   });
 });
 
+describe('the step numbers', () => {
+  const numbers = () => [...document.querySelectorAll('.ck-step')].map((li) => li.querySelector('.ck-num').textContent);
+  const withTwoPhases = async (status) => {
+    const ctx = await setup();
+    ctx.list.status = status;
+    for (const title of ['Join the domain', 'Test a restore'])
+      ctx.api.addStep(ctx.project.id, { checklistId: ctx.list.id, title, phase: 'configuration' });
+    return ctx;
+  };
+
+  it.each(['published', 'draft'])('run on through both phases for the Admin (%s)', async (status) => {
+    asAdmin(await withTwoPhases(status));
+    await screen.findByText('Test a restore');
+    expect(numbers()).toEqual(['1', '2', '3', '4', '5']);
+  });
+
+  it('are the same for the engineer', async () => {
+    asEngineer(await withTwoPhases('published'));
+    await screen.findByText('Test a restore');
+    expect(numbers()).toEqual(['1', '2', '3', '4', '5']);
+  });
+});
+
 describe("the engineer's side of the review", () => {
   it('shows the status of each step and no decision buttons', async () => {
     const ctx = await setup();

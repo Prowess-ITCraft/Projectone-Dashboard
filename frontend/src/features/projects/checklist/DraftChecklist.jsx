@@ -112,7 +112,7 @@ export function DraftChecklist({ projectId, name, checklist, steps, why, write, 
                       setDragged(null);
                     }}
                   >
-                    <span className="ck-num num">{i + 1}</span>
+                    <span className="ck-num num">{steps.indexOf(step) + 1}</span>
                     <StepInfo step={step} />
                     <div className="ck-actions">
                       <button
