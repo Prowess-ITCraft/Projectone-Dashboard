@@ -319,11 +319,16 @@ async def test_an_optional_step_is_skipped_with_a_reason_and_counts_as_done(work
     assert entry.details is not None and entry.details["reasonLength"] == len(reason)
     assert "Customer does not" not in json.dumps([entry.details, entry.before, entry.after, entry.reason])
 
-    # an Admin reset reopens it
-    reset = f"/projects/{work.office.project}/checklist/steps/{step['id']}/reset"
-    assert (await work.office.admin.post(reset)).status_code == 204
+    # an Admin sends it back: it is open again, and the reason for skipping is kept in its history
+    reject = f"/projects/{work.office.project}/checklist/steps/{step['id']}/reject"
+    body = {"attempt": 1, "reason": "This is needed after all"}
+    assert (await work.office.admin.post(reject, json=body)).status_code == 204
     again = await work.step(SKIP_STEP)
     assert (again["state"], again["skip_reason"], again["skipped_at"], again["progress"]) == ("pending", None, None, 0)
+    assert again["reviews"][0]["skip_reason"] == reason and again["reviews"][0]["submitted_by_name"] == "Eng first"
+    # it may be skipped again, with a new reason
+    assert (await work.post(step, "skip", {"reason": "The customer confirmed by phone"})).status_code == 204
+    assert (await work.step(SKIP_STEP))["review_status"] == "waiting"
 
 
 async def test_only_an_untouched_optional_step_with_all_before_it_done_can_be_skipped(
@@ -335,10 +340,11 @@ async def test_only_an_untouched_optional_step_with_all_before_it_done_can_be_sk
     assert (await work.post(step, "skip", reason)).json()["code"] == "step_started"
     assert (await work.post(step, "untick")).status_code == 204
 
-    # an earlier step reopened by the Admin, although the one just before is done
+    # an earlier step that is open, although the one just before is done
     first = (await work.office.steps())[0]
-    reset = f"/projects/{work.office.project}/checklist/steps/{first['id']}/reset"
-    assert (await work.office.admin.post(reset)).status_code == 204
+    async with database.sessions() as session, session.begin():
+        early = await session.get_one(ChecklistStep, uuid.UUID(first["id"]))
+        early.state, early.review_status = "pending", None
     refused = await work.post(step, "skip", reason)
     assert refused.status_code == 409 and refused.json()["message"] == "Finish step 1 first."
     async with database.sessions() as session:

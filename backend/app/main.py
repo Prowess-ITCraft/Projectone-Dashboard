@@ -159,6 +159,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     app.include_router(checklist.router)
     app.include_router(checklist.checklists)
     app.include_router(checklist.work_types)
+    app.include_router(checklist.reviews)
     app.include_router(sop.router)
     app.include_router(lookups.router)
     app.include_router(firewall_policy.router)

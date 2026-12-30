@@ -1,7 +1,7 @@
 """A project's checklist. Every route first finds the project among those the user may see (404 otherwise), then the
 service checks the permission (403). An engineer has three actions here: complete a step, add or remove evidence on a
 step that awaits it, and comment. Everything that changes the structure or content of a checklist needs
-`manage_checklist`, which only an Admin has."""
+`manage_checklist`, and deciding on finished steps needs `review_checklist`; only an Admin has them."""
 
 import uuid
 from typing import Annotated
@@ -14,9 +14,12 @@ from app.models import StoredFile
 from app.schemas.common import (
     AddedStepIn,
     AnswersIn,
+    ApproveAllIn,
+    ApproveIn,
     ChecklistOut,
     ChecklistSummaryOut,
     CommentIn,
+    DecisionIn,
     DraftOptionsOut,
     EvidenceIn,
     GenerateChecklistIn,
@@ -28,8 +31,9 @@ from app.schemas.common import (
     StepIn,
     StepOrderIn,
     StepPatch,
+    WaitingChecklistOut,
 )
-from app.services import checklist
+from app.services import checklist, review
 from app.services.access import visible_project
 
 router = APIRouter(prefix="/projects/{project_id}/checklist", tags=["checklist"])
@@ -43,6 +47,16 @@ async def list_work_types(user: CurrentUser, session: SessionDep) -> list[Projec
     """New, existing or mixed for every project, from its checklists and otherwise its PI lines. Admin only."""
     found = await checklist.list_work_types(session, user)
     return [ProjectWorkTypeOut(project_id=project, work_type=kind) for project, kind in found.items()]
+
+
+# what waits for an Admin, across projects
+reviews = APIRouter(prefix="/reviews", tags=["checklist"])
+
+
+@reviews.get("/waiting", response_model=list[WaitingChecklistOut])
+async def waiting_checklists(user: CurrentUser, session: SessionDep) -> list[WaitingChecklistOut]:
+    """The checklists with steps waiting for review, longest waiting first, on projects in progress. Admin only."""
+    return await review.waiting_checklists(session, user)
 
 
 # a project's checklists (one per module)
@@ -113,6 +127,16 @@ async def reorder(
 async def publish(project_id: uuid.UUID, checklist_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> Response:
     """Makes a draft visible to engineers and alerts the ones assigned to the project."""
     await checklist.publish_checklist(session, user, await visible_project(session, user, project_id), checklist_id)
+    return Response(status_code=204)
+
+
+@checklists.post("/{checklist_id}/approve-all", status_code=204)
+async def approve_all(
+    project_id: uuid.UUID, checklist_id: uuid.UUID, body: ApproveAllIn, user: CurrentUser, session: SessionDep
+) -> Response:
+    """Approves the listed waiting steps of one checklist together, or none when one has changed since."""
+    project = await visible_project(session, user, project_id)
+    await review.approve_all(session, user, project, checklist_id, body.steps)
     return Response(status_code=204)
 
 
@@ -295,4 +319,35 @@ async def move_step(
 @router.post("/steps/{step_id}/reset", status_code=204)
 async def reset_step(project_id: uuid.UUID, step_id: uuid.UUID, user: CurrentUser, session: SessionDep) -> Response:
     await checklist.reset_step(session, user, await visible_project(session, user, project_id), step_id)
+    return Response(status_code=204)
+
+
+# the review of finished steps
+
+
+@router.post("/steps/{step_id}/approve", status_code=204)
+async def approve_step(
+    project_id: uuid.UUID, step_id: uuid.UUID, body: ApproveIn, user: CurrentUser, session: SessionDep
+) -> Response:
+    await review.approve(session, user, await visible_project(session, user, project_id), step_id, body.attempt)
+    return Response(status_code=204)
+
+
+@router.post("/steps/{step_id}/reject", status_code=204)
+async def reject_step(
+    project_id: uuid.UUID, step_id: uuid.UUID, body: DecisionIn, user: CurrentUser, session: SessionDep
+) -> Response:
+    """Sends a waiting step back to the engineers, with a reason. Nothing of it is deleted."""
+    project = await visible_project(session, user, project_id)
+    await review.send_back(session, user, project, step_id, body.attempt, body.reason)
+    return Response(status_code=204)
+
+
+@router.post("/steps/{step_id}/undo-approval", status_code=204)
+async def undo_approval(
+    project_id: uuid.UUID, step_id: uuid.UUID, body: DecisionIn, user: CurrentUser, session: SessionDep
+) -> Response:
+    """Takes an approval back, with a reason. The step waits for review again."""
+    project = await visible_project(session, user, project_id)
+    await review.undo_approval(session, user, project, step_id, body.attempt, body.reason)
     return Response(status_code=204)

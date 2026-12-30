@@ -481,7 +481,7 @@ async def test_after_publishing_only_untouched_steps_can_be_deleted_or_moved(des
     assert remaining == ["One", "Two"]
 
 
-async def test_reset_is_refused_on_a_draft_and_still_works_on_a_published_checklist(desk: Desk) -> None:
+async def test_reset_works_only_on_an_unfinished_step_of_a_published_checklist(desk: Desk) -> None:
     draft = await desk.draft(await desk.module("server"))
     step = (await desk.steps(desk.admin, draft))[0]["id"]
     refused = await desk.admin.post(f"/projects/{desk.project}/checklist/steps/{step}/reset")
@@ -491,12 +491,22 @@ async def test_reset_is_refused_on_a_draft_and_still_works_on_a_published_checkl
 
     base = f"/projects/{desk.project}/checklist/steps/{step}"
     assert (await desk.eng.post(f"{base}/complete")).status_code == 204
-    assert (await desk.eng.post(f"{base}/evidence", json={"name": "p.png", "content": b64(PNG)})).status_code == 204
-    assert (await desk.eng.post(f"{base}/complete")).status_code == 204
+    file = {"name": "p.png", "content": b64(PNG)}
+    assert (await desk.eng.post(f"{base}/evidence", json=file)).status_code == 204
     assert (await desk.admin.post(f"{base}/reset")).status_code == 204  # reopened, evidence cleared
     reopened = (await desk.steps(desk.eng, draft))[0]
     assert reopened["state"] == "pending" and reopened["evidence"] == []
     assert (await desk.eng.post(f"{base}/complete")).status_code == 204  # the engineer starts it again
+    assert (await desk.eng.post(f"{base}/evidence", json=file)).status_code == 204
+    assert (await desk.eng.post(f"{base}/complete")).status_code == 204
+
+    # finished: its evidence is up for review, so it is never wiped
+    finished = await desk.admin.post(f"{base}/reset")
+    assert finished.status_code == 409 and finished.json()["code"] == "step_finished"
+    assert (await desk.admin.post(f"{base}/approve", json={"attempt": 1})).status_code == 204
+    assert (await desk.admin.post(f"{base}/reset")).status_code == 409
+    kept = (await desk.steps(desk.eng, draft))[0]
+    assert kept["state"] == "complete" and len(kept["evidence"]) == 1
 
 
 async def test_every_admin_write_rereads_the_project_under_a_lock(desk: Desk) -> None:

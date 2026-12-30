@@ -288,7 +288,7 @@ async def test_answers_are_validated_audited_without_text_and_fixed_once_the_ste
     assert entries[-1].details["actor"] and entries[-1].actor_id is not None
 
 
-async def test_an_admin_reset_reopens_the_answers_and_keeps_the_evidence_on_later_steps(office: Office) -> None:
+async def test_sending_a_step_back_reopens_its_answers_and_keeps_the_evidence_on_later_steps(office: Office) -> None:
     job = await started(office)
     await job.do("condition", unstable=False)
     await job.do("event_viewer", **CLEAN, ignored_errors="")
@@ -296,13 +296,14 @@ async def test_an_admin_reset_reopens_the_answers_and_keeps_the_evidence_on_late
     event_viewer = await job.step("event_viewer")
     health = await job.step("dc_health")
     assert len(health["evidence"]) == 1
-    reset = await office.admin.post(f"/projects/{office.project}/checklist/steps/{event_viewer['id']}/reset")
-    assert reset.status_code == 204
+    body = {"attempt": 1, "reason": "Count the errors again"}
+    assert (await office.admin.post(job.url(event_viewer, "reject"), json=body)).status_code == 204
     reopened = await job.step("event_viewer")
     assert reopened["state"] == "pending" and reopened["answers"] == CLEAN
     assert len((await job.step("dc_health"))["evidence"]) == 1  # later evidence stays
     assert (await job.answer("event_viewer", total_errors=5, critical_errors=0, kernel_error=False)).status_code == 204
     assert "System file check: sfc /scannow" in await job.shown()  # the path follows the new answer
+    assert (await job.step("event_viewer"))["reviews"][0]["answers"] == CLEAN  # what was answered before is kept
     # an engineer cannot reset, and an Admin cannot answer for them
     assert (
         await office.eng["first"].post(f"/projects/{office.project}/checklist/steps/{event_viewer['id']}/reset")
@@ -396,3 +397,60 @@ async def test_hyper_v_steps_come_only_with_the_choice_and_only_on_the_format_pa
     await job.answer("condition", unstable=True, what_you_see="x")
     shown = await job.shown()
     assert ("Hyper-V: create a new VM" in shown) is hyper_v
+
+
+# review
+
+
+async def _review(job: Job, key: str, decision: str, **body: Any) -> None:
+    step = await job.step(key)
+    done = await job.office.admin.post(job.url(step, decision), json={"attempt": step["attempt"], **body})
+    assert done.status_code == 204, done.text
+
+
+async def test_a_backup_sent_back_locks_the_format_until_it_is_done_again_and_approved(office: Office) -> None:
+    job = await started(office)
+    await job.do("condition", unstable=True, what_you_see="Reboots")
+    await job.do("backup")
+    assert (await job.step("format"))["locked"] is False  # nobody waits for the first review
+    await _review(job, "backup", "reject", reason="The backup is not complete")
+
+    eng = office.eng["first"]
+    for wait in ("sent back", "done again"):
+        blocked = await job.step("format")
+        assert blocked["locked"] and "backup was sent back" in blocked["blocked_reason"], wait
+        refused = await eng.post(job.url(blocked, "complete"))
+        assert refused.status_code == 409 and refused.json()["code"] == "step_blocked", wait
+        if wait == "sent back":
+            await job.do("backup")
+    assert (await job.step("backup"))["review_status"] == "waiting"
+
+    await _review(job, "backup", "approve")
+    assert (await job.step("format"))["blocked_reason"] is None
+    await _review(job, "backup", "undo-approval", reason="I looked at the wrong file")
+    assert (await job.step("format"))["locked"]  # not approved again
+    await _review(job, "backup", "approve")
+    await job.do("format")
+
+
+async def test_after_the_format_a_backup_sent_back_locks_only_the_steps_that_erase_data(office: Office) -> None:
+    job = await started(office)
+    await job.do("condition", unstable=True, what_you_see="Reboots")
+    await job.do("backup")
+    await job.do("format")
+    await _review(job, "backup", "reject", reason="The backup is not complete")
+    assert (await job.step("format"))["state"] == "complete"  # finished work stays
+    assert "backup was sent back" in (await job.step(OS_STEP))["blocked_reason"]
+    blocked = [s["title"] for s in await job.steps() if s["applies"] and s["blocked_reason"]]
+    assert blocked == [OS_STEP]
+
+
+async def test_any_other_step_sent_back_blocks_nothing(office: Office) -> None:
+    job = await started(office)
+    await job.do("condition", unstable=True, what_you_see="Reboots")
+    await job.do("backup")
+    await job.do("format")
+    await _review(job, "format", "reject", reason="The photo is not readable")
+    assert (await job.step(OS_STEP))["locked"] is False
+    await job.do(OS_STEP)
+    await job.do("format")  # redone after a later step was finished

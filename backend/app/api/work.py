@@ -21,9 +21,9 @@ from app.models import (
     ProjectChecklist,
     ProjectRecord,
 )
-from app.schemas.common import MyProjectOut, NextStepOut, WorkLineOut, WorkOut, WorkProjectOut
-from app.services import checklist
-from app.services.access import relation, standing, visible_project
+from app.schemas.common import MyProjectOut, NextStepOut, SentBackStepOut, WorkLineOut, WorkOut, WorkProjectOut
+from app.services import checklist, review
+from app.services.access import ACTIVE, relation, standing, visible_project
 
 router = APIRouter(tags=["work"])
 ORDER_DOCUMENT_TYPES = ("pi", "po")
@@ -31,9 +31,15 @@ ORDER_DOCUMENT_TYPES = ("pi", "po")
 
 async def _start_page_facts(
     session: Any, user: Any, project_ids: list[uuid.UUID]
-) -> tuple[dict[uuid.UUID, datetime], dict[uuid.UUID, tuple[str | None, list[str]]], dict[uuid.UUID, NextStepOut]]:
+) -> tuple[
+    dict[uuid.UUID, datetime],
+    dict[uuid.UUID, tuple[str | None, list[str]]],
+    dict[uuid.UUID, NextStepOut],
+    dict[uuid.UUID, list[SentBackStepOut]],
+]:
     """What the start page adds to each project, from the same published checklists the counts come from: when the
-    user last worked on it, its work type and modules, and the step to do next. One query each, for all projects."""
+    user last worked on it, its work type and modules, the step to do next, and the steps sent back. One query each,
+    for all projects."""
     mine = (
         select(ChecklistStep.project_id, func.max(ChecklistStep.completed_at)).where(
             ChecklistStep.completed_by == user.id
@@ -82,6 +88,7 @@ async def _start_page_facts(
 
     kinds: dict[uuid.UUID, tuple[str | None, list[str]]] = {}
     upcoming: dict[uuid.UUID, NextStepOut] = {}
+    numbered: list[tuple[ProjectChecklist, int, ChecklistStep]] = []
     for pid, group in by_project.items():
         kinds[pid] = (
             work_types.overall(o.work_type for o in group),
@@ -89,8 +96,9 @@ async def _start_page_facts(
         )
         for owner in group:
             ordered = sorted(steps_of.get(owner.id, []), key=lambda s: (checklist.PHASES.index(s.phase), s.position))
+            numbered += [(owner, number, step) for number, step in enumerate(ordered, start=1)]
             for number, step in enumerate(ordered, start=1):
-                if step.state != checklist.COMPLETE:
+                if pid not in upcoming and step.state != checklist.COMPLETE:
                     upcoming[pid] = NextStepOut(
                         number=number,
                         title=step.title,
@@ -99,9 +107,7 @@ async def _start_page_facts(
                         evidence_hint=step.evidence_hint,
                     )
                     break
-            if pid in upcoming:
-                break
-    return last, kinds, upcoming
+    return last, kinds, upcoming, await review.sent_back_steps(session, numbered)
 
 
 @router.get("/my/projects", response_model=list[MyProjectOut])
@@ -122,13 +128,15 @@ async def my_projects(user: CurrentUser, session: SessionDep) -> list[MyProjectO
         .order_by(func.max(ProjectAssignment.assigned_at).desc())
     )
     found = rows.all()
-    counts: dict[uuid.UUID, tuple[int, int]] = {}
+    counts: dict[uuid.UUID, tuple[int, int, int, int]] = {}
     if found:
         grouped = await session.execute(
             select(
                 ChecklistStep.project_id,
                 func.count(),
                 func.count().filter(ChecklistStep.state == checklist.COMPLETE),
+                func.count().filter(ChecklistStep.review_status == checklist.WAITING),
+                func.count().filter(ChecklistStep.review_status == checklist.APPROVED),
             )
             .join(ProjectChecklist, ProjectChecklist.id == ChecklistStep.checklist_id)
             .where(
@@ -138,10 +146,11 @@ async def my_projects(user: CurrentUser, session: SessionDep) -> list[MyProjectO
             )
             .group_by(ChecklistStep.project_id)
         )
-        counts = {pid: (total, done) for pid, total, done in grouped.all()}
-    last, kinds, upcoming = (
-        await _start_page_facts(session, user, [p.id for p, _, _, _ in found]) if found else ({}, {}, {})
+        counts = {pid: (total, done, waiting, approved) for pid, total, done, waiting, approved in grouped.all()}
+    last, kinds, upcoming, sent_back = (
+        await _start_page_facts(session, user, [p.id for p, _, _, _ in found]) if found else ({}, {}, {}, {})
     )
+    none = (0, 0, 0, 0)
     return [
         MyProjectOut(
             id=p.id,
@@ -152,12 +161,16 @@ async def my_projects(user: CurrentUser, session: SessionDep) -> list[MyProjectO
             relation=relation(p, where.active),
             handed_over=p.id in handed,
             handed_over_at=ended if p.id in handed else None,
-            step_count=counts.get(p.id, (0, 0))[0],
-            steps_done=counts.get(p.id, (0, 0))[1],
+            step_count=counts.get(p.id, none)[0],
+            steps_done=counts.get(p.id, none)[1],
             last_worked_at=last.get(p.id),
             work_type=kinds.get(p.id, (None, []))[0],
             module_types=kinds.get(p.id, (None, []))[1],
             next_step=upcoming.get(p.id),
+            steps_waiting=counts.get(p.id, none)[2],
+            steps_approved=counts.get(p.id, none)[3],
+            # on a past project there is nothing to redo
+            sent_back=sent_back.get(p.id, []) if relation(p, where.active) == ACTIVE else [],
         )
         for p, name, at, ended in found
     ]
