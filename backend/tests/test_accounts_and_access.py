@@ -9,16 +9,14 @@ from typing import Any
 
 import httpx
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 
 from app.db import Database
-from app.main import create_app
-from app.models import LoginAttempt, Notification, User, UserSession
-from app.services.accounts import seed_accounts
-from app.services.auth import SESSION_COOKIE, hash_password, verify_password
-from tests.conftest import BACKEND, DEFAULT_PASSWORD, Clients, settings_for
+from app.models import LoginAttempt, User, UserSession
+from app.services.auth import SESSION_COOKIE, hash_password
+from tests.conftest import BACKEND, Clients
 
-PASSWORD = "correct horse battery"
+PASSWORD = "Correct-horse-42"
 
 
 async def make_user(
@@ -305,16 +303,16 @@ async def test_a_temporary_password_must_be_changed_before_anything_else(
     weak = await client.post("/auth/change-password", json={"current_password": PASSWORD, "new_password": "short"})
     assert weak.status_code == 400
     wrong = await client.post(
-        "/auth/change-password", json={"current_password": "not it at all", "new_password": "a much longer one"}
+        "/auth/change-password", json={"current_password": "not it at all", "new_password": "A-much-longer-1"}
     )
     assert wrong.json()["code"] == "wrong_password"
     done = await client.post(
-        "/auth/change-password", json={"current_password": PASSWORD, "new_password": "a much longer one"}
+        "/auth/change-password", json={"current_password": PASSWORD, "new_password": "A-much-longer-1"}
     )
     assert done.status_code == 200
     assert done.json()["must_change_password"] is False
     assert (await client.get("/my/projects")).status_code == 200
-    assert (await login(make_client(), "eng@test.com", "a much longer one")).status_code == 200
+    assert (await login(make_client(), "eng@test.com", "A-much-longer-1")).status_code == 200
 
 
 # who sees what
@@ -544,170 +542,7 @@ async def test_only_active_engineers_can_be_assigned_and_only_by_an_admin(
     assert refused.status_code == 403
 
 
-# accounts
-
-
-async def test_an_admin_adds_an_engineer_with_the_default_password_and_resets_to_it(
-    make_client: Clients, database: Database
-) -> None:
-    await make_user(database, "admin@test.com", "admin")
-    admin = await signed_in(make_client, "admin@test.com")
-    added = await admin.post("/users", json={"full_name": "  New   Person ", "email": "New@Test.com"})
-    assert added.status_code == 201
-    body = added.json()
-    assert body["user"]["full_name"] == "New Person"
-    assert body["user"]["email"] == "new@test.com"
-    assert body["user"]["must_change_password"] is True
-    assert body["user"]["password_is_default"] is True
-    assert body["temporary_password"] == DEFAULT_PASSWORD
-    assert (await admin.post("/users", json={"full_name": "Again", "email": "new@test.com"})).status_code == 409
-    assert (await login(make_client(), "new@test.com", DEFAULT_PASSWORD)).json()["must_change_password"] is True
-    async with database.sessions() as session:
-        stored = (await session.execute(select(User).where(User.email == "new@test.com"))).scalar_one()
-        assert DEFAULT_PASSWORD not in (stored.password_hash or "")
-
-    # the engineer chooses their own password, then an Admin can no longer copy login details
-    engineer = await signed_in(make_client, "new@test.com", DEFAULT_PASSWORD)
-    changed = await engineer.post(
-        "/auth/change-password", json={"current_password": DEFAULT_PASSWORD, "new_password": "my own long password"}
-    )
-    assert changed.status_code == 200
-    user_id = body["user"]["id"]
-    listed = {u["email"]: u for u in (await admin.get("/users")).json()}
-    assert listed["new@test.com"]["password_is_default"] is False
-    refused = await admin.get(f"/users/{user_id}/login-details")
-    assert refused.status_code == 409
-    assert "my own long password" not in refused.text
-
-    # reset to default: the default works again, a change is forced, and login details are available again
-    reset = await admin.post(f"/users/{user_id}/reset-password")
-    assert reset.json()["temporary_password"] == DEFAULT_PASSWORD
-    assert (await login(make_client(), "new@test.com", "my own long password")).status_code == 401
-    assert (await login(make_client(), "new@test.com", DEFAULT_PASSWORD)).json()["must_change_password"] is True
-    details = await admin.get(f"/users/{user_id}/login-details")
-    assert details.json() == {"email": "new@test.com", "password": DEFAULT_PASSWORD}
-    assert details.headers["cache-control"] == "no-store"
-    me = (await admin.get("/me")).json()
-    assert (await admin.post(f"/users/{me['id']}/deactivate")).json()["code"] == "cannot_deactivate_self"
-
-
-async def test_only_an_admin_can_copy_login_details(make_client: Clients, database: Database) -> None:
-    await make_user(database, "admin@test.com", "admin")
-    other = await make_user(database, "other@test.com")
-    await make_user(database, "eng@test.com")
-    admin = await signed_in(make_client, "admin@test.com")
-    added = (await admin.post("/users", json={"full_name": "New Person", "email": "new@test.com"})).json()
-    engineer = await signed_in(make_client, "eng@test.com")
-    assert (await engineer.get(f"/users/{added['user']['id']}/login-details")).status_code == 403
-    # an account that never held the default (made with another password) has nothing to copy
-    assert (await admin.get(f"/users/{other}/login-details")).status_code == 409
-
-
-async def test_without_a_default_password_engineers_cannot_be_added_or_reset(
-    make_client: Clients, database: Database
-) -> None:
-    await make_user(database, "admin@test.com", "admin")
-    engineer_id = await make_user(database, "eng@test.com")
-    admin = await signed_in(make_client, "admin@test.com")
-    app = create_app(settings_for(default_password=None), database)
-    admin.cookies.set(SESSION_COOKIE, admin.cookies[SESSION_COOKIE])
-    client = httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
-        base_url="http://test",
-        headers={"X-Requested-With": "ProjectOne"},
-        cookies=admin.cookies,
-    )
-    try:
-        added = await client.post("/users", json={"full_name": "New Person", "email": "new@test.com"})
-        assert added.status_code == 503
-        assert added.json()["code"] == "default_password_not_set"
-        assert (await client.post(f"/users/{engineer_id}/reset-password")).status_code == 503
-    finally:
-        await client.aclose()
-
-
-async def test_an_engineer_on_the_default_password_is_blocked_until_they_change_it(
-    make_client: Clients, database: Database
-) -> None:
-    await make_user(database, "admin@test.com", "admin")
-    admin = await signed_in(make_client, "admin@test.com")
-    await admin.post("/users", json={"full_name": "New Person", "email": "new@test.com"})
-    engineer = await signed_in(make_client, "new@test.com", DEFAULT_PASSWORD)
-    assert (await engineer.get("/me")).json()["must_change_password"] is True
-    for path in ("/my/projects", "/assignments", "/notifications"):
-        blocked = await engineer.get(path)
-        assert blocked.status_code == 403, path
-        assert blocked.json()["code"] == "password_change_required", path
-    assert (await engineer.post("/notifications/read-all")).json()["code"] == "password_change_required"
-
-    # the new password must not be the default, and must be long enough
-    same = await engineer.post(
-        "/auth/change-password", json={"current_password": DEFAULT_PASSWORD, "new_password": DEFAULT_PASSWORD}
-    )
-    assert same.status_code == 400
-    assert same.json()["code"] == "weak_password"
-    short = await engineer.post(
-        "/auth/change-password", json={"current_password": DEFAULT_PASSWORD, "new_password": "short"}
-    )
-    assert short.status_code == 400
-    assert (await engineer.get("/assignments")).status_code == 403
-
-    done = await engineer.post(
-        "/auth/change-password", json={"current_password": DEFAULT_PASSWORD, "new_password": "a much longer one"}
-    )
-    assert done.status_code == 200
-    assert (await engineer.get("/assignments")).status_code == 200
-    # later, choosing the default again as a new password is refused too
-    again = await engineer.post(
-        "/auth/change-password", json={"current_password": "a much longer one", "new_password": DEFAULT_PASSWORD}
-    )
-    assert again.status_code == 400
-
-
-async def test_the_seed_creates_one_admin_and_ten_engineers_once_and_keeps_changed_passwords(
-    database: Database,
-) -> None:
-    async with database.sessions() as session, session.begin():
-        first = await seed_accounts(
-            session,
-            admin_email="Boss@Example.com",
-            admin_password="a long admin pass",
-            default_password=DEFAULT_PASSWORD,
-        )
-    # an engineer chooses their own password before the script is run again
-    async with database.sessions() as session, session.begin():
-        chosen = (await session.execute(select(User).where(User.email == "engineer01@example.com"))).scalar_one()
-        chosen.password_hash = await hash_password("engineer one chose this")
-        chosen.must_change_password = False
-        chosen.password_is_default = False
-    async with database.sessions() as session, session.begin():
-        second = await seed_accounts(
-            session,
-            admin_email="boss@example.com",
-            admin_password="another long pass",
-            default_password="a different default",
-        )
-    assert [s.created for s in first] == [True] * 11
-    assert not any(s.created for s in second)
-    engineers = first[1:]
-    assert [s.full_name for s in engineers] == [f"Engineer {n:02d}" for n in range(1, 11)]
-    assert [s.email for s in engineers][:2] == ["engineer01@example.com", "engineer02@example.com"]
-    async with database.sessions() as session:
-        users = (await session.execute(select(User).where(User.email.like("%@example.com")))).scalars().all()
-        assert (await session.execute(select(func.count()).select_from(Notification))).scalar_one() == 0
-        by_email = {u.email: u for u in users}
-        assert await verify_password(by_email["engineer01@example.com"].password_hash, "engineer one chose this")
-        assert not by_email["engineer01@example.com"].must_change_password
-        for n in range(2, 11):
-            engineer = by_email[f"engineer{n:02d}@example.com"]
-            assert await verify_password(engineer.password_hash, DEFAULT_PASSWORD)
-            assert engineer.must_change_password and engineer.password_is_default
-            assert DEFAULT_PASSWORD not in (engineer.password_hash or "")
-        assert not await verify_password(by_email["boss@example.com"].password_hash, DEFAULT_PASSWORD)
-    assert len(users) == 11
-    assert [u.must_change_password for u in users].count(True) == 10
-
-    assert [u.role for u in users].count("admin") == 1
+# accounts (tests/test_temporary_passwords.py has the passwords)
 
 
 async def test_one_save_adds_and_removes_and_notifies_only_the_affected_engineers(

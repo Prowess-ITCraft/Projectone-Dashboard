@@ -1,29 +1,28 @@
-"""Accounts managed by an Admin: add an engineer, reset a password, deactivate and reactivate. An engineer starts with
-(and is reset to) the shared default password from DEFAULT_ENGINEER_PASSWORD; only its hash is stored. While an engineer
-still holds it, an Admin can copy their login details. A password an engineer chose is never readable by anyone."""
+"""Accounts managed by an Admin: add or edit an engineer, reset a password, deactivate and reactivate. A new or reset
+account gets a random temporary password. The Admin who asked sees it once, only its hash is stored, and it stops
+working after 48 hours. A password a person chose is never readable by anyone. Admin accounts are created and reset
+only on the server (app/services/accounts.py); here they can be deactivated and reactivated, but never the last usable
+one."""
 
 import uuid
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import Settings
-from app.domain.role_matrix import ENGINEER_ROLE
+from app.domain.role_matrix import ADMIN_ROLE, ENGINEER_ROLE
 from app.errors import AppError, not_found
 from app.models import User
 from app.services import audit
+from app.services.accounts import NAME_MAX, one_admin_change_at_a_time, usable_admins
 from app.services.auth import (
-    default_engineer_password,
     end_all_sessions,
-    generate_password,
-    hash_password,
+    forget_browsers,
+    give_temporary_password,
     is_valid_email,
+    lock_account,
     normalise_email,
-    verify_password,
 )
 from app.services.permissions import require
-
-NAME_MAX = 120
 
 
 async def _require_admin(session: AsyncSession, actor: User) -> None:
@@ -36,29 +35,32 @@ async def list_users(session: AsyncSession, actor: User) -> list[User]:
     return list(rows.scalars())
 
 
-async def add_engineer(
-    session: AsyncSession, actor: User, settings: Settings, full_name: str, email: str
-) -> tuple[User, str]:
-    await _require_admin(session, actor)
+def _name(full_name: str) -> str:
     name = " ".join(full_name.split())
-    address = normalise_email(email)
     if not name or len(name) > NAME_MAX:
         raise AppError("invalid_name", "Enter the engineer's full name.", status=400)
+    return name
+
+
+async def _free_email(session: AsyncSession, email: str, *, own: uuid.UUID | None = None) -> str:
+    """The email as it is stored, when no account but `own` has it."""
+    address = normalise_email(email)
     if not is_valid_email(address):
         raise AppError("invalid_email", "Enter a valid email address.", status=400)
-    if (await session.execute(select(User).where(User.email == address))).scalar_one_or_none():
+    holder = (await session.execute(select(User.id).where(User.email == address))).scalar_one_or_none()
+    if holder is not None and holder != own:
         raise AppError("email_taken", "An account with this email already exists.", status=409)
-    password = default_engineer_password(settings)
-    user = User(
-        full_name=name,
-        email=address,
-        password_hash=await hash_password(password),
-        role=ENGINEER_ROLE,
-        must_change_password=True,
-        password_is_default=True,
-    )
+    return address
+
+
+async def add_engineer(session: AsyncSession, actor: User, full_name: str, email: str) -> tuple[User, str]:
+    await _require_admin(session, actor)
+    name = _name(full_name)
+    address = await _free_email(session, email)
+    user = User(full_name=name, email=address, role=ENGINEER_ROLE)
     session.add(user)
     await session.flush()
+    password = await give_temporary_password(session, user)
     await audit.record(
         session, actor=actor, action="user_added", subject_type="user", subject_id=str(user.id), subject_label=name
     )
@@ -69,21 +71,54 @@ async def _target(session: AsyncSession, user_id: uuid.UUID) -> User:
     user = await session.get(User, user_id)
     if user is None:
         raise not_found("That account does not exist.")
+    await lock_account(session, user)
     return user
 
 
-async def reset_password(
-    session: AsyncSession, actor: User, settings: Settings, user_id: uuid.UUID
-) -> tuple[User, str]:
-    """An engineer is reset to the default password; any other account gets a random one, shown once."""
+async def edit_engineer(
+    session: AsyncSession, actor: User, user_id: uuid.UUID, full_name: str, email: str
+) -> tuple[User, str | None]:
+    """Changes an engineer's name, their email or both. A new email may be another person's mailbox, so it signs the
+    account out everywhere and replaces the password; the new temporary one is returned this once."""
     await _require_admin(session, actor)
     user = await _target(session, user_id)
-    is_engineer = user.role == ENGINEER_ROLE
-    password = default_engineer_password(settings) if is_engineer else generate_password()
-    user.password_hash = await hash_password(password)
-    user.must_change_password = True
-    user.password_is_default = is_engineer
-    await end_all_sessions(session, user.id)
+    if user.role != ENGINEER_ROLE:
+        raise AppError("not_an_engineer", "Only an engineer's account can be edited here.", status=409)
+    name = _name(full_name)
+    address = await _free_email(session, email, own=user.id)
+
+    async def record(action: str, before: dict[str, str], after: dict[str, str]) -> None:
+        await audit.record(
+            session,
+            actor=actor,
+            action=action,
+            subject_type="user",
+            subject_id=str(user.id),
+            subject_label=name,
+            before=before,
+            after=after,
+        )
+
+    if name != user.full_name:
+        await record("user_renamed", {"full_name": user.full_name}, {"full_name": name})
+        user.full_name = name
+    if address == user.email:
+        return user, None
+    await record("user_email_changed", {"email": user.email}, {"email": address})
+    user.email = address
+    return user, await give_temporary_password(session, user)
+
+
+async def reset_password(session: AsyncSession, actor: User, user_id: uuid.UUID) -> tuple[User, str]:
+    await _require_admin(session, actor)
+    user = await _target(session, user_id)
+    if user.role == ADMIN_ROLE:
+        raise AppError(
+            "admin_reset_on_server",
+            "An Admin's password can be reset only with a command on the server. Nothing was changed.",
+            status=409,
+        )
+    password = await give_temporary_password(session, user)
     await audit.record(
         session,
         actor=actor,
@@ -95,43 +130,21 @@ async def reset_password(
     return user, password
 
 
-async def login_details(session: AsyncSession, actor: User, settings: Settings, user_id: uuid.UUID) -> tuple[str, str]:
-    """The email and default password to send an engineer who has not changed it yet. Refused once they have, and
-    refused if the stored password no longer matches the configured default."""
-    await _require_admin(session, actor)
-    user = await _target(session, user_id)
-    default = default_engineer_password(settings)
-    if (
-        user.role != ENGINEER_ROLE
-        or not user.password_is_default
-        or not user.must_change_password
-        or not await verify_password(user.password_hash, default)
-    ):
-        raise AppError(
-            "no_default_password",
-            "This engineer has chosen their own password, or has not been given the default one. "
-            "Use Reset to default password to send new login details.",
-            status=409,
-        )
-    await audit.record(
-        session,
-        actor=actor,
-        action="login_details_copied",
-        subject_type="user",
-        subject_id=str(user.id),
-        subject_label=user.full_name,
-    )
-    return user.email, default
-
-
 async def set_active(session: AsyncSession, actor: User, user_id: uuid.UUID, active: bool) -> User:
     await _require_admin(session, actor)
+    if not active:
+        await one_admin_change_at_a_time(session)
     user = await _target(session, user_id)
     if user.id == actor.id and not active:
         raise AppError("cannot_deactivate_self", "You cannot deactivate your own account.", status=400)
+    if user.role == ADMIN_ROLE and not active and not await usable_admins(session, without=user.id):
+        raise AppError(
+            "last_admin", "This is the last Admin who can sign in, so the account cannot be deactivated.", status=409
+        )
     user.is_active = active
     if not active:
         await end_all_sessions(session, user.id)
+        await forget_browsers(session, user.id)
     await audit.record(
         session,
         actor=actor,

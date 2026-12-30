@@ -120,14 +120,13 @@ async def database(admin_url: str, template_url: str) -> AsyncIterator[Database]
             await db.engine.dispose()
 
 
-DEFAULT_PASSWORD = "starter-pass-1"  # the tests' stand-in for DEFAULT_ENGINEER_PASSWORD
+DEFAULT_PASSWORD = "Starter-pass-1"  # the tests' stand-in for DEFAULT_ENGINEER_PASSWORD, which only the seed uses
 
 
-def settings_for(environment: str = "development", default_password: str | None = DEFAULT_PASSWORD) -> Settings:
+def settings_for(environment: str = "development") -> Settings:
     return Settings(
         environment=environment,  # type: ignore[arg-type]
         database_url="postgresql+asyncpg://unused",
-        default_engineer_password=default_password,
     )
 
 

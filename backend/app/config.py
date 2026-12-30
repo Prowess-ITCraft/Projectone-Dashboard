@@ -27,11 +27,10 @@ class Settings(BaseSettings):
     # Failed sign-ins allowed per email, and per address, within the window before further attempts are refused
     login_window_minutes: int = 15
     login_max_failures_per_email: int = 5
+    # How long a browser is remembered after its last sign-in. Its own limit is the same number as for an email
+    remembered_browser_days: int = Field(default=90, ge=1)
     # People behind one VPN or proxy share an address, so docker-compose.prod.yml sets this one higher
     login_max_failures_per_ip: int = Field(default=20, ge=1)
-    # The starting password every engineer account is given (and reset to). Environment only, never in the repository;
-    # the database holds only its hash. Unset means engineer accounts cannot be created or reset.
-    default_engineer_password: str | None = None
     # Checklist evidence limits: the one place to change them (the screens read them from the API)
     evidence_max_mb: int = Field(default=EVIDENCE_CEILING_MB, ge=0, le=EVIDENCE_CEILING_MB)
     evidence_max_files: int = 5

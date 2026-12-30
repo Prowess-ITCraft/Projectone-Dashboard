@@ -30,15 +30,22 @@ python -m venv .venv
 
 `--no-access-log` matters: the server's own access log prints full URLs, and query strings can hold customer data. The application writes its own request line (method, path, status, time, request id) without them.
 
-Create the first accounts once the migrations have run (ADMIN_PASSWORD at least 10 characters; set both in the environment or a local `.env`, never in the repository):
+Create the development accounts once the migrations have run (both passwords must meet the password rules: 10 characters or more with an uppercase letter, a lowercase letter, a number and a special character; keep them in the environment or a local `.env`, never in the repository):
 
 ```sh
 ADMIN_EMAIL=you@example.com ADMIN_PASSWORD=... DEFAULT_ENGINEER_PASSWORD=... .venv/Scripts/python scripts/seed_accounts.py
 ```
 
-It creates the Admin and the engineers, Engineer 01 and 02 in development and 01 to 10 otherwise (engineer01@ and so on, at the Admin's domain unless `ENGINEER_EMAIL_DOMAIN` is set), gives every engineer the same starting password from `DEFAULT_ENGINEER_PASSWORD` (at least 10 characters; environment or local `.env` only, never committed, and only its hash is stored) and prints nothing secret. Running it again creates only what is missing and never changes an existing password, so a password an engineer has chosen is safe. Every account chooses a new password at first sign-in.
+It creates the Admin, Engineer 01 and Engineer 02 (engineer01@ and so on, at the Admin's domain unless `ENGINEER_EMAIL_DOMAIN` is set) and prints nothing secret. Every account chooses a new password at first sign-in; these starting passwords do not expire. Running it again creates only what is missing and never changes an existing password. With any other `ENVIRONMENT` it refuses to run.
 
-The API reads `DEFAULT_ENGINEER_PASSWORD` too (Docker Compose passes it through from your shell or an untracked `.env`). Without it, adding an engineer or resetting one to the default fails with `default_password_not_set`. On the Users page an Admin can copy an engineer's email and the default password (`GET /users/{id}/login-details`, only while they have not changed it) and reset an engineer to the default (`POST /users/{id}/reset-password`). A password an engineer chose is never readable.
+An Admin is created, or given a new password, only with a command on the server, in every environment. It prints a temporary password once:
+
+```sh
+.venv/Scripts/python scripts/admin_account.py create --email name@example.com --name "Full Name"
+.venv/Scripts/python scripts/admin_account.py reset --email name@example.com
+```
+
+Engineers are added, edited and reset by an Admin on the Users page. Each new or reset account gets its own random password, shown once and valid for 48 hours (ADR 0013).
 
 In development you can also create two invented accounts without passwords with `POST /dev/seed` and act as one with the header `X-Dev-User: asha` (Admin) or `X-Dev-User: ravi` (Engineer). Interactive docs are at `/docs` in development only.
 
@@ -60,11 +67,11 @@ Tests need no Docker: without `TEST_DATABASE_URL` they start an embedded Postgre
 | `GET /health`         | anyone                 | Process is up                                                           |
 | `GET /health/ready`   | anyone                 | Database answers                                                        |
 | `GET /version`        | anyone                 | Version and environment                                                 |
-| `POST /auth/login`    | anyone                 | Sign in; sets the session cookie                                        |
+| `POST /auth/login`    | anyone                 | Sign in; sets the session cookie and the remembered browser cookie     |
 | `POST /auth/logout`   | anyone                 | Ends the session                                                        |
-| `POST /auth/change-password` | signed in       | Replaces a temporary or default password; the default is refused as the new one |
+| `POST /auth/change-password` | signed in       | Replaces the password; the new one must meet the password rules |
 | `GET /me`             | signed in              | The user, role, permitted actions and whether a new password is due     |
-| `GET, POST /users`, `POST /users/{id}/reset-password`, `/deactivate`, `/activate` | Admin | Accounts |
+| `GET, POST /users`, `PATCH /users/{id}`, `POST /users/{id}/reset-password`, `/deactivate`, `/activate` | Admin | Accounts; editing and resetting are for engineers only |
 | `GET /assignments`, `GET, PUT /projects/{id}/assignments`, `DELETE /projects/{id}/assignments/{engineer}` | Admin; engineers read those of their projects (names only on a past project) | Engineers on projects |
 | `GET /my/projects` | signed in | Every project the engineer is or was on, with its status and `relation` (active or past, view only; ADR 0010) |
 | `GET /notifications`, `POST /notifications/{id}/read`, `/read-all` | signed in | The user's alerts |
@@ -102,8 +109,8 @@ app/
   domain/        pure rules: role matrix, financial year and readable numbers
   models/        SQLAlchemy models
   schemas/       response models
-migrations/      Alembic (0001 baseline, 0002 identity, audit and counters, 0003 accounts, projects and assignments, 0004 to 0006 default password, engineer checklist, SOP sets, 0007 checklists per module)
-scripts/         local PostgreSQL without Docker, and the account seed
+migrations/      Alembic (0001 baseline, 0002 identity, audit and counters, 0003 accounts, projects and assignments, 0004 to 0006 default password, engineer checklist, SOP sets, 0007 checklists per module, 0015 temporary password expiry, 0016 remembered browsers)
+scripts/         local PostgreSQL without Docker, the development accounts and the Admin command
 tests/           pytest, one database copy per test
 ```
 

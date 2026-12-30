@@ -26,8 +26,6 @@ services:
       ENVIRONMENT: development
       DATABASE_URL: postgresql+asyncpg://projectone:projectone@postgres:5432/projectone
       CORS_ORIGINS: http://localhost:9555
-      # the engineers' starting password; set it in your shell or an untracked .env next to this file, never in git
-      DEFAULT_ENGINEER_PASSWORD: ${DEFAULT_ENGINEER_PASSWORD:-}
     depends_on:
       postgres:
         condition: service_healthy

@@ -22,11 +22,11 @@ from app.models import (
     Project,
     ProjectAssignment,
     ProjectChecklist,
+    RememberedBrowser,
     StoredFile,
     User,
     UserSession,
 )
-from app.services.accounts import DEV_ENGINEER_COUNT
 from app.services.seed import seed_roles
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "scripts"
@@ -46,6 +46,7 @@ ADMIN, KEPT, GONE, IDLE = "admin@test.com", "engineer01@test.com", "engineer03@t
 TABLES = (
     User,
     UserSession,
+    RememberedBrowser,
     LoginAttempt,
     Notification,
     ProjectAssignment,
@@ -110,6 +111,7 @@ async def people(database: Database, *, admin_active: bool = True) -> dict[str, 
         now = datetime.now(UTC)
         for user in users:
             session.add(UserSession(id=uuid.uuid4().hex, user_id=user.id, last_seen_at=now, expires_at=now))
+            session.add(RememberedBrowser(token_hash=uuid.uuid4().hex, user_id=user.id, expires_at=now))
             session.add(LoginAttempt(email=user.email, ip="127.0.0.1", succeeded=True))
             session.add(Notification(user_id=user.id, type="t", title="Invented", message="Invented"))
         return {u.email: u.id for u in users}
@@ -233,7 +235,7 @@ async def test_apply_deletes_only_the_named_account_and_its_rows(database: Datab
     assert code == 0, said.text
     async with database.sessions() as session:
         assert set((await session.scalars(select(User.email))).all()) == {ADMIN, KEPT, GONE}
-        for column in (UserSession.user_id, Notification.user_id):
+        for column in (UserSession.user_id, RememberedBrowser.user_id, Notification.user_id):
             assert set((await session.scalars(select(column))).all()) == {ids[ADMIN], ids[KEPT], ids[GONE]}
         assert set((await session.scalars(select(LoginAttempt.email))).all()) == {ADMIN, KEPT, GONE}
         entry = (await session.scalars(select(AuditLog))).one()
@@ -369,23 +371,3 @@ async def test_the_script_knows_every_foreign_key_to_users(database: Database) -
             )
         )
         assert {(table, column) for table, column in found.all()} == set(script.USER_REFERENCES)
-
-
-@pytest.mark.parametrize(("environment", "engineers"), [("development", DEV_ENGINEER_COUNT), ("production", 10)])
-async def test_the_seed_script_makes_two_engineers_in_development_only(
-    database: Database, monkeypatch: pytest.MonkeyPatch, environment: str, engineers: int
-) -> None:
-    seed = load("seed_accounts")
-    monkeypatch.setattr(seed, "get_settings", lambda: type("S", (), {"is_development": environment == "development"})())
-    monkeypatch.setenv("ADMIN_EMAIL", ADMIN)
-    monkeypatch.setenv("ADMIN_PASSWORD", "an invented admin pass")
-    monkeypatch.setenv("DEFAULT_ENGINEER_PASSWORD", "an invented starter")
-    monkeypatch.delenv("ENGINEER_EMAIL_DOMAIN", raising=False)
-    async with database.sessions() as session, session.begin():
-        await seed_roles(session)
-
-    made = await seed.seed(url_of(database))
-
-    assert [s.email for s in made if s.role == "engineer"] == [
-        f"engineer{n:02d}@test.com" for n in range(1, engineers + 1)
-    ]

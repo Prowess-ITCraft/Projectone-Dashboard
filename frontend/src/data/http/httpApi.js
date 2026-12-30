@@ -20,7 +20,7 @@ const toUser = (u) => ({
   role: u.role,
   active: u.is_active,
   mustChangePassword: u.must_change_password,
-  passwordIsDefault: u.password_is_default,
+  temporaryPasswordExpiresAt: u.temporary_password_expires_at ? Date.parse(u.temporary_password_expires_at) : null,
   createdAt: Date.parse(u.created_at),
   lastLoginAt: u.last_login_at ? Date.parse(u.last_login_at) : null,
 });
@@ -312,12 +312,14 @@ export function createHttpApi({ fixtures, baseUrl = '/api', fetchImpl } = {}) {
     listUsers: async () => (await client.get('/users')).map(toUser),
     addEngineer: ({ name, email }) =>
       changed(client.post('/users', { full_name: name, email }).then((r) => ({ user: toUser(r.user), password: r.temporary_password }))),
+    editEngineer: (userId, { name, email }) =>
+      changed(
+        client
+          .patch(`/users/${userId}`, { full_name: name, email })
+          .then((r) => ({ user: toUser(r.user), password: r.temporary_password })),
+      ),
     resetPassword: (userId) =>
       changed(client.post(`/users/${userId}/reset-password`).then((r) => ({ user: toUser(r.user), password: r.temporary_password }))),
-    getLoginDetails: async (userId) => {
-      const r = await client.get(`/users/${userId}/login-details`);
-      return { email: r.email, password: r.password };
-    },
     setUserActive: (userId, active) => changed(client.post(`/users/${userId}/${active ? 'activate' : 'deactivate'}`).then(toUser)),
 
     listAssignments: async () => (await client.get('/assignments')).map(toAssignment),

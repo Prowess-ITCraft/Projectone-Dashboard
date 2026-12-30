@@ -4,45 +4,45 @@ import { FormField, Notice } from '@/components';
 import { useSession } from '@/app/session';
 import { homeFor } from '@/app/navigation';
 import { LOGO } from '@/lib/logo';
+import { newPasswordErrors } from '@/domain/passwordRules';
+import { NewPasswordFields } from './NewPasswordFields';
 import { PasswordInput } from './PasswordInput';
 import { ProjectSteps } from './ProjectSteps';
 
-const MIN = 10;
-
-/* Shown after signing in with a temporary password (a new or reset account). Nothing else opens until it is done. */
+/*
+  Shown after signing in with a temporary password (a new or reset account), or with an old one that does not meet the
+  password rules. Nothing else opens until it is done.
+*/
 export default function ChangePasswordPage() {
-  const { changePassword, signOut } = useSession();
+  const { session, changePassword, signOut } = useSession();
   const nav = useNavigate();
   const [form, setForm] = useState({ current: '', next: '', again: '' });
   const [touched, setTouched] = useState(false);
-  const [failure, setFailure] = useState('');
+  const [failure, setFailure] = useState(null);
   const [busy, setBusy] = useState(false);
   const set = (key) => (e) => {
     setForm({ ...form, [key]: e.target.value });
-    setFailure('');
+    // a refused new password stays marked until it is changed
+    if (key === 'next' || failure?.code !== 'weak_password') setFailure(null);
   };
+  const refusal = failure?.code === 'weak_password' ? failure.message : undefined;
 
   const errors = {
     current: !form.current ? 'Enter the password you signed in with.' : undefined,
-    next:
-      form.next.length < MIN
-        ? `Use at least ${MIN} characters.`
-        : form.next === form.current
-          ? 'Choose a password different from the current one.'
-          : undefined,
-    again: form.again !== form.next ? 'The two new passwords do not match.' : undefined,
+    ...newPasswordErrors(form, session),
   };
 
   const submit = async (e) => {
     e.preventDefault();
     setTouched(true);
     if (Object.values(errors).some(Boolean)) return;
+    setFailure(null); // so the same refusal a second time is shown and read out again
     setBusy(true);
     try {
       const me = await changePassword(form.current, form.next);
       nav(homeFor(me), { replace: true });
     } catch (error) {
-      setFailure(error.message);
+      setFailure(error);
       setBusy(false);
     }
   };
@@ -56,19 +56,14 @@ export default function ChangePasswordPage() {
             <span>ProjectOne</span>
           </div>
           <h1 className="login-title">Choose a new password</h1>
-          <p className="login-sub">You signed in with a temporary password. Choose your own to continue.</p>
+          <p className="login-sub">The password you signed in with is temporary or does not meet the rules. Choose your own to continue.</p>
 
           <form onSubmit={submit} noValidate className="login-form">
-            {failure && <Notice tone="error">{failure}</Notice>}
+            {failure && !refusal && <Notice tone="error">{failure.message}</Notice>}
             <FormField label="Current password" error={touched ? errors.current : undefined}>
               {(f) => <PasswordInput control={f.control} value={form.current} onChange={set('current')} />}
             </FormField>
-            <FormField label="New password" hint={`At least ${MIN} characters.`} error={touched ? errors.next : undefined}>
-              {(f) => <PasswordInput control={f.control} value={form.next} onChange={set('next')} autoComplete="new-password" />}
-            </FormField>
-            <FormField label="New password again" error={touched ? errors.again : undefined}>
-              {(f) => <PasswordInput control={f.control} value={form.again} onChange={set('again')} autoComplete="new-password" />}
-            </FormField>
+            <NewPasswordFields form={form} set={set} errors={touched ? errors : {}} refusal={refusal} person={session} />
             <button type="submit" className="btn login-submit" disabled={busy}>
               {busy ? 'Saving' : 'Save and continue'}
             </button>

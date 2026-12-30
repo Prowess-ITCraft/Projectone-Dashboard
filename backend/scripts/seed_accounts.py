@@ -1,5 +1,6 @@
-"""Creates the first accounts: one Admin and the engineers. In development that is Engineer 01 and Engineer 02; with
-any other ENVIRONMENT it is Engineer 01 to Engineer 10.
+"""Creates the accounts a development database starts with: one Admin, Engineer 01 and Engineer 02. It refuses to run
+with any other ENVIRONMENT: there, create the Admin with scripts/admin_account.py, and the Admin adds each engineer on
+the Users page.
 
 Run from the backend folder after `alembic upgrade head`:
 
@@ -8,15 +9,14 @@ Run from the backend folder after `alembic upgrade head`:
 Settings (from the environment or backend/.env):
 - DATABASE_URL                the database to seed
 - ADMIN_EMAIL                 the Admin's email (required)
-- ADMIN_PASSWORD              the Admin's first password, at least 10 characters (required; never in the repository)
-- DEFAULT_ENGINEER_PASSWORD   the starting password of every engineer, at least 10 characters (required; never stored
-                              in the repository, and only its hash goes into the database)
+- ADMIN_PASSWORD              the Admin's first password (required; never in the repository)
+- DEFAULT_ENGINEER_PASSWORD   the starting password of both engineers (required; never in the repository, and only its
+                              hash goes into the database)
 - ADMIN_NAME                  the Admin's name (default "Admin")
-- ENGINEER_EMAIL_DOMAIN       domain for engineer01@..., engineer02@... and so on (default: the domain of ADMIN_EMAIL)
+- ENGINEER_EMAIL_DOMAIN       domain for engineer01@... and engineer02@... (default: the domain of ADMIN_EMAIL)
 
-Every engineer gets the same default password and must choose a new one at first sign-in. The Admin sends each engineer
-their email and the default password (the Users page has "Copy login details"). Running the script again creates only
-what is missing and never changes an existing password, so an engineer's own password is safe.
+Both passwords must meet the password rules (app/domain/password_rules.py), and every account must choose a new one at
+first sign-in. Running the script again creates only what is missing and never changes an existing password.
 """
 
 import asyncio
@@ -31,8 +31,6 @@ from app.config import get_settings  # noqa: E402
 from app.db import create_database  # noqa: E402
 from app.errors import AppError  # noqa: E402
 from app.services.accounts import (  # noqa: E402
-    DEV_ENGINEER_COUNT,
-    ENGINEER_COUNT,
     Seeded,
     seed_accounts,
 )
@@ -51,6 +49,12 @@ def load_env(path: Path) -> None:
 
 
 async def seed(database_url: str) -> list[Seeded]:
+    if not get_settings().is_development:
+        raise AppError(
+            "development_only",
+            "This script is for development only. Create the Admin with scripts/admin_account.py; the Admin adds the "
+            "engineers on the Users page.",
+        )
     database = create_database(database_url)
     try:
         async with database.sessions() as session, session.begin():
@@ -61,7 +65,6 @@ async def seed(database_url: str) -> list[Seeded]:
                 admin_name=os.environ.get("ADMIN_NAME", "Admin"),
                 engineer_domain=os.environ.get("ENGINEER_EMAIL_DOMAIN") or None,
                 default_password=os.environ.get("DEFAULT_ENGINEER_PASSWORD", ""),
-                engineer_count=DEV_ENGINEER_COUNT if get_settings().is_development else ENGINEER_COUNT,
             )
     finally:
         await database.engine.dispose()
@@ -70,7 +73,7 @@ async def seed(database_url: str) -> list[Seeded]:
 def main() -> int:
     load_env(BACKEND / ".env")
     missing = [k for k in ("ADMIN_EMAIL", "ADMIN_PASSWORD", "DEFAULT_ENGINEER_PASSWORD") if not os.environ.get(k)]
-    if missing:
+    if missing and get_settings().is_development:
         print(f"Set {', '.join(missing)} (in the environment or backend/.env) and run again.", file=sys.stderr)
         return 2
     try:
@@ -83,7 +86,7 @@ def main() -> int:
         print(f"{'created' if s.created else 'exists '}  {s.role:<8}  {s.email}")
     made = sum(1 for s in results if s.created and s.role == "engineer")
     print()
-    print(f"{made} engineer accounts created with the default password. They must choose a new one at first sign-in.")
+    print(f"{made} engineer accounts created. Every new account must choose its own password at first sign-in.")
     return 0
 
 

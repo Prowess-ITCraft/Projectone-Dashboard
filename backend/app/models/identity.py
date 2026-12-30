@@ -11,6 +11,7 @@ from sqlalchemy import (
     Index,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     func,
 )
@@ -52,8 +53,8 @@ class User(Base):
     role: Mapped[str] = mapped_column(ForeignKey("roles.key"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
-    # True while the stored hash is the shared default engineer password, so an Admin can hand it out
-    password_is_default: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")
+    # Set while the stored hash is a temporary password; from this moment on it no longer opens the account
+    temporary_password_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
@@ -72,6 +73,24 @@ class UserSession(Base):
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
+class RememberedBrowser(Base):
+    """A browser in which this person has signed in before: it has its own limit on wrong passwords. It opens nothing
+    by itself. `token_hash` is the SHA-256 of the browser's cookie, which changes at every sign-in; people who share a
+    browser each have a row with the same one. The id stays, so the browser's failures stay counted."""
+
+    __tablename__ = "remembered_browsers"
+    __table_args__ = (
+        UniqueConstraint("token_hash", "user_id", name="uq_remembered_browsers_token_user"),
+        Index("ix_remembered_browsers_user_id", "user_id"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    token_hash: Mapped[str] = mapped_column(String(64))
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class LoginAttempt(Base):
     """Every sign-in attempt, kept briefly to limit repeated guessing by email and by address. Never the password."""
 
@@ -85,6 +104,8 @@ class LoginAttempt(Base):
     email: Mapped[str] = mapped_column(String(254))
     ip: Mapped[str] = mapped_column(String(64))
     succeeded: Mapped[bool] = mapped_column(Boolean)
+    # the remembered browser it came from, if any; not a foreign key, so forgetting a browser keeps its attempts
+    browser_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
