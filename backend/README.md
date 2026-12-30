@@ -79,6 +79,10 @@ Tests need no Docker: without `TEST_DATABASE_URL` they start an embedded Postgre
 | `PUT .../checklist/steps/{id}/answers` | assigned engineer | Save the answers to a step's questions (yes/no, number, text, checkbox); the server checks them, works out the path again, and refuses hidden, blocked, locked and complete steps (ADR 0011) |
 | `PUT .../checklist/steps/{id}/server-name` | assigned engineer | Save the server name on a step that asks for one, until it is completed |
 | `POST .../checklist/steps/{id}/skip` | assigned engineer | Skip an optional, not started step with a reason (10+ characters); it counts as done |
+| `POST .../checklist/steps/{id}/approve` | Admin | Approve a step that waits for review. The body names the `attempt` on screen; work decided on or done again since is refused (409 `review_changed`) (ADR 0014) |
+| `POST .../checklist/steps/{id}/reject`, `/undo-approval` | Admin | Send a waiting step back, or undo an approval; both need a reason |
+| `POST .../checklists/{id}/approve-all` | Admin | Approve the listed waiting steps of one checklist, all or none |
+| `GET /reviews/waiting` | Admin | The checklists with steps waiting for review, on projects in progress, longest waiting first |
 | `GET .../checklist/evidence/{id}/view` | Admin, or an engineer who is or was on the project (engineers: published checklists only) | Open evidence in the page (images, PDF) |
 | `GET .../checklist/evidence/{id}/content` | Admin | Download evidence (the only way to get a file stored as HEIC before uploads were converted to JPG) |
 | `POST /projects/{id}/lookups/domain/preview` | Admin (`manage_lookup`) | Read the filled lookup sheet (.xlsx or .csv); saves nothing |
@@ -109,7 +113,7 @@ app/
   domain/        pure rules: role matrix, financial year and readable numbers
   models/        SQLAlchemy models
   schemas/       response models
-migrations/      Alembic (0001 baseline, 0002 identity, audit and counters, 0003 accounts, projects and assignments, 0004 to 0006 default password, engineer checklist, SOP sets, 0007 checklists per module, 0015 temporary password expiry, 0016 remembered browsers)
+migrations/      Alembic (0001 baseline, 0002 identity, audit and counters, 0003 accounts, projects and assignments, 0004 to 0006 default password, engineer checklist, SOP sets, 0007 checklists per module, 0015 temporary password expiry, 0016 remembered browsers, 0017 evidence review)
 scripts/         local PostgreSQL without Docker, the development accounts and the Admin command
 tests/           pytest, one database copy per test
 ```

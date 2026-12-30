@@ -37,5 +37,6 @@ Short facts a new contributor needs before changing anything. Rules for developm
 - Data is saved on the server: the data layer runs on a remote storage through `/api/store` (the dev server forwards `/api`). An Admin assigns engineers on the project list or page; engineers see only their projects, get alerts in the bell, and have a read-only Checklist tab (no steps yet). Admins manage accounts on the Users page.
 - Customers have a list and a page; a project covers zero or more of its customer's sites; project status (in progress, on hold, cancelled, closed) is set by an Admin with a reason and locks work while not in progress (ADR 0013).
 - No financial data anywhere, and two roles, Admin and Engineer (ADR 0009). An Admin decides duplicate documents, with a reason.
+- Evidence review: an Admin decides on finished steps in the project's Checklist tab, and the Dashboard lists what waits; engineers see each step's review status and what was sent back on My work (backend ADR 0014).
 - Field devices to target: Android phones with Chrome, 360 px wide.
 - Priority order for the flow: intake, then modules, then checklist.

@@ -18,7 +18,7 @@ checklist that adapts, answered by engineers; the system never reads the server.
   are reviewed and the reconfiguration set gets a new version in the same change.
 - **Answers** are questions in SOP params (`fields`: yes/no, number, text, checkbox). They are saved on the checklist
   step (`checklist_steps.answers`) through `PUT .../steps/{id}/answers`, checked by type on the server, and fixed once
-  the step is complete. Only an Admin reset reopens a step; the saved answers stay and may be changed before finishing.
+  the step is complete. Only an Admin sending it back reopens a step (ADR 0014); the saved answers stay and may be changed before finishing.
   The audit entry says who, when and which questions, never the answers.
 - **The path** is one pure function (`app/domain/reconfiguration.py`) from the answers to, per step, `applies` and
   `blocked_reason`, and for the checklist the recommended start (Format, Domain, Policies only), its reason and the

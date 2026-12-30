@@ -114,6 +114,9 @@ The update to temporary passwords (December 2026) also does this, once:
 - Someone whose own password does not meet the password rules is asked for a new one at their next sign-in.
 - `DEFAULT_ENGINEER_PASSWORD` is no longer used. Delete its line from `.env.prod`.
 
+After the update that adds evidence review, also run `seed_sop.py` once, as under "Start empty" above. It marks the step
+that erases the disk, so a backup that was sent back can lock it.
+
 ## Accounts
 
 ### Admin accounts

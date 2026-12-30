@@ -11,6 +11,7 @@ Short facts a new contributor needs before changing the backend. Rules are in `R
 - A browser that has signed in before has its own limit on wrong passwords (`remembered_browsers`). Anything that replaces a password or deactivates an account must call `end_all_sessions` and `forget_browsers`.
 - The audit log is append-only by database trigger. The development reset keeps it and records itself in it.
 - Tests run on a real PostgreSQL: `TEST_DATABASE_URL` in CI, an embedded server (pgserver) locally. Migrations run once into a template; each test gets its own copy.
+- A finished step waits for an Admin's review (ADR 0014, `services/review.py`). Evidence counts only for the step's current `attempt`; older files are history. Never delete them, and never reset a finished step.
 - No object store yet: uploaded files are kept in `stored_files` in PostgreSQL until it arrives.
 
 ## Current state (after B0, B1 and accounts)

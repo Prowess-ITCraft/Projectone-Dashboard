@@ -5,6 +5,7 @@
 - [x] B0 foundations: layout, settings, health and version, error shape, request id and log line, Alembic baseline, ruff, mypy strict, pytest on real PostgreSQL, Dockerfile, Compose services (api, postgres), CI job, the no-financial-name contract test (ADR 0001 to 0004)
 - [x] B1 shared building blocks: roles and permissions as rows, `can()`, append-only audit log with database triggers, atomic counters and readable numbers, settings, development seed and reset (development only), `/me` and `/roles`
 - [x] Accounts and assignments (owner prompt, 17 Nov 2026): sign-in with Argon2 and session cookies, rate limit, forced new password, seed script, users, project assignments with alerts, project-scoped access, record store for the frontend data layer, empty checklist steps (ADR 0005)
+- [x] Evidence review (owner prompt, Dec 2026): approve, send back and undo per step, approve all, history per attempt, alerts, waiting list, migration 0017 (ADR 0014)
 
 ## Waiting on the owner
 
